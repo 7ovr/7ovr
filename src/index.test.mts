@@ -1,6 +1,7 @@
 import { defineConfig, createRouteIndex, read, type ContentValues } from "@7ovr/cms";
 import { openStore } from "@7ovr/cms/postgres";
 import { openEditor } from "@7ovr/cms/editor";
+import { renderMarkdown } from "@7ovr/cms/markdown";
 
 const site = defineConfig({
   locales: ["de", "fr"],
@@ -40,5 +41,6 @@ export async function checkModelRead(url: string) {
   const priority: number | undefined = result.content.priority;
   const heading: string | undefined = result.content.details?.heading;
   const questions: { id: string; question: string }[] | undefined = result.content.faq;
-  return { title, priority, heading, questions };
+  const html: string = renderMarkdown(title);
+  return { title, priority, heading, questions, html };
 }

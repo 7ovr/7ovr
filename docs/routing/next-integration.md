@@ -163,6 +163,29 @@ Start the site with `npm run dev`. Sign in at `/admin`, open the homepage, and c
 
 Editors use **Save** for drafts. To show drafts in the real layout, wire up the preview route. [Page Preview](../publishing/page-preview.md)
 
+### Seed Shared Fields
+
+For a new `posts.article` with a shared `topic` and localized `title`, add this inside the seed script's `try` block. Fields are shared unless you set `localized: true`. Save them once with `locale: null` and `path: null`. Publish required shared fields before publishing the first translation.
+
+```js
+const articleId = await store.createEntry("posts", "article");
+const shared = { entryId: articleId, locale: null };
+const revision = await store.saveDraft(shared, 0, {
+  content: { topic: "Design" },
+  path: null,
+});
+await store.publish(shared, revision);
+
+const english = { entryId: articleId, locale: "en" };
+const draft = await store.saveDraft(english, 0, {
+  content: { title: "Design systems" },
+  path: "/blog/design-systems",
+});
+await store.publish(english, draft);
+```
+
+Each translation has its own revision. Use `0` only for a new draft. Publishing a shared edit updates every live translation.
+
 ## Set the Document Language
 
 If your site uses a single `app/layout.tsx` with a fixed language, give CMS pages their own root layout. Move the catch-all page into `src/app/(site)/[[...cmsPath]]/` and the existing root layout into `src/app/(other)/layout.tsx`. Place other HTML pages, including `admin`, under `(other)` so they keep their layout. The group names leave URLs unchanged. [Next.js Root Layouts](https://nextjs.org/docs/app/api-reference/file-conventions/layout#root-layout)

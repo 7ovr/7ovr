@@ -24,7 +24,20 @@ export async function checkFields() {
   const sharedCompany: string | undefined = (await cms.readPage("footer", "en"))?.company;
   const path: string | undefined = await cms.pathFor("homepage", "en");
   const resolved = await cms.resolve("/");
+  const firstPublishedAt: Date = post.firstPublishedAt;
+  const publishedAt: Date = resolved.publishedAt;
   const headline: string | undefined =
     resolved.model === "homepage" ? resolved.content.title : undefined;
-  return { title, priority, legacyTitle, company, headline, homeTitle, sharedCompany, path };
+  return {
+    title,
+    priority,
+    legacyTitle,
+    company,
+    headline,
+    homeTitle,
+    sharedCompany,
+    path,
+    firstPublishedAt,
+    publishedAt,
+  };
 }

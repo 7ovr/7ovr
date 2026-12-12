@@ -14,9 +14,21 @@ Localize labels, sections, option labels, and help with `<Admin fieldTranslation
 | `url`      | Stores the entered domain, path, or fragment. Render with `urlHref(value)` from `@7ovr/cms` to add HTTPS to bare domains.          |
 | `image`    | Stores a media `id`, `alt` text, and an optional `decorative` flag. [Image Alt Text](../media/image-alt-text.md)                   |
 
-Markdown fields store Markdown source. The toolbar supports headings, bold, italic, quotes, lists, and links. **Blockquote** toggles the selected paragraphs. Use **Insert table** or paste a pipe table with a header and delimiter row. Tab and Shift+Tab move between cells, Enter moves down or adds a row, and Ctrl+Enter or Cmd+Enter continues below the table. Enable GitHub-style tables in the site renderer.
+## Render Markdown
 
-A standalone YouTube URL or link shows a player. Use `youtubeEmbedUrl` from `@7ovr/cms` to get its iframe URL for the site. Links in sentences stay inline.
+Markdown fields store Markdown source. The toolbar supports headings, bold, italic, quotes, lists, and links. Use **Insert table** or paste a pipe table with a header and delimiter row. Tab and Shift+Tab move between cells, Enter moves down or adds a row, and Ctrl+Enter or Cmd+Enter continues below the table.
+
+Render the field in a Server Component and style the resulting HTML in your site.
+
+```tsx
+import { renderMarkdown } from "@7ovr/cms/markdown";
+
+export function ArticleBody({ source }: { source: string }) {
+  return <article dangerouslySetInnerHTML={{ __html: renderMarkdown(source) }} />;
+}
+```
+
+The renderer uses the editor's CommonMark settings, supports pipe tables and escapes raw HTML. A standalone YouTube URL or link embeds a player from `www.youtube-nocookie.com`. Links in sentences stay inline. For a custom player, use `youtubeEmbedUrl` from `@7ovr/cms`.
 
 ## Nested Fields
 

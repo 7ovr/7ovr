@@ -10,12 +10,15 @@ In your `createCms` configuration, add a post model alongside `pages`:
 posts: {
   article: {
     title: { type: "text", localized: true, required: true },
+    topic: { type: "text" },
     body: { type: "text", localized: true, format: "markdown" },
   },
 },
 ```
 
-In **Posts**, choose **Create Post**, fill in the title, path, and body, then save or publish the translation. **Unpublish** takes one translation offline. Moving a post to **Trash** removes the entry from the collection; open **Trash** to restore it.
+In **Posts**, choose **Create Post**, fill in the title, path, and body, then save or publish the translation. **Unpublish** takes one translation offline. Moving a post to **Trash** removes the entry from the collection. Open **Trash** to restore it.
+
+The topic is shared across languages. [Seed Shared Fields](../routing/next-integration.md#seed-shared-fields) / [Render Markdown](../admin/field-presentation.md#render-markdown) / [Publication Dates](read-by-path.md#publication-dates)
 
 ## Show Posts on the Site
 

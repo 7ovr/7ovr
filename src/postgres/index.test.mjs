@@ -118,7 +118,13 @@ test("Postgres publishes and restores one scope atomically", { skip: !databaseUr
   );
   assert.equal((await store.publishedRoutes()).resolve(path).status, 200);
   await migrate(url);
-  assert.deepEqual(await store.readPublished(pl), { content: { price: 80, title: "A" }, path });
+  const history = await store.history(pl);
+  assert.deepEqual(await store.readPublished(pl), {
+    content: { price: 80, title: "A" },
+    path,
+    firstPublishedAt: history.at(-1).publishedAt,
+    publishedAt: history[0].publishedAt,
+  });
   const other = { entryId: await store.createEntry("pages", "services"), locale: "pl" };
   const otherShared = { ...other, locale: null };
   await store.saveDraft(en, 1, {
