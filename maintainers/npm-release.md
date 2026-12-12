@@ -1,6 +1,16 @@
 # Publish to npm
 
-Publish `@7ovr/cms` manually from the release commit on `master`. Use Node.js 26, pnpm, and a personal npm account with 2FA and publish access to the `7ovr` organization.
+Use Node.js 26, pnpm, npm, and an npm account with 2FA and publish access to the `7ovr` organization. Sign in with `npm login`.
+
+## Test With next
+
+After CI passes, run `npm run publish:next` from a clean, up-to-date `develop` checkout with dependencies installed. Add `-- --dry-run` to rehearse. The command builds the package and assigns a unique prerelease version in a temporary directory. Only the `next` tag moves. Check both tags with `npm view @7ovr/cms dist-tags`.
+
+Test sites use `"@7ovr/cms": "next"`. Refresh and commit the site's lockfile to try a newer build. Frozen CI installs keep using the locked build.
+
+## Release to latest
+
+When testing is complete, cut a stable version from the tested code on `develop`. Never point `latest` at a prerelease. Switch test sites back to the stable dependency and refresh their lockfiles.
 
 1. Include the new `package.json` version in `develop`. Merge the release pull request from `develop` into `master` using a merge commit to preserve their shared history. Check out the merged commit, verify CI passed for it, and confirm `git status --short` is empty.
 2. Run `pnpm install --frozen-lockfile`, then `npm pack`. This builds the package and prints the tarball name. Use that filename in the commands below.
