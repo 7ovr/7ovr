@@ -20,8 +20,11 @@ export async function checkFields() {
   const legacyTitle: string = legacy.content.title;
   const footer = await cms.readHostPage("footer", "en");
   const company: string | undefined = footer?.company;
+  const homeTitle: string | undefined = (await cms.readPage("homepage", "en"))?.title;
+  const sharedCompany: string | undefined = (await cms.readPage("footer", "en"))?.company;
+  const path: string | undefined = await cms.pathFor("homepage", "en");
   const resolved = await cms.resolve("/");
   const headline: string | undefined =
     resolved.model === "homepage" ? resolved.content.title : undefined;
-  return { title, priority, legacyTitle, company, headline };
+  return { title, priority, legacyTitle, company, headline, homeTitle, sharedCompany, path };
 }

@@ -1,4 +1,4 @@
-# Read Published Content by Path
+# Read Published Content
 
 ## In a Next.js route
 
@@ -9,6 +9,22 @@ const { content, locale, alternates } = await cms.read("/pl", "pages", "home");
 ```
 
 In an App Router page, pass `params` in place of `"/pl"` to read the requested URL. The helper handles redirects and missing pages through Next.js. If the route serves several models, use `cms.resolve(params)` and choose the page component by `kind` and `model`.
+
+## Reuse Content From Another Page
+
+Use the page model and an explicit locale when a section or link is optional. For example, a pricing page can borrow the homepage title and link back to its Polish translation.
+
+```tsx
+const [home, href] = await Promise.all([cms.readPage("home", "pl"), cms.pathFor("home", "pl")]);
+return home && href ? <a href={href}>{home.title}</a> : null;
+```
+
+- `readPage` returns the typed fields of a published page, including shared fields, or `null`. It also works for [Host-Rendered Pages](host-rendered-pages.md).
+- `pathFor` returns the current public pathname, including any locale prefix, or `undefined`. Host-rendered pages have no pathname.
+
+Neither helper redirects, triggers a 404, or falls back to another language. They share the page lookup for a locale within a server render. Repeated reads of the same model and locale also share the content.
+
+Use these helpers for models with one published page per language. If several pages share the model in that language, both helpers throw. Use `cms.read` with a specific path or `cms.linkHref` with a saved link for individual entries.
 
 ## With a store
 

@@ -126,6 +126,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
     assert.equal((await post("/api/cms/edit", save, cookie)).status, 409);
     assert.equal((await fetch(origin + "/api/cms/edit")).status, 401);
     await heading("/", "pl", "Witamy");
+    assert.ok((await markup("/blog")).includes('<a href="/">Witamy</a>'));
     const published = await post(
       "/api/cms/edit",
       { operation: "publish", scope, revision: await saved.json() },
@@ -133,6 +134,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
     );
     assert.equal(published.status, 200);
     await heading("/", "pl", "Nowa oferta");
+    assert.ok((await markup("/blog")).includes('<a href="/">Nowa oferta</a>'));
     await heading("/en", "en", "Welcome");
     async function markup(path) {
       const response = await fetch(origin + path);
