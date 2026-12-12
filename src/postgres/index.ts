@@ -268,6 +268,21 @@ export function openStore<const C extends SiteConfig>(site: C, url: string) {
       );
       return result.rows;
     },
+    async publishedPages(locale: string) {
+      if (!config.locales.includes(locale)) return [];
+      const { rows } = await pool.query<{
+        model: string;
+        entryId: string;
+        pathname: string | null;
+      }>(
+        `SELECT e.model,e.id AS "entryId",d.public_path AS pathname
+         FROM cms_entries e JOIN cms_drafts d ON d.entry_id=e.id
+         WHERE e.kind='pages' AND e.deleted_at IS NULL AND ${configuredModel}
+           AND d.scope=$1 AND d.live_revision IS NOT NULL`,
+        [locale, ...models],
+      );
+      return rows;
+    },
     async publishedRoutes(kind?: Kind) {
       const { rows } = await pool.query<{
         entryId: string;

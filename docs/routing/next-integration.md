@@ -17,7 +17,9 @@ Set these variables in an untracked `.env.local` or the deployment environment:
 | `DATABASE_URL` | The site's PostgreSQL connection string                      |
 | `SITE_URL`     | The site's canonical origin, such as `http://localhost:3000` |
 
-Run `npx cms-migrate` from the site to create the CMS tables.
+Set `SITE_URL` before running `next build`, even locally. On [Neon](https://neon.com/docs/connect/connect-securely), set `sslmode=verify-full` in `DATABASE_URL` to make certificate verification explicit and avoid the PostgreSQL driver's SSL mode warning.
+
+Run `npx cms-migrate` from the site to create the CMS tables. A successful run prints `CMS database is up to date.`
 
 ## 2. Define Content
 
@@ -67,7 +69,11 @@ export default async function Page({ params }: Props) {
 }
 ```
 
-`cms.read` accepts route params or a literal pathname. Reads for the same path and model share work within a server render. Missing translations and model mismatches return 404. To serve several models from one route, use `cms.resolve(params)` and switch on `kind` and `model`. List posts with `cms.paths("posts")`. [Read Published Content by Path](../publishing/read-by-path.md) / [Host-Rendered Pages](../publishing/host-rendered-pages.md)
+`cms.read` accepts route params or a literal pathname. Reads for the same path and model share work within a server render. Missing translations and model mismatches return 404. To serve several models from one route, use `cms.resolve(params)` and switch on `kind` and `model`. List posts with `cms.paths("posts")`.
+
+For [Optional Content and Links](../publishing/read-by-path.md#reuse-content-from-another-page), use `cms.readPage("home", locale)` and `cms.pathFor("home", locale)`. An unpublished translation leaves the current page available.
+
+If you set `openGraph` in `generateMetadata`, include `openGraph.images` for the sharing image you want. [Next.js replaces the layout's Open Graph settings](https://nextjs.org/docs/app/api-reference/functions/generate-metadata#merging) when a page defines its own.
 
 Enable published redirects in `src/proxy.ts`, or call `cms.proxy` from your existing proxy. Exclude your site's static asset prefixes from the matcher.
 

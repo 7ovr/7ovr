@@ -20,6 +20,8 @@ export class RequestError extends Error {
   }
 }
 function requestMessage(status: number, url: string, detail: unknown) {
+  if (status === 503 && detail === "editor_not_configured")
+    return "Run npx cms-credentials and set CMS_ADMIN_PASSWORD_HASH and BETTER_AUTH_SECRET.";
   if (status >= 500) return "The CMS is temporarily unavailable. Try again in a moment.";
   if (status === 429) return "Too many requests. Wait a moment before trying again.";
   if (status === 403) return "You do not have permission to complete this action.";
@@ -64,6 +66,13 @@ export function label(key: string) {
 }
 export function fieldLabel(key: string) {
   return label(key).replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+}
+export function pathLabel(path: string) {
+  return path
+    .split("/")
+    .filter(Boolean)
+    .map((part) => label(part).replace(/\b(ai|seo)\b/gi, (word) => word.toUpperCase()))
+    .join(" / ");
 }
 export function languageName(locale: string, uiLanguage = "en") {
   try {

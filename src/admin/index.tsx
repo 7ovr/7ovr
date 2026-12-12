@@ -58,6 +58,7 @@ import {
   api,
   endpoint,
   label,
+  pathLabel,
   languageName,
   message,
   post,
@@ -577,8 +578,7 @@ function Workspace({
       if (!pageName) {
         if (site.hostPages?.includes(row.model)) pageName = label(row.model);
         else if (path === "/") pageName = t("Home");
-        else if (pageNames === "path" && path)
-          pageName = path.split("/").filter(Boolean).map(label).join(" / ");
+        else if (pageNames === "path" && path) pageName = pathLabel(path);
       }
     }
     return {

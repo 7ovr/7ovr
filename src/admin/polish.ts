@@ -269,6 +269,8 @@ export const polish = {
   "SEO checklist": "Lista kontrolna SEO",
   "Incorrect password.": "Nieprawidłowe hasło.",
   "Sign in to continue.": "Zaloguj się, aby kontynuować.",
+  "Run npx cms-credentials and set CMS_ADMIN_PASSWORD_HASH and BETTER_AUTH_SECRET.":
+    "Uruchom npx cms-credentials i ustaw zmienne CMS_ADMIN_PASSWORD_HASH oraz BETTER_AUTH_SECRET.",
   "The CMS is temporarily unavailable. Try again in a moment.":
     "Panel jest chwilowo niedostępny. Spróbuj ponownie za chwilę.",
   "Too many requests. Wait a moment before trying again.":

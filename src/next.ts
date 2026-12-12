@@ -17,6 +17,10 @@ export type CmsParams = { cmsPath?: string[] };
 type PathInput = string | CmsParams | Promise<CmsParams>;
 type Collection<C extends SiteConfig> = keyof C & ("pages" | "posts");
 type Model<C extends SiteConfig, K extends Collection<C>> = keyof C[K] & string;
+type PageName<C extends SiteConfig> = keyof NonNullable<C["pages"]> & string;
+type PageContent<C extends SiteConfig, M extends PageName<C>> = ContentValues<
+  Extract<NonNullable<C["pages"]>[M], Fields>
+>;
 type ResolvedPage<C extends SiteConfig> = {
   [K in Collection<C>]: {
     [M in Model<C, K>]: C[K][M] extends Fields
@@ -94,16 +98,16 @@ export function createCms<const C extends SiteConfig>(config: C) {
     if (result.status !== 200) return navigate(result);
     return { ...result, pathname };
   });
-  function readPage<K extends Collection<C>, M extends Model<C, NoInfer<K>>>(
+  function readByPath<K extends Collection<C>, M extends Model<C, NoInfer<K>>>(
     input: PathInput,
     collection: K,
     model: M,
   ): Promise<PublishedPage<PublishedContent<C, `${K}.${M}` & ModelName<C>>>>;
-  function readPage<M extends ModelName<C>>(
+  function readByPath<M extends ModelName<C>>(
     input: PathInput,
     qualifiedModel: M,
   ): Promise<PublishedPage<PublishedContent<C, M>>>;
-  async function readPage(
+  async function readByPath(
     input: PathInput,
     collection: string,
     model?: string,
@@ -134,11 +138,28 @@ export function createCms<const C extends SiteConfig>(config: C) {
   const paths = cache(
     async (kind: "pages" | "posts") => (await store().publishedRoutes(kind)).paths,
   );
-  const readHostPage = cache(
-    async <M extends NonNullable<C["hostPages"]>[number] & keyof NonNullable<C["pages"]> & string>(
-      name: M,
-      locale: string,
-    ) => store().readHostPage(name, locale),
+  const pages = cache(async (locale: string) => {
+    const rows = await store().publishedPages(locale);
+    const index = new Map<string, (typeof rows)[number] | null>();
+    for (const row of rows) index.set(row.model, index.has(row.model) ? null : row);
+    return index;
+  });
+  async function pageFor(name: PageName<C>, locale: string) {
+    const page = (await pages(locale)).get(name);
+    if (page === null)
+      throw new Error(`Multiple published pages for ${name} in ${locale}. Read by path instead.`);
+    return page;
+  }
+  const readPage = cache(
+    async <M extends PageName<C>>(name: M, locale: string): Promise<PageContent<C, M> | null> => {
+      const page = await pageFor(name, locale);
+      if (!page) return null;
+      const model = "pages." + name;
+      const snapshot = await store().readPublished({ entryId: page.entryId, locale }, model);
+      if (!snapshot) return null;
+      checkPublication(config.pages![name], snapshot.content, model, page.entryId, locale);
+      return snapshot.content as PageContent<C, M>;
+    },
   );
   return {
     config,
@@ -149,11 +170,20 @@ export function createCms<const C extends SiteConfig>(config: C) {
       const id = linkedEntryId(value);
       return id ? (await routes()).pathForEntry(id, locale) : urlHref(value);
     },
-    readHostPage,
+    readPage,
+    readHostPage<M extends NonNullable<C["hostPages"]>[number] & PageName<C>>(
+      name: M,
+      locale: string,
+    ) {
+      return config.hostPages?.includes(name) ? readPage(name, locale) : Promise.resolve(null);
+    },
+    async pathFor(name: PageName<C>, locale: string) {
+      return (await pageFor(name, locale))?.pathname ?? undefined;
+    },
     proxy: (request: Request, options?: ProxyOptions) =>
       createPublicationProxy(store())(request, options),
     resolve: async (input: PathInput) => resolve(await pathnameOf(input)),
-    read: readPage,
+    read: readByPath,
     async staticParams() {
       return (await routes()).paths.map((path) => ({
         cmsPath: path.split("/").filter(Boolean).map(decodeURIComponent),
@@ -167,7 +197,11 @@ export function createCms<const C extends SiteConfig>(config: C) {
     },
     media: (ids: readonly string[]) => store().readMediaByIds(ids),
     authHandler: async (request: Request) => (await editor()).authHandler(request),
-    adminHandler: async (request: Request) => (await editor()).adminHandler(request),
+    async adminHandler(request: Request) {
+      if (!process.env.CMS_ADMIN_PASSWORD_HASH || !process.env.BETTER_AUTH_SECRET)
+        return Response.json({ error: "editor_not_configured" }, { status: 503 });
+      return (await editor()).adminHandler(request);
+    },
     readLocalMedia: async (id: string) => (await editor()).readLocalMedia(id),
     async preview({ entryId, locale }: { entryId?: string; locale: string }) {
       if (

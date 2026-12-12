@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCms } from "@7ovr/cms/next";
+import { migrate, openStore } from "@7ovr/cms/postgres";
+import { Client } from "pg";
 
 test("site configuration can be imported by a seed script before connecting to storage", () => {
   const config = {
@@ -30,6 +32,8 @@ test("consumer types accept configured models and report each invalid read at it
     'cms.read("/", "posts", "unknown")',
     'cms.read("/", "globals", "footer")',
     'cms.readHostPage("homepage", "en")',
+    'cms.readPage("article", "en")',
+    'cms.pathFor("unknown", "en")',
   ];
   await writeFile(consumer, calls.join("\n"));
   t.after(() => unlink(consumer));
@@ -61,7 +65,99 @@ test("consumer types accept configured models and report each invalid read at it
       [6, "TS2345"],
       [7, "TS2345"],
       [8, "TS2345"],
+      [9, "TS2345"],
+      [10, "TS2345"],
     ],
     result.stdout + result.stderr,
   );
 });
+
+test("the editor reports missing credentials without exposing server errors", async (t) => {
+  const hash = process.env.CMS_ADMIN_PASSWORD_HASH;
+  delete process.env.CMS_ADMIN_PASSWORD_HASH;
+  t.after(() => {
+    if (hash !== undefined) process.env.CMS_ADMIN_PASSWORD_HASH = hash;
+  });
+  const cms = createCms({
+    locales: ["en"],
+    defaultLocale: "en",
+    pages: { home: { title: { type: "text" } } },
+  });
+  const response = await cms.adminHandler(new Request("https://example.com/api/cms/edit"));
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "editor_not_configured" });
+});
+
+const databaseUrl = process.env.CMS_TEST_DATABASE_URL;
+test(
+  "named reads follow live translations without navigating",
+  { skip: !databaseUrl },
+  async (t) => {
+    const schema = "cms_next_" + randomUUID().replaceAll("-", "");
+    const admin = new Client({ connectionString: databaseUrl });
+    await admin.connect();
+    await admin.query("CREATE SCHEMA " + schema);
+    const isolated = new URL(databaseUrl);
+    isolated.searchParams.set("options", "-c search_path=" + schema);
+    const previous = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = isolated.href;
+    t.after(async () => {
+      if (previous === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = previous;
+      try {
+        await admin.query("DROP SCHEMA " + schema + " CASCADE");
+      } finally {
+        await admin.end();
+      }
+    });
+    await migrate(isolated.href);
+    const title = { type: "text", localized: true, required: true };
+    const config = {
+      locales: ["en", "pl"],
+      defaultLocale: "en",
+      pages: { home: { title, price: { type: "number" } }, footer: { title } },
+      hostPages: ["footer"],
+      posts: { home: { title } },
+    };
+    const cms = createCms(config);
+    const store = openStore(config, isolated.href);
+    t.after(() => store.close());
+    const entryId = await store.createEntry("pages", "home");
+    const shared = { entryId, locale: null };
+    const en = { entryId, locale: "en" };
+    const pl = { entryId, locale: "pl" };
+    await store.saveDraft(shared, 0, { content: { price: 42 }, path: null });
+    await store.publish(shared, 1);
+    await store.saveDraft(en, 0, { content: { title: "Home" }, path: "/" });
+    await store.publish(en, 1);
+    await store.saveDraft(pl, 0, { content: { title: "Start" }, path: "/" });
+    assert.equal(await cms.readPage("home", "pl"), null);
+    assert.equal(await cms.pathFor("home", "pl"), undefined);
+    assert.equal(await cms.pathFor("home", "en"), "/");
+    await store.publish(pl, 1);
+    await store.saveDraft(pl, 2, { content: { title: "Nowy" }, path: "/nowy" });
+    assert.deepEqual(await cms.readPage("home", "pl"), { title: "Start", price: 42 });
+    assert.equal(await cms.pathFor("home", "pl"), "/pl");
+    await store.publish(pl, 3);
+    assert.equal(await cms.pathFor("home", "pl"), "/pl/nowy");
+    assert.equal((await cms.readPage("home", "pl")).title, "Nowy");
+    await store.unpublish(pl, 4);
+    assert.equal(await cms.readPage("home", "pl"), null);
+    assert.equal(await cms.pathFor("home", "pl"), undefined);
+    const footer = { entryId: await store.createEntry("pages", "footer"), locale: "en" };
+    await store.saveDraft(footer, 0, { content: { title: "Footer" }, path: null });
+    await store.publish(footer, 1);
+    assert.deepEqual(await cms.readPage("footer", "en"), { title: "Footer" });
+    assert.deepEqual(await cms.readHostPage("footer", "en"), { title: "Footer" });
+    assert.equal(await cms.pathFor("footer", "en"), undefined);
+    for (const kind of ["posts", "pages"]) {
+      const other = { entryId: await store.createEntry(kind, "home"), locale: "en" };
+      await store.saveDraft(other, 0, { content: { title: kind }, path: "/" + kind });
+      await store.publish(other, 1);
+      if (kind === "posts") assert.equal((await cms.readPage("home", "en")).title, "Home");
+    }
+    await assert.rejects(cms.readPage("home", "en"), /Multiple published pages/);
+    await assert.rejects(cms.pathFor("home", "en"), /Multiple published pages/);
+    assert.equal(await cms.readPage("home", "pl"), null);
+  },
+);
