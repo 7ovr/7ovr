@@ -100,8 +100,12 @@ test(
     const isolated = new URL(databaseUrl);
     isolated.searchParams.set("options", "-c search_path=" + schema);
     const previous = process.env.DATABASE_URL;
+    const previousOrigin = process.env.SITE_URL;
+    process.env.SITE_URL = "https://example.com";
     process.env.DATABASE_URL = isolated.href;
     t.after(async () => {
+      if (previousOrigin === undefined) delete process.env.SITE_URL;
+      else process.env.SITE_URL = previousOrigin;
       if (previous === undefined) delete process.env.DATABASE_URL;
       else process.env.DATABASE_URL = previous;
       try {
@@ -135,10 +139,18 @@ test(
     assert.equal(await cms.pathFor("home", "pl"), undefined);
     assert.equal(await cms.pathFor("home", "en"), "/");
     await store.publish(pl, 1);
+    const first = await cms.read("/pl", "pages", "home");
+    assert.ok(first.publishedAt instanceof Date);
+    assert.deepEqual(first.firstPublishedAt, first.publishedAt);
     await store.saveDraft(pl, 2, { content: { title: "Nowy" }, path: "/nowy" });
+    assert.deepEqual((await cms.resolve("/pl")).publishedAt, first.publishedAt);
     assert.deepEqual(await cms.readPage("home", "pl"), { title: "Start", price: 42 });
     assert.equal(await cms.pathFor("home", "pl"), "/pl");
     await store.publish(pl, 3);
+    const moved = await cms.resolve("/pl/nowy");
+    assert.deepEqual(moved.firstPublishedAt, first.publishedAt);
+    assert.deepEqual(moved.publishedAt, (await store.history(pl))[0].publishedAt);
+    assert.ok(moved.publishedAt > first.publishedAt);
     assert.equal(await cms.pathFor("home", "pl"), "/pl/nowy");
     assert.equal((await cms.readPage("home", "pl")).title, "Nowy");
     await store.unpublish(pl, 4);
@@ -154,7 +166,11 @@ test(
       const other = { entryId: await store.createEntry(kind, "home"), locale: "en" };
       await store.saveDraft(other, 0, { content: { title: kind }, path: "/" + kind });
       await store.publish(other, 1);
-      if (kind === "posts") assert.equal((await cms.readPage("home", "en")).title, "Home");
+      if (kind === "posts") {
+        assert.equal((await cms.readPage("home", "en")).title, "Home");
+        const post = await cms.read("/posts", "posts", "home");
+        assert.deepEqual(post.firstPublishedAt, (await store.history(other))[0].publishedAt);
+      }
     }
     await assert.rejects(cms.readPage("home", "en"), /Multiple published pages/);
     await assert.rejects(cms.pathFor("home", "en"), /Multiple published pages/);

@@ -10,6 +10,15 @@ const { content, locale, alternates } = await cms.read("/pl", "pages", "home");
 
 In an App Router page, pass `params` in place of `"/pl"` to read the requested URL. The helper handles redirects and missing pages through Next.js. If the route serves several models, use `cms.resolve(params)` and choose the page component by `kind` and `model`.
 
+## Publication Dates
+
+`cms.read` and `cms.resolve` return two JavaScript `Date` values alongside `content`. Both belong to the requested translation.
+
+- `firstPublishedAt` records when the translation first went live.
+- `publishedAt` records when its current live revision was published.
+
+Saving a draft or publishing shared fields leaves both dates unchanged. Use a separate `date` field for an editorial date, such as the original date of an imported article.
+
 ## Reuse Content From Another Page
 
 Use the page model and an explicit locale when a section or link is optional. For example, a pricing page can borrow the homepage title and link back to its Polish translation.

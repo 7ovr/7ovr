@@ -1,4 +1,4 @@
-import MarkdownIt from "markdown-it";
+import { createMarkdownParser } from "@/markdown-parser";
 import {
   MarkdownParser,
   MarkdownSerializer,
@@ -51,29 +51,25 @@ export const schema: Schema = new Schema({
   marks: basic.spec.marks,
 });
 
-export const markdownParser = new MarkdownParser(
-  schema,
-  new MarkdownIt("commonmark", { html: false }).enable("table"),
-  {
-    ...defaultMarkdownParser.tokens,
-    table: { block: "table" },
-    thead: { ignore: true },
-    tbody: { ignore: true },
-    tr: { block: "table_row" },
-    th: {
-      block: "table_header",
-      getAttrs: (token) => ({
-        align: alignment(String(token.attrGet("style")).replace("text-align:", "")),
-      }),
-    },
-    td: {
-      block: "table_cell",
-      getAttrs: (token) => ({
-        align: alignment(String(token.attrGet("style")).replace("text-align:", "")),
-      }),
-    },
+export const markdownParser = new MarkdownParser(schema, createMarkdownParser(), {
+  ...defaultMarkdownParser.tokens,
+  table: { block: "table" },
+  thead: { ignore: true },
+  tbody: { ignore: true },
+  tr: { block: "table_row" },
+  th: {
+    block: "table_header",
+    getAttrs: (token) => ({
+      align: alignment(String(token.attrGet("style")).replace("text-align:", "")),
+    }),
   },
-);
+  td: {
+    block: "table_cell",
+    getAttrs: (token) => ({
+      align: alignment(String(token.attrGet("style")).replace("text-align:", "")),
+    }),
+  },
+});
 
 export const markdownSerializer = new MarkdownSerializer(
   {

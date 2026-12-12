@@ -23,6 +23,11 @@ export interface Snapshot {
   content: Content;
   path: string | null;
 }
+interface PublishedSnapshot extends Snapshot {
+  firstPublishedAt: Date;
+  publishedAt: Date;
+}
+type DocumentRow = { kind: Kind; model: string };
 export interface Draft extends Snapshot {
   revision: number;
 }
@@ -117,12 +122,20 @@ export function openStore<const C extends SiteConfig>(site: C, url: string) {
     });
   }
 
-  async function document(scope: Scope, published: boolean) {
+  async function document<Live extends boolean>(scope: Scope, published: Live) {
     const source = published ? "cms_history" : "cms_drafts";
     const revision = published ? "AND h.revision=d.live_revision" : "";
     const sharedRevision = published ? "AND s.revision=sd.live_revision" : "";
-    const { rows } = await pool.query<Snapshot & { kind: Kind; model: string }>(
-      `SELECT e.kind,e.model,coalesce(s.content,'{}'::jsonb) || h.content AS content,h.path
+    const dates = published
+      ? `, h.published_at AS "publishedAt",
+         (SELECT first.published_at FROM cms_history first
+          WHERE first.entry_id=h.entry_id AND first.scope=h.scope
+          ORDER BY first.revision LIMIT 1) AS "firstPublishedAt"`
+      : "";
+    const { rows } = await pool.query<
+      DocumentRow & (Live extends true ? PublishedSnapshot : Snapshot)
+    >(
+      `SELECT e.kind,e.model,coalesce(s.content,'{}'::jsonb) || h.content AS content,h.path${dates}
        FROM cms_entries e JOIN cms_drafts d ON d.entry_id=e.id
        JOIN ${source} h ON (h.entry_id,h.scope)=(d.entry_id,d.scope) ${revision}
        LEFT JOIN cms_drafts sd ON sd.entry_id=d.entry_id AND sd.scope=''
@@ -130,7 +143,7 @@ export function openStore<const C extends SiteConfig>(site: C, url: string) {
        WHERE d.entry_id=$1 AND d.scope=$5 AND e.deleted_at IS NULL AND ${configuredModel}`,
       [scope.entryId, ...models, scopeKey(scope)[1]],
     );
-    return rows[0] ?? null;
+    return rows.at(0) ?? null;
   }
   async function lookupRoutes(input: string, alternates: boolean) {
     let path: string;
@@ -471,10 +484,15 @@ export function openStore<const C extends SiteConfig>(site: C, url: string) {
     async readPublishedDocument(scope: Scope) {
       return document(scope, true);
     },
-    async readPublished(scope: Scope, model?: string): Promise<Snapshot | null> {
+    async readPublished(scope: Scope, model?: string): Promise<PublishedSnapshot | null> {
       const row = await document(scope, true);
       return row && (!model || row.kind + "." + row.model === model)
-        ? { content: row.content, path: row.path }
+        ? {
+            content: row.content,
+            path: row.path,
+            firstPublishedAt: row.firstPublishedAt,
+            publishedAt: row.publishedAt,
+          }
         : null;
     },
     async readHostPage<
