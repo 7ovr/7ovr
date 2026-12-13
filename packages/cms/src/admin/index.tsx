@@ -1,6 +1,13 @@
 "use client";
-import { useAdminLanguage } from "@/admin/i18n";
-import { ThemeProvider, useAdminTheme } from "@/admin/theme";
+import {
+  useAdminLanguage,
+  adminLabels,
+  AdminLanguageContext,
+  type AdminLanguage,
+} from "@/admin/i18n";
+import { AdminProvider, useAdminUI } from "@7ovr/ui/provider";
+import { AdminRoot, WorkspaceRoot, WorkspaceSidebar } from "@7ovr/ui/shell";
+import { Brand, type AdminBrand } from "@7ovr/ui/brand";
 import {
   Select,
   SelectContent,
@@ -8,14 +15,13 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/admin/ui/select";
+} from "@7ovr/ui/select";
 import { languageLabel } from "@/admin/language-select";
-import { Separator } from "@/admin/ui/separator";
+import { Separator } from "@7ovr/ui/separator";
 import { indexCollections, publicationSummary } from "@/admin/collection-index";
 import { publicUrl, seoFields } from "@/admin/seo";
 import { DocumentEditor, type DocumentView } from "@/admin/document-editor";
-import { StatePanel } from "@/admin/state-panel";
-import { AdminLanguageContext, type AdminLanguage } from "@/admin/i18n";
+import { StatePanel } from "@7ovr/ui/state-panel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDownIcon,
@@ -32,9 +38,9 @@ import {
 import { CollectionTable } from "@/admin/collection-table";
 import { LibraryDialog } from "@/admin/library-dialog";
 import { defaultList, readList, writeList, type ListLocation } from "@/admin/collection-location";
-import { Button } from "@/admin/ui/button";
-import { Avatar, AvatarFallback } from "@/admin/ui/avatar";
-import { Popover, PopoverContent, PopoverTrigger } from "@/admin/ui/popover";
+import { Button } from "@7ovr/ui/button";
+import { Avatar, AvatarFallback } from "@7ovr/ui/avatar";
+import { Popover, PopoverContent, PopoverTrigger } from "@7ovr/ui/popover";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -42,7 +48,7 @@ import {
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
-} from "@/admin/ui/breadcrumb";
+} from "@7ovr/ui/breadcrumb";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -50,10 +56,10 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
-} from "@/admin/ui/dropdown-menu";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/admin/ui/field";
-import { Input } from "@/admin/ui/input";
-import { Spinner } from "@/admin/ui/spinner";
+} from "@7ovr/ui/dropdown-menu";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@7ovr/ui/field";
+import { Input } from "@7ovr/ui/input";
+import { Spinner } from "@7ovr/ui/spinner";
 import {
   api,
   endpoint,
@@ -79,32 +85,6 @@ const kinds = ["pages", "posts"] as const;
 
 const kindIcons = { pages: FileTextIcon, posts: NewspaperIcon };
 
-interface AdminBrand {
-  name: string;
-  logoSrc?: string;
-}
-
-function Brand({ brand }: { brand: AdminBrand | undefined }) {
-  if (brand?.logoSrc)
-    return (
-      <img
-        src={brand.logoSrc}
-        alt={brand.name}
-        width={32}
-        height={32}
-        className="size-8 shrink-0 object-contain"
-      />
-    );
-  return (
-    <svg role="img" aria-label="7Ovr" viewBox="0 0 24 24" fill="currentColor" className="size-8">
-      <rect x="3" y="3" width="8" height="8" transform="rotate(-6 7 7)" />
-      <rect x="3" y="13" width="8" height="8" transform="rotate(5 7 17)" />
-      <rect x="13" y="13" width="8" height="8" transform="rotate(-4 17 17)" />
-      <rect x="13" y="3" width="8" height="8" transform="rotate(15 17 7)" />
-    </svg>
-  );
-}
-
 function SignIn({
   brand,
   changeInterfaceLanguage,
@@ -118,15 +98,10 @@ function SignIn({
   busy: boolean;
   onSubmit: (password: FormDataEntryValue | null) => void;
 }) {
-  const { t, uiLanguage } = useAdminLanguage();
-  const { theme } = useAdminTheme();
+  const { t } = useAdminLanguage();
   const [passwordMissing, setPasswordMissing] = useState(false);
   return (
-    <main
-      data-cms-theme={theme}
-      lang={uiLanguage}
-      className="cms-root flex min-h-dvh items-center justify-center bg-background p-6 font-sans text-foreground antialiased"
-    >
+    <AdminRoot className="cms-root flex min-h-dvh items-center justify-center bg-background p-6 font-sans text-foreground antialiased">
       <div className="flex w-full max-w-[22rem] flex-col items-stretch gap-5">
         <header className="flex flex-col items-center gap-5 text-center">
           <Brand brand={brand} />
@@ -183,7 +158,7 @@ function SignIn({
         <Separator />
         <Preferences onChange={changeInterfaceLanguage} />
       </div>
-    </main>
+    </AdminRoot>
   );
 }
 
@@ -215,15 +190,15 @@ export function Admin({ defaultLanguage = "en", ...props }: AdminProps = {}) {
   }
   return (
     <AdminLanguageContext.Provider value={language}>
-      <ThemeProvider>
+      <AdminProvider lang={language} labels={adminLabels(language)} storageKey="7ovr-cms-theme">
         <Workspace {...props} changeInterfaceLanguage={changeLanguage} />
-      </ThemeProvider>
+      </AdminProvider>
     </AdminLanguageContext.Provider>
   );
 }
 function Preferences({ onChange }: { onChange: (value: AdminLanguage) => void }) {
   const { t, uiLanguage } = useAdminLanguage();
-  const { theme, changeTheme } = useAdminTheme();
+  const { theme, changeTheme } = useAdminUI();
   return (
     <div className="grid w-full gap-2">
       <PreferenceSelect
@@ -301,7 +276,6 @@ function Workspace({
   changeInterfaceLanguage,
 }: AdminProps & { changeInterfaceLanguage: (value: AdminLanguage) => void }) {
   const { t, uiLanguage } = useAdminLanguage();
-  const { theme } = useAdminTheme();
   const preview = useMemo(() => previewPathname(previewPath), [previewPath]);
   const [catalog, setCatalog] = useState<Catalog | null>(null),
     [login, setLogin] = useState(false),
@@ -524,11 +498,7 @@ function Workspace({
   if (login && !catalog) return signIn;
   if (!catalog)
     return (
-      <main
-        data-cms-theme={theme}
-        lang={uiLanguage}
-        className="cms-root flex min-h-dvh flex-col items-center justify-center gap-4 bg-background p-6 font-sans text-foreground antialiased"
-      >
+      <AdminRoot className="cms-root flex min-h-dvh flex-col items-center justify-center gap-4 bg-background p-6 font-sans text-foreground antialiased">
         {error ? (
           <StatePanel
             role="alert"
@@ -551,7 +521,7 @@ function Workspace({
             <Spinner />
           </StatePanel>
         )}
-      </main>
+      </AdminRoot>
     );
 
   const site = catalog.site;
@@ -595,13 +565,8 @@ function Workspace({
   return (
     <>
       {login && signIn}
-      <main
-        data-cms-theme={theme}
-        lang={uiLanguage}
-        hidden={login}
-        className="cms-root cms-workspace grid h-dvh grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-background font-sans text-sm text-foreground antialiased md:grid-cols-[248px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:bg-muted"
-      >
-        <aside className="flex max-h-[50dvh] min-w-0 flex-wrap items-center gap-3 overflow-y-auto border-b bg-muted/40 px-3 py-2 md:max-h-none md:flex-col md:flex-nowrap md:items-stretch md:gap-6 md:border-b-0 md:bg-transparent md:py-5">
+      <WorkspaceRoot hidden={login} className="cms-root cms-workspace">
+        <WorkspaceSidebar>
           <div className="flex min-w-0 max-w-full items-center gap-2 px-2">
             <span aria-hidden="true" className="shrink-0">
               <Brand brand={brand} />
@@ -710,7 +675,7 @@ function Workspace({
                 );
               })}
           </nav>
-        </aside>
+        </WorkspaceSidebar>
         <section
           data-collection-view={entry ? undefined : ""}
           aria-label={t(label(kind))}
@@ -971,7 +936,7 @@ function Workspace({
             action?.();
           }}
         />
-      </main>
+      </WorkspaceRoot>
     </>
   );
 }

@@ -1,6 +1,6 @@
 import { useAdminLanguage } from "@/admin/i18n";
 import { cn } from "cn";
-import { Badge } from "@/admin/ui/badge";
+import { Badge } from "@7ovr/ui/badge";
 import type { PublicationState } from "@/admin/client";
 import type { publicationSummary } from "@/admin/collection-index";
 import { CheckIcon, XIcon, MinusIcon, PencilIcon, CircleDotIcon } from "lucide-react";

@@ -2,6 +2,12 @@
 
 Use Node.js 26, pnpm, npm, and an npm account with 2FA and publish access to the `7ovr` organization. Sign in with `npm login`.
 
+## Release Shared UI First
+
+The CMS pins an exact UI version. For UI changes, update the version in `packages/ui/package.json` and the matching dependency in `packages/cms/package.json`, then run `pnpm install`. Check that the lockfile links the dependency to `../ui`. CI tests both archives together before either one is published.
+
+Before releasing a CMS version that needs a new UI build, run `npm run pack:ui` from the tested checkout. Inspect the archive for the compiled modules, declarations, stylesheet, fonts and licenses. Publish that archive with `npm publish ./packages/ui/7ovr-ui-0.0.1.tgz --access public --registry=https://registry.npmjs.org`, substituting the tested filename. Use `--tag next` for prereleases. Verify the pinned version with `npm view @7ovr/ui@0.0.1 version` using the same version. CMS-only changes can reuse an existing UI release.
+
 ## Test With next
 
 After CI passes, run `npm run publish:next` from a clean, up-to-date `develop` checkout with dependencies installed. Add `-- --dry-run` to rehearse. The command builds the package and assigns a unique prerelease version in a temporary directory. Only the `next` tag moves. Check both tags with `npm view @7ovr/cms dist-tags`.

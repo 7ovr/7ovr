@@ -12,9 +12,9 @@ import { label } from "@/admin/client";
 import { ImagePreview } from "@/admin/content-field";
 import { useAdminLanguage } from "@/admin/i18n";
 import { changedContentFields, fieldValue } from "@/admin/merge-draft";
-import { StatePanel } from "@/admin/state-panel";
-import { Badge } from "@/admin/ui/badge";
-import { Button } from "@/admin/ui/button";
+import { StatePanel } from "@7ovr/ui/state-panel";
+import { Badge } from "@7ovr/ui/badge";
+import { Button } from "@7ovr/ui/button";
 import {
   Select,
   SelectContent,
@@ -22,8 +22,8 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/admin/ui/select";
-import { Skeleton } from "@/admin/ui/skeleton";
+} from "@7ovr/ui/select";
+import { Skeleton } from "@7ovr/ui/skeleton";
 import type { Draft, Publication } from "@/postgres/index";
 import type { Fields, ImageValue } from "@/schema";
 

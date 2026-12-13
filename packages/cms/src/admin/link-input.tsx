@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { linkedEntryId } from "@/url";
 import { useAdminLanguage } from "@/admin/i18n";
-import { Button } from "@/admin/ui/button";
+import { Button } from "@7ovr/ui/button";
 import {
   Dialog,
   DialogTrigger,
@@ -19,16 +19,16 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
-} from "@/admin/ui/dialog";
+} from "@7ovr/ui/dialog";
 import { ClearFieldButton } from "@/admin/clear-field-button";
-import { Empty, EmptyTitle } from "@/admin/ui/empty";
-import { Separator } from "@/admin/ui/separator";
+import { Empty, EmptyTitle } from "@7ovr/ui/empty";
+import { Separator } from "@7ovr/ui/separator";
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
-} from "@/admin/ui/input-group";
+} from "@7ovr/ui/input-group";
 
 export interface LinkTarget {
   id: string;

@@ -1,12 +1,11 @@
 "use client";
 
-import { useAdminTheme } from "@/admin/theme";
-import { useAdminLanguage } from "@/admin/i18n";
+import { usePortalProps } from "@/components/provider";
 import * as React from "react";
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
 import { cn } from "cn";
 
-import { Button } from "@/admin/ui/button";
+import { Button } from "@/components/button";
 
 function AlertDialog({ ...props }: AlertDialogPrimitive.Root.Props) {
   return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
@@ -17,17 +16,8 @@ function AlertDialogTrigger({ ...props }: AlertDialogPrimitive.Trigger.Props) {
 }
 
 function AlertDialogPortal({ ...props }: AlertDialogPrimitive.Portal.Props) {
-  const { uiLanguage } = useAdminLanguage();
-  const { theme } = useAdminTheme();
-  return (
-    <AlertDialogPrimitive.Portal
-      lang={uiLanguage}
-      data-cms-theme={theme}
-      className="cms-portal"
-      data-slot="alert-dialog-portal"
-      {...props}
-    />
-  );
+  const portal = usePortalProps();
+  return <AlertDialogPrimitive.Portal {...portal} data-slot="alert-dialog-portal" {...props} />;
 }
 
 function AlertDialogOverlay({ className, ...props }: AlertDialogPrimitive.Backdrop.Props) {

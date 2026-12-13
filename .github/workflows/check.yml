@@ -27,14 +27,32 @@ jobs:
       - run: pnpm test
         env:
           CMS_TEST_DATABASE_URL: postgresql://postgres:cms_test@localhost:5432/postgres
-      - name: Pack CMS once for all consumers
+      - name: Pack UI and CMS once for all consumers
         run: |
           archive=$(mktemp -d)
+          npm run pack:ui -- --pack-destination "$archive"
           npm run pack:cms -- --pack-destination "$archive"
-          archive_path=$(realpath "$archive"/*.tgz)
-          test -f "$archive_path"
-          echo "CMS_ARCHIVE=$archive_path" >> "$GITHUB_ENV"
-      - name: Verify packed package in a clean consumer
+          ui=$(realpath "$archive"/7ovr-ui-*.tgz)
+          cms=$(realpath "$archive"/7ovr-cms-*.tgz)
+          test -f "$ui" && test -f "$cms"
+          echo "UI_ARCHIVE=$ui" >> "$GITHUB_ENV"
+          echo "CMS_ARCHIVE=$cms" >> "$GITHUB_ENV"
+      - name: Verify packed UI without CMS or Next.js
+        run: |
+          consumer=$(mktemp -d)
+          tsc="$PWD/packages/ui/node_modules/typescript/bin/tsc"
+          cp packages/ui/src/components/provider.test.mts packages/ui/src/components/provider.test.mjs packages/ui/src/styles.test.mjs "$consumer/"
+          cd "$consumer"
+          npm init -y
+          npm install --ignore-scripts --no-audit --no-fund "$UI_ARCHIVE" @types/react@19 @types/react-dom@19
+          test ! -e node_modules/@7ovr/cms
+          test ! -e node_modules/next
+          test -f node_modules/@7ovr/ui/LICENSE
+          test -f node_modules/@7ovr/ui/THIRD_PARTY_NOTICES
+          test -f node_modules/@7ovr/ui/fonts/license.txt
+          node --test provider.test.mjs styles.test.mjs
+          node "$tsc" --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --module nodenext --noEmit provider.test.mts
+      - name: Verify packed CMS in a clean consumer
         env:
           DATABASE_URL: postgresql://postgres:cms_test@localhost:5432/postgres
         run: |
@@ -45,7 +63,7 @@ jobs:
           cp fixtures/next-site/site.mjs "$consumer/site.mjs"
           cd "$consumer"
           npm init -y
-          npm install --ignore-scripts --no-audit --no-fund "$CMS_ARCHIVE"
+          npm install --ignore-scripts --no-audit --no-fund "$CMS_ARCHIVE" "$UI_ARCHIVE"
           test -f node_modules/@7ovr/cms/LICENSE
           test -f node_modules/@7ovr/cms/THIRD_PARTY_NOTICES
           test -f node_modules/@7ovr/cms/fonts/license.txt
@@ -70,7 +88,7 @@ jobs:
           consumer=$(mktemp -d)
           cp -R fixtures/cms-upgrade/. "$consumer/"
           cd "$consumer"
-          npm install --ignore-scripts --no-audit --no-fund "$CMS_ARCHIVE"
+          npm install --ignore-scripts --no-audit --no-fund "$CMS_ARCHIVE" "$UI_ARCHIVE"
           node --test upgrade.test.mjs
       - name: Publish a translation in a production Next.js app
         env:
@@ -79,6 +97,6 @@ jobs:
           consumer=$(mktemp -d)
           cp -R fixtures/next-site/. "$consumer/"
           cd "$consumer"
-          npm install --no-audit --no-fund "$CMS_ARCHIVE"
+          npm install --no-audit --no-fund "$CMS_ARCHIVE" "$UI_ARCHIVE"
           npx playwright install --with-deps chromium --only-shell
           node --test site.test.mjs

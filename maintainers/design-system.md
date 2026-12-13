@@ -1,6 +1,6 @@
 # Admin Design System
 
-Use components from `packages/cms/src/admin/ui` and semantic HTML for headings, forms, landmarks, and the preview iframe. The admin stylesheet supplies tokens to the root and portals.
+Use [Shared UI](../packages/ui/README.md) components and semantic HTML for headings, forms, landmarks, and the preview iframe. The admin stylesheet supplies tokens to the root and portals.
 
 - **Hierarchy.** Lead with the document title and active language. Make Publish primary and name its language. Use secondary buttons for Save and supporting actions, default buttons for standalone actions, and ghost buttons for low-emphasis controls. Use visible text on publishing buttons and accessible names on compact preview controls.
 - **Layout.** Keep Content, SEO, Preview, and History separate. Edit in one column, with publication details alongside when space allows. Let section names wrap and keep touch controls at least 44px tall. See [Field Sections](../packages/cms/docs/admin/field-sections.md).

@@ -2,8 +2,7 @@
 
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import { cn } from "cn";
-import { useAdminLanguage } from "@/admin/i18n";
-import { useAdminTheme } from "@/admin/theme";
+import { usePortalProps } from "@/components/provider";
 
 function TooltipProvider({ delay = 0, ...props }: TooltipPrimitive.Provider.Props) {
   return <TooltipPrimitive.Provider data-slot="tooltip-provider" delay={delay} {...props} />;
@@ -27,10 +26,9 @@ function TooltipContent({
   ...props
 }: TooltipPrimitive.Popup.Props &
   Pick<TooltipPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset">) {
-  const { theme } = useAdminTheme();
-  const { uiLanguage } = useAdminLanguage();
+  const portal = usePortalProps();
   return (
-    <TooltipPrimitive.Portal className="cms-portal" data-cms-theme={theme} lang={uiLanguage}>
+    <TooltipPrimitive.Portal {...portal}>
       <TooltipPrimitive.Positioner
         align={align}
         alignOffset={alignOffset}

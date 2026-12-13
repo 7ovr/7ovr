@@ -5,9 +5,9 @@ import { CalendarIcon } from "lucide-react";
 import { formatISO, isValid, parseISO } from "date-fns";
 import { pl } from "react-day-picker/locale/pl";
 import { useAdminLanguage } from "@/admin/i18n";
-import { Calendar } from "@/admin/ui/calendar";
-import { Button } from "@/admin/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/admin/ui/popover";
+import { Calendar } from "@7ovr/ui/calendar";
+import { Button } from "@7ovr/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@7ovr/ui/popover";
 
 interface DateInputProps extends AriaAttributes {
   id: string;
@@ -59,7 +59,7 @@ export function DateInput({
               type="button"
               variant="secondary"
               className={cn(
-                "w-full justify-start gap-2 border border-input bg-[var(--cms-control)] font-normal",
+                "w-full justify-start gap-2 border border-input bg-[var(--ovr-control)] font-normal",
                 canClear && "pr-12 md:pr-9",
               )}
             />

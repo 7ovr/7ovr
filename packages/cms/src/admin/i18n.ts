@@ -22,3 +22,8 @@ export function useAdminLanguage() {
   const uiLanguage = useContext(AdminLanguageContext);
   return { uiLanguage, t: translations.getFixedT(uiLanguage) };
 }
+
+export function adminLabels(language: AdminLanguage) {
+  const t = translations.getFixedT(language);
+  return { close: t("Close"), loading: t("Loading") };
+}

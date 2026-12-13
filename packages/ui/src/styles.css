@@ -1,0 +1,224 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@source "./components";
+
+@font-face {
+  font-family: "7Ovr Geist";
+  src: url("../../fonts/geist.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "7Ovr Geist Mono";
+  src: url("../../fonts/geist-mono.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@custom-variant dark (&:is([data-ovr-theme="dark"] *));
+
+@theme inline {
+  --text-document-title: clamp(1.5rem, 1.2rem + 1vw, 1.875rem);
+  --text-document-title--line-height: 1.2;
+  --text-document-title--letter-spacing: -0.025em;
+  --text-document-title--font-weight: 500;
+  --color-warning: var(--ovr-warning);
+  --color-success: var(--ovr-success);
+  --color-info: var(--ovr-info);
+  --font-heading: var(--font-sans);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:where(.ovr-root, .ovr-portal) {
+  --font-sans: "7Ovr Geist", system-ui, sans-serif;
+  --font-mono: "7Ovr Geist Mono", ui-monospace, monospace;
+  --ovr-warning: light-dark(#875400, #edbd65);
+  --ovr-success: light-dark(#177048, #72d79d);
+  --ovr-info: light-dark(#2264a1, #85baff);
+  --background: light-dark(oklch(1 0 0), #151515);
+  --foreground: light-dark(oklch(0.145 0 0), #f5f5f5);
+  --card: light-dark(oklch(1 0 0), #191919);
+  --card-foreground: light-dark(oklch(0.145 0 0), #f5f5f5);
+  --popover: light-dark(oklch(1 0 0), #222);
+  --popover-foreground: light-dark(oklch(0.145 0 0), #f5f5f5);
+  --primary: light-dark(oklch(0.205 0 0), #f4f4f4);
+  --primary-foreground: light-dark(oklch(0.985 0 0), #191919);
+  --secondary: light-dark(oklch(0.97 0 0), #303030);
+  --secondary-foreground: light-dark(oklch(0.205 0 0), #eee);
+  --muted: light-dark(oklch(0.97 0 0), #262626);
+  --muted-foreground: light-dark(oklch(0.556 0 0), #b4b4b4);
+  --accent: light-dark(oklch(0.97 0 0), #353535);
+  --accent-foreground: light-dark(oklch(0.205 0 0), #fff);
+  --destructive: light-dark(oklch(0.577 0.245 27.325), #ff9097);
+  --border: light-dark(oklch(0.922 0 0), #303030);
+  --ovr-control: light-dark(white, #202020);
+  --ovr-action: light-dark(var(--primary), #373737);
+  --ovr-action-text: light-dark(var(--primary-foreground), #fafafa);
+  --input: light-dark(oklch(0.922 0 0), #393939);
+  --ring: light-dark(oklch(0.44 0 0), #aaa);
+  --radius: 0px;
+  color-scheme: light dark;
+}
+
+[data-ovr-theme="light"] {
+  color-scheme: light;
+}
+[data-ovr-theme="dark"] {
+  color-scheme: dark;
+}
+
+:where(.ovr-root, .ovr-portal, .ovr-root *, .ovr-portal *),
+:where(.ovr-root *, .ovr-portal *)::before,
+:where(.ovr-root *, .ovr-portal *)::after {
+  border-radius: 0;
+}
+
+:where(.ovr-root, .ovr-portal)
+  :is(h1, h2, h3, h4, h5, h6, [data-slot="dialog-title"], [data-slot="card-title"]) {
+  font-family: var(--font-sans);
+  font-weight: 500;
+}
+
+:where(.ovr-root, .ovr-portal) :is(kbd, code) {
+  font-family: var(--font-mono);
+}
+
+@layer base {
+  :root:has(.ovr-root) {
+    color-scheme: light dark;
+    background-color: light-dark(white, #151515);
+    scrollbar-gutter: auto;
+  }
+  :root:has(.ovr-root[data-ovr-theme="light"]) {
+    color-scheme: light;
+  }
+  :root:has(.ovr-root[data-ovr-theme="dark"]) {
+    color-scheme: dark;
+  }
+  :root:has(.ovr-root),
+  :where(.ovr-root, .ovr-portal, .ovr-root *, .ovr-portal *) {
+    scrollbar-width: thin;
+    scrollbar-color: light-dark(#858585, #707070) transparent;
+  }
+  :root:has(.ovr-workspace:not([hidden])) {
+    overflow: hidden;
+  }
+  .ovr-workspace > :is(aside, section) {
+    scrollbar-width: none;
+  }
+  @media (forced-colors: active) {
+    :root:has(.ovr-root),
+    :where(.ovr-root, .ovr-portal, .ovr-root *, .ovr-portal *) {
+      scrollbar-width: auto;
+      scrollbar-color: auto;
+    }
+  }
+  body:has(> .ovr-root) {
+    margin: 0;
+  }
+  :where(.ovr-root, .ovr-root *, .ovr-portal, .ovr-portal *),
+  :where(.ovr-root, .ovr-root *, .ovr-portal, .ovr-portal *)::before,
+  :where(.ovr-root, .ovr-root *, .ovr-portal, .ovr-portal *)::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid;
+    border-color: var(--border);
+    outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+  :where(.ovr-root, .ovr-portal) {
+    font-family: var(--font-sans);
+    line-height: 1.5;
+    -webkit-text-size-adjust: 100%;
+    tab-size: 4;
+  }
+  :where(.ovr-root, .ovr-portal) :where(h1, h2, h3, h4, h5, h6) {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+  :where(.ovr-root, .ovr-portal) :where(ol, ul, menu) {
+    list-style: none;
+  }
+  :where(.ovr-root, .ovr-portal) :where(img, svg, video, canvas) {
+    display: block;
+    vertical-align: middle;
+  }
+  :where(.ovr-root, .ovr-portal) :where(img, video) {
+    max-width: 100%;
+    height: auto;
+  }
+  :where(.ovr-root, .ovr-portal) :where(button, input, select, optgroup, textarea),
+  :where(.ovr-root, .ovr-portal) ::file-selector-button {
+    font: inherit;
+    font-feature-settings: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    border-radius: 0;
+    background-color: transparent;
+    opacity: 1;
+  }
+  :where(.ovr-root, .ovr-portal) ::placeholder {
+    opacity: 1;
+    color: color-mix(in oklab, currentcolor 50%, transparent);
+  }
+  :where(.ovr-root, .ovr-portal) textarea {
+    resize: none;
+  }
+  :where(.ovr-root, .ovr-portal) :where(button, [role="button"]):not(:disabled) {
+    cursor: pointer;
+  }
+  :where(.ovr-root, .ovr-portal) :where(a) {
+    color: inherit;
+    text-decoration: inherit;
+  }
+  :where(.ovr-root, .ovr-portal) :where(table) {
+    border-collapse: collapse;
+    text-indent: 0;
+    border-color: inherit;
+  }
+  @media (max-width: 767px), (pointer: coarse) {
+    :where(.ovr-root, .ovr-portal)
+      :where(button, [role="option"], [role="menuitem"], [role="tab"]) {
+      min-height: 44px;
+      min-width: 44px;
+    }
+    :where(.ovr-root) [data-slot="tabs-list"] {
+      min-height: 48px;
+    }
+  }
+  .ovr-root[hidden] {
+    display: none !important;
+  }
+  :where(.ovr-root, .ovr-portal) [hidden]:where(:not([hidden="until-found"])) {
+    display: none !important;
+  }
+}

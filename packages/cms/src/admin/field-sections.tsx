@@ -1,8 +1,8 @@
 import { useAdminLanguage } from "@/admin/i18n";
 import type { ReactNode } from "react";
-import { Button } from "@/admin/ui/button";
+import { Button } from "@7ovr/ui/button";
 import type { Fields } from "@/schema";
-import { Field, FieldGroup, FieldLabel } from "@/admin/ui/field";
+import { Field, FieldGroup, FieldLabel } from "@7ovr/ui/field";
 import {
   Select,
   SelectContent,
@@ -10,7 +10,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/admin/ui/select";
+} from "@7ovr/ui/select";
 
 export function FieldSections({
   fields,

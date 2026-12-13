@@ -1,7 +1,7 @@
 import { XIcon } from "lucide-react";
 import { cn } from "cn";
 import { useAdminLanguage } from "@/admin/i18n";
-import { Button } from "@/admin/ui/button";
+import { Button } from "@7ovr/ui/button";
 
 export function ClearFieldButton({
   field,

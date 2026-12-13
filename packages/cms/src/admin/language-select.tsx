@@ -7,7 +7,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/admin/ui/select";
+} from "@7ovr/ui/select";
 import { languageName } from "@/admin/client";
 
 interface LanguageSelectProps {

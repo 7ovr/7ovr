@@ -10,7 +10,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/admin/ui/alert-dialog";
+} from "@7ovr/ui/alert-dialog";
 import { pageSizes, type ListLocation } from "@/admin/collection-location";
 import {
   Select,
@@ -19,7 +19,7 @@ import {
   SelectContent,
   SelectGroup,
   SelectItem,
-} from "@/admin/ui/select";
+} from "@7ovr/ui/select";
 import {
   getCoreRowModel,
   getSortedRowModel,
@@ -35,7 +35,7 @@ import {
   PaginationItem,
   PaginationPrevious,
   PaginationNext,
-} from "@/admin/ui/pagination";
+} from "@7ovr/ui/pagination";
 import {
   ChevronUpIcon,
   ChevronDownIcon,
@@ -46,11 +46,11 @@ import {
   FileTextIcon,
   NewspaperIcon,
 } from "lucide-react";
-import { Button } from "@/admin/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/admin/ui/tooltip";
+import { Button } from "@7ovr/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@7ovr/ui/tooltip";
 import { useAdminLanguage } from "@/admin/i18n";
 import { label, languageName, type Kind } from "@/admin/client";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/admin/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@7ovr/ui/table";
 
 import {
   Empty,
@@ -59,11 +59,11 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-} from "@/admin/ui/empty";
+} from "@7ovr/ui/empty";
 
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/admin/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@7ovr/ui/input-group";
 
-import { Badge } from "@/admin/ui/badge";
+import { Badge } from "@7ovr/ui/badge";
 import { StatusBadge } from "@/admin/status-badge";
 import type { publicationSummary } from "@/admin/collection-index";
 interface DocumentItem {

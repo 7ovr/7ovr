@@ -7,7 +7,7 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-} from "@/admin/ui/empty";
+} from "@/components/empty";
 
 export function StatePanel({
   title,

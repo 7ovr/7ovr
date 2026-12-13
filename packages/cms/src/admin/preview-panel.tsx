@@ -1,5 +1,5 @@
 import { useAdminLanguage } from "@/admin/i18n";
-import { StatePanel } from "@/admin/state-panel";
+import { StatePanel } from "@7ovr/ui/state-panel";
 import { type ReactNode, useState } from "react";
 import { cn } from "cn";
 import {
@@ -12,11 +12,11 @@ import {
   SmartphoneIcon,
 } from "lucide-react";
 import { StatusBadge } from "@/admin/status-badge";
-import { Button, buttonVariants } from "@/admin/ui/button";
-import { Card, CardContent } from "@/admin/ui/card";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/admin/ui/empty";
-import { Skeleton } from "@/admin/ui/skeleton";
-import { Spinner } from "@/admin/ui/spinner";
+import { Button, buttonVariants } from "@7ovr/ui/button";
+import { Card, CardContent } from "@7ovr/ui/card";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@7ovr/ui/empty";
+import { Skeleton } from "@7ovr/ui/skeleton";
+import { Spinner } from "@7ovr/ui/spinner";
 import { ImagePreview } from "@/admin/content-field";
 import { label } from "@/admin/client";
 import type { Snapshot } from "@/postgres/index";

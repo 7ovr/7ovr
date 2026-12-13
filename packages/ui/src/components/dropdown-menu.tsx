@@ -1,7 +1,6 @@
 "use client";
 
-import { useAdminTheme } from "@/admin/theme";
-import { useAdminLanguage } from "@/admin/i18n";
+import { usePortalProps } from "@/components/provider";
 import * as React from "react";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { cn } from "cn";
@@ -12,17 +11,8 @@ function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
 }
 
 function DropdownMenuPortal({ ...props }: MenuPrimitive.Portal.Props) {
-  const { uiLanguage } = useAdminLanguage();
-  const { theme } = useAdminTheme();
-  return (
-    <MenuPrimitive.Portal
-      lang={uiLanguage}
-      data-cms-theme={theme}
-      className="cms-portal"
-      data-slot="dropdown-menu-portal"
-      {...props}
-    />
-  );
+  const portal = usePortalProps();
+  return <MenuPrimitive.Portal {...portal} data-slot="dropdown-menu-portal" {...props} />;
 }
 
 function DropdownMenuTrigger({ ...props }: MenuPrimitive.Trigger.Props) {
@@ -38,10 +28,9 @@ function DropdownMenuContent({
   ...props
 }: MenuPrimitive.Popup.Props &
   Pick<MenuPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset">) {
-  const { uiLanguage } = useAdminLanguage();
-  const { theme } = useAdminTheme();
+  const portal = usePortalProps();
   return (
-    <MenuPrimitive.Portal lang={uiLanguage} data-cms-theme={theme} className="cms-portal">
+    <MenuPrimitive.Portal {...portal}>
       <MenuPrimitive.Positioner
         className="isolate z-50 outline-none"
         align={align}

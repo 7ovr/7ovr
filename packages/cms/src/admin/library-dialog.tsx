@@ -1,8 +1,8 @@
 import { useState, useEffect, type ReactNode } from "react";
 import { api, endpoint, message, post } from "@/admin/client";
 import { useAdminLanguage } from "@/admin/i18n";
-import { Button } from "@/admin/ui/button";
-import { Input } from "@/admin/ui/input";
+import { Button } from "@7ovr/ui/button";
+import { Input } from "@7ovr/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -11,9 +11,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from "@/admin/ui/dialog";
-import { StatePanel } from "@/admin/state-panel";
-import { Spinner } from "@/admin/ui/spinner";
+} from "@7ovr/ui/dialog";
+import { StatePanel } from "@7ovr/ui/state-panel";
+import { Spinner } from "@7ovr/ui/spinner";
 import { ImagesIcon, Trash2Icon } from "lucide-react";
 
 type Props = { disabled?: boolean } & (

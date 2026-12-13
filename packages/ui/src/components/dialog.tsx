@@ -3,10 +3,9 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import type { ComponentProps } from "react";
 import { cn } from "cn";
-import { useAdminLanguage } from "@/admin/i18n";
-import { useAdminTheme } from "@/admin/theme";
+import { usePortalProps, useAdminUI } from "@/components/provider";
 
-import { Button } from "@/admin/ui/button";
+import { Button } from "@/components/button";
 import { XIcon } from "lucide-react";
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
@@ -18,17 +17,8 @@ function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {
 }
 
 function DialogPortal({ ...props }: DialogPrimitive.Portal.Props) {
-  const { uiLanguage } = useAdminLanguage();
-  const { theme } = useAdminTheme();
-  return (
-    <DialogPrimitive.Portal
-      data-slot="dialog-portal"
-      className="cms-portal"
-      lang={uiLanguage}
-      data-cms-theme={theme}
-      {...props}
-    />
-  );
+  const portal = usePortalProps();
+  return <DialogPrimitive.Portal data-slot="dialog-portal" {...portal} {...props} />;
 }
 
 function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
@@ -52,7 +42,7 @@ function DialogContent({
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean;
 }) {
-  const { t } = useAdminLanguage();
+  const { labels } = useAdminUI();
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -71,7 +61,7 @@ function DialogContent({
             render={<Button variant="ghost" className="absolute top-2 right-2" size="icon-sm" />}
           >
             <XIcon />
-            <span className="sr-only">{t("Close")}</span>
+            <span className="sr-only">{labels.close}</span>
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Popup>

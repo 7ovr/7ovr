@@ -3,8 +3,7 @@
 import * as React from "react";
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { cn } from "cn";
-import { useAdminTheme } from "@/admin/theme";
-import { useAdminLanguage } from "@/admin/i18n";
+import { usePortalProps } from "@/components/provider";
 
 function Popover({ ...props }: PopoverPrimitive.Root.Props) {
   return <PopoverPrimitive.Root data-slot="popover" {...props} />;
@@ -23,10 +22,9 @@ function PopoverContent({
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<PopoverPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset">) {
-  const { theme } = useAdminTheme();
-  const { uiLanguage } = useAdminLanguage();
+  const portal = usePortalProps();
   return (
-    <PopoverPrimitive.Portal className="cms-portal" data-cms-theme={theme} lang={uiLanguage}>
+    <PopoverPrimitive.Portal {...portal}>
       <PopoverPrimitive.Positioner
         align={align}
         alignOffset={alignOffset}

@@ -8,7 +8,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-[var(--cms-action)] text-[color:var(--cms-action-text)] hover:bg-[color-mix(in_srgb,var(--cms-action),var(--cms-action-text)_10%)]",
+          "bg-[var(--ovr-action)] text-[color:var(--ovr-action-text)] hover:bg-[color-mix(in_srgb,var(--ovr-action),var(--ovr-action-text)_10%)]",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
         ghost:

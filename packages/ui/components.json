@@ -5,17 +5,17 @@
   "tsx": true,
   "tailwind": {
     "config": "",
-    "css": "src/admin/admin.css",
+    "css": "src/styles.css",
     "baseColor": "neutral",
     "cssVariables": true,
     "prefix": ""
   },
   "iconLibrary": "lucide",
   "aliases": {
-    "components": "@/admin",
-    "ui": "@/admin/ui",
+    "components": "@/components",
+    "ui": "@/components",
     "utils": "cn",
-    "lib": "@/admin",
-    "hooks": "@/admin/hooks"
+    "lib": "@/lib",
+    "hooks": "@/hooks"
   }
 }

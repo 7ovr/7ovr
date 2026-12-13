@@ -1,6 +1,6 @@
 ﻿"use client";
 import { useAdminLanguage } from "@/admin/i18n";
-import { StatePanel } from "@/admin/state-panel";
+import { StatePanel } from "@7ovr/ui/state-panel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   fieldValue,
@@ -23,7 +23,7 @@ import {
   SendIcon,
   Undo2Icon,
 } from "lucide-react";
-import { Button } from "@/admin/ui/button";
+import { Button } from "@7ovr/ui/button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,7 +33,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/admin/ui/alert-dialog";
+} from "@7ovr/ui/alert-dialog";
 import {
   Card,
   CardAction,
@@ -41,19 +41,19 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-} from "@/admin/ui/card";
+} from "@7ovr/ui/card";
 import { FieldSections } from "@/admin/field-sections";
 import { InlineCode } from "@/admin/inline-copy";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/admin/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@7ovr/ui/input-group";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-} from "@/admin/ui/dropdown-menu";
-import { Spinner } from "@/admin/ui/spinner";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/admin/ui/tabs";
+} from "@7ovr/ui/dropdown-menu";
+import { Spinner } from "@7ovr/ui/spinner";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@7ovr/ui/tabs";
 import { FieldShell, fieldId } from "@/admin/content-field";
 import { LanguageSelect } from "@/admin/language-select";
 import { PublicationHistory } from "@/admin/publication-history";
@@ -63,7 +63,7 @@ import { StructuredField } from "@/admin/structured-field";
 import type { LinkTarget } from "@/admin/link-input";
 import { SeoSection } from "@/admin/seo-section";
 import { StatusBadge } from "@/admin/status-badge";
-import { Badge } from "@/admin/ui/badge";
+import { Badge } from "@7ovr/ui/badge";
 import {
   api,
   endpoint,

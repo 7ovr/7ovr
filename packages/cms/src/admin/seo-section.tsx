@@ -8,10 +8,10 @@ import {
   ChevronRightIcon,
 } from "lucide-react";
 import { cn } from "cn";
-import { Progress } from "@/admin/ui/progress";
-import { Button } from "@/admin/ui/button";
-import { Skeleton } from "@/admin/ui/skeleton";
-import { FieldGroup } from "@/admin/ui/field";
+import { Progress } from "@7ovr/ui/progress";
+import { Button } from "@7ovr/ui/button";
+import { Skeleton } from "@7ovr/ui/skeleton";
+import { FieldGroup } from "@7ovr/ui/field";
 import { fieldId, FieldShell, TextInput } from "@/admin/content-field";
 import type { Fields } from "@/schema";
 import { languageName } from "@/admin/client";

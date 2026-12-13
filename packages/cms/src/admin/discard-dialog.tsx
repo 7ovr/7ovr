@@ -8,7 +8,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/admin/ui/alert-dialog";
+} from "@7ovr/ui/alert-dialog";
 
 interface DiscardDialogProps {
   open: boolean;

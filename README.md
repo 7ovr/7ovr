@@ -12,6 +12,10 @@ npm i @7ovr/cms
 
 [Quick Start](packages/cms/README.md) / [Documentation](packages/cms/docs/README.md) / [Next.js Integration](packages/cms/docs/routing/next-integration.md)
 
+## Shared UI
+
+[Shared UI](packages/ui/README.md) supplies the admin controls, theme, layout and fonts. CMS sites get these through their existing CMS imports.
+
 ## Contributing
 
 This repository uses a private pnpm workspace. Each package owns its source, build, documentation and npm manifest. The fixtures install packed releases outside the workspace to exercise the same imports as client sites.

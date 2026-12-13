@@ -3,16 +3,16 @@ import { InlineCopy } from "@/admin/inline-copy";
 import { LibraryDialog } from "@/admin/library-dialog";
 import { LinkInput, type LinkTarget } from "@/admin/link-input";
 import { DateInput } from "@/admin/date-input";
-import { StatePanel } from "@/admin/state-panel";
+import { StatePanel } from "@7ovr/ui/state-panel";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { ImageIcon, ImageUpIcon, LinkIcon, Trash2Icon } from "lucide-react";
 import { ClearFieldButton } from "@/admin/clear-field-button";
-import { Button } from "@/admin/ui/button";
-import { Checkbox } from "@/admin/ui/checkbox";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/admin/ui/field";
-import { Input } from "@/admin/ui/input";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/admin/ui/input-group";
-import { Label } from "@/admin/ui/label";
+import { Button } from "@7ovr/ui/button";
+import { Checkbox } from "@7ovr/ui/checkbox";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@7ovr/ui/field";
+import { Input } from "@7ovr/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@7ovr/ui/input-group";
+import { Label } from "@7ovr/ui/label";
 import {
   Select,
   SelectContent,
@@ -20,10 +20,10 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/admin/ui/select";
-import { Skeleton } from "@/admin/ui/skeleton";
-import { Spinner } from "@/admin/ui/spinner";
-import { Textarea } from "@/admin/ui/textarea";
+} from "@7ovr/ui/select";
+import { Skeleton } from "@7ovr/ui/skeleton";
+import { Spinner } from "@7ovr/ui/spinner";
+import { Textarea } from "@7ovr/ui/textarea";
 import { api, endpoint, fieldLabel } from "@/admin/client";
 import type { Field as FieldDefinition, ImageValue } from "@/schema";
 

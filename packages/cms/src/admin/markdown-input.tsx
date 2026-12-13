@@ -34,9 +34,9 @@ import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import { youtubeEmbedUrl } from "@/youtube";
 import { type AriaAttributes, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { useAdminLanguage } from "@/admin/i18n";
-import { Button } from "@/admin/ui/button";
-import { Input } from "@/admin/ui/input";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/admin/ui/tooltip";
+import { Button } from "@7ovr/ui/button";
+import { Input } from "@7ovr/ui/input";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@7ovr/ui/tooltip";
 
 const { heading, paragraph, bullet_list, list_item, blockquote } = schema.nodes;
 const { strong, em, link } = schema.marks;
@@ -303,7 +303,7 @@ export function MarkdownInput(props: Props) {
     editor.focus();
   }
   return (
-    <div className="min-w-0 border border-input bg-[var(--cms-control)] focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
+    <div className="min-w-0 border border-input bg-[var(--ovr-control)] focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
       <div
         role="toolbar"
         aria-label={t("Markdown formatting")}
