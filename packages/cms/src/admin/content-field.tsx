@@ -40,9 +40,9 @@ const longText = /body|summary|description|intro|content|excerpt|text|bio/i;
 
 interface FieldShellProps {
   name: string;
-  title?: string;
+  title?: string | undefined;
   required?: boolean;
-  error?: string;
+  error?: string | undefined;
   description?: ReactNode;
   labelEnd?: ReactNode;
   descriptionEnd?: ReactNode;
@@ -107,7 +107,7 @@ interface TextInputProps {
 }
 
 export function TextInput({
-  disabled,
+  disabled = false,
   name,
   value,
   onChange,
@@ -179,11 +179,11 @@ export function ImagePreview({ image, className }: { image: ImageValue; classNam
 
 interface ImageFieldProps {
   name: string;
-  title?: string;
+  title: string | undefined;
   help: string;
   image: ImageValue | null;
-  required?: boolean;
-  error?: string;
+  required: boolean;
+  error: string | undefined;
   uploading: boolean;
   onUpload: (file: File) => void;
   onChange: (value: ImageValue | undefined) => void;
@@ -287,7 +287,7 @@ interface ContentFieldProps {
   field: FieldDefinition;
   loading?: boolean;
   value: FieldValue;
-  error?: string;
+  error: string | undefined;
   uploading: boolean;
   onUpload: (file: File) => void;
   onChange: (value: FieldValue) => void;
@@ -295,10 +295,10 @@ interface ContentFieldProps {
 
 export function ContentField({
   linkTargets,
-  disabled,
+  disabled = false,
   name,
   field,
-  loading,
+  loading = false,
   value,
   error,
   uploading,
@@ -307,6 +307,7 @@ export function ContentField({
 }: ContentFieldProps) {
   const { t } = useAdminLanguage();
   const selectTrigger = useRef<HTMLButtonElement>(null);
+  const required = field.required ?? false;
   const canClear =
     field.type === "select" && !field.required && typeof value === "string" && value !== "";
   if (field.type === "image") {
@@ -315,7 +316,7 @@ export function ContentField({
       .join(" ");
     if (loading)
       return (
-        <FieldShell name={name} title={field.label} required={field.required} description={help}>
+        <FieldShell name={name} title={field.label} required={required} description={help}>
           <Skeleton className="h-24 w-full" />
         </FieldShell>
       );
@@ -325,7 +326,7 @@ export function ContentField({
         title={field.label}
         help={help}
         image={typeof value === "object" ? value : null}
-        required={field.required}
+        required={required}
         error={error}
         uploading={uploading}
         onUpload={onUpload}
@@ -338,7 +339,7 @@ export function ContentField({
       name={name}
       title={field.label}
       description={field.help}
-      required={field.required}
+      required={required}
       error={error}
     >
       {field.type === "checkbox" ? (
@@ -405,7 +406,7 @@ export function ContentField({
           value={typeof value === "string" ? value : ""}
           targets={linkTargets ?? []}
           disabled={disabled || loading}
-          required={field.required}
+          required={required}
           invalid={Boolean(error)}
           describedBy={field.help ? fieldId(name) + "-help" : undefined}
           onChange={onChange}
@@ -433,7 +434,7 @@ export function ContentField({
         <DateInput
           id={fieldId(name)}
           label={field.label ?? t(fieldLabel(name))}
-          required={field.required}
+          required={required}
           disabled={disabled || loading}
           aria-required={field.required}
           aria-invalid={Boolean(error)}
@@ -461,9 +462,9 @@ export function ContentField({
           name={name}
           value={typeof value === "string" ? value : ""}
           described={Boolean(field.help)}
-          format={field.type === "text" ? field.format : undefined}
+          {...(field.type === "text" && field.format && { format: field.format })}
           multiline={field.multiline ?? longText.test(name)}
-          required={field.required}
+          required={required}
           invalid={Boolean(error)}
           onChange={onChange}
         />

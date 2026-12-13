@@ -20,8 +20,8 @@ export function fieldValue(content: Draft["content"], path: string): unknown {
 }
 
 function update(value: unknown, parts: string[], next: unknown): unknown {
-  if (!parts.length) return next;
   const [key, ...rest] = parts;
+  if (key === undefined) return next;
   if (Array.isArray(value))
     return value.map((row) => (row.id === key ? update(row, rest, next) : row));
   const updated = update(child(value, key), rest, next);

@@ -94,7 +94,7 @@ interface SeoSectionProps extends SnippetInput {
   disabled: boolean;
   loading: boolean;
   onChange: (name: SeoTextFieldName, value: string) => void;
-  onEditPath?: () => void;
+  onEditPath: (() => void) | undefined;
   showPath: boolean;
 }
 
@@ -162,11 +162,11 @@ export function SeoSection({
           </header>
           <fieldset disabled={disabled} className="contents">
             <FieldGroup>
-              {names.includes("seoTitle") && (
+              {names.includes("seoTitle") && fields.seoTitle && (
                 <FieldShell
                   name="seoTitle"
                   title={fields.seoTitle.label}
-                  required={fields.seoTitle.required}
+                  required={fields.seoTitle.required ?? false}
                   error={errors.seoTitle}
                   description={[
                     fields.seoTitle.help,
@@ -195,18 +195,18 @@ export function SeoSection({
                     described
                     name="seoTitle"
                     value={snippetInput.seoTitle}
-                    multiline={fields.seoTitle.multiline}
-                    required={fields.seoTitle.required}
+                    multiline={fields.seoTitle.multiline ?? false}
+                    required={fields.seoTitle.required ?? false}
                     invalid={Boolean(errors.seoTitle)}
                     onChange={(value) => onChange("seoTitle", value)}
                   />
                 </FieldShell>
               )}
-              {names.includes("seoDescription") && (
+              {names.includes("seoDescription") && fields.seoDescription && (
                 <FieldShell
                   name="seoDescription"
                   title={fields.seoDescription.label}
-                  required={fields.seoDescription.required}
+                  required={fields.seoDescription.required ?? false}
                   error={errors.seoDescription}
                   description={
                     fields.seoDescription.help ??
@@ -236,7 +236,7 @@ export function SeoSection({
                     described
                     name="seoDescription"
                     multiline={fields.seoDescription.multiline ?? true}
-                    required={fields.seoDescription.required}
+                    required={fields.seoDescription.required ?? false}
                     value={snippetInput.seoDescription}
                     invalid={Boolean(errors.seoDescription)}
                     onChange={(value) => onChange("seoDescription", value)}

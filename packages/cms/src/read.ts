@@ -1,5 +1,6 @@
 import type { openStore } from "@/postgres/index";
 import {
+  modelFields,
   validatePublishedFields,
   type ContentValues,
   type Fields,
@@ -81,9 +82,8 @@ async function readPath(
     const kind = model.slice(0, split);
     const name = model.slice(split + 1);
     const models = kind === "pages" || kind === "posts" ? store.site?.[kind] : undefined;
-    if (!models || !Object.hasOwn(models, name)) throw new Error("Unknown model: " + model);
     checkPublication(
-      models[name],
+      modelFields(models, name, model),
       snapshot.content,
       model,
       match.route.entryId,

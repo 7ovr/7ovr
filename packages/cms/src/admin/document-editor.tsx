@@ -76,7 +76,7 @@ import {
   state,
   type Row,
 } from "@/admin/client";
-import { publicUrl, seoFields, type SeoFieldName } from "@/admin/seo";
+import { publicUrl, seoFields } from "@/admin/seo";
 import { fieldLabel } from "@/admin/client";
 import type { Draft, Publication, Snapshot } from "@/postgres/index";
 import type { Fields, SiteConfig } from "@/schema";
@@ -85,7 +85,7 @@ export type DocumentView = "content" | "seo" | "preview" | "history";
 
 export interface DocumentEditorProps {
   linkTargets: readonly LinkTarget[];
-  fieldTranslations?: Readonly<Record<string, string>>;
+  fieldTranslations: Readonly<Record<string, string>> | undefined;
   view: DocumentView;
   setView: (view: DocumentView) => void;
   pageName: string | undefined;
@@ -140,7 +140,7 @@ function text(value: unknown) {
 
 function missingFields(fields: Fields, names: string[], content: Draft["content"]) {
   return names.filter((name) => {
-    if (!fields[name].required) return false;
+    if (!fields[name]?.required) return false;
     const value = content[name];
     return value === undefined || (typeof value === "string" && !value.trim());
   });
@@ -149,13 +149,13 @@ function missingFields(fields: Fields, names: string[], content: Draft["content"
 function fieldErrorFor(error: unknown): [string, string] | null {
   if (!(error instanceof RequestError)) return null;
   const url = /^Invalid URL: (.+)$/.exec(error.message);
-  if (url) return [url[1], "Enter a web address, a site path, or a fragment."];
+  if (url?.[1]) return [url[1], "Enter a web address, a site path, or a fragment."];
   const required = /^Missing required field: (.+)$/.exec(error.message);
   const arrayLength = /^Invalid array length: (.+)$/.exec(error.message);
-  if (arrayLength) return [arrayLength[1], "Check the number of items."];
-  if (required) return [required[1], "Required to publish."];
+  if (arrayLength?.[1]) return [arrayLength[1], "Check the number of items."];
+  if (required?.[1]) return [required[1], "Required to publish."];
   const alt = /^Missing image alt text: (.+)$/.exec(error.message);
-  if (alt) return [alt[1], "Add alt text or mark the image as decorative."];
+  if (alt?.[1]) return [alt[1], "Add alt text or mark the image as decorative."];
   if (error.message === "Missing publication path") return ["path", "Add a path to publish."];
   if (/URL is already published|Reserved|Path collides|Public path collision/.test(error.message))
     return ["path", error.message];
@@ -185,13 +185,13 @@ function TabMarker({ mark }: { mark: TabMark }) {
 function translateFields(fields: Fields, copy: Readonly<Record<string, string>>): Fields {
   return Object.fromEntries(
     Object.entries(fields).map(([key, field]) => {
-      const name = field.label ?? fieldLabel(key);
+      const label = copy[field.label ?? fieldLabel(key)];
       return [
         key,
         {
           ...field,
-          label: copy[name] ?? field.label,
-          help: field.help && (copy[field.help] ?? field.help),
+          ...(label !== undefined && { label }),
+          ...(field.help && { help: copy[field.help] ?? field.help }),
           ...(field.type === "select" && {
             options: field.options.map((option) => ({
               ...option,
@@ -247,16 +247,15 @@ function ScopeEditor(props: ScopeEditorProps) {
   const { t, uiLanguage } = useAdminLanguage();
   const { row, site, fields, locale, view, setView } = props;
   const language = languageName(locale, uiLanguage);
-  const names = Object.keys(fields);
+  const entries = Object.entries(fields);
+  const localizedNames = entries.filter(([, field]) => field.localized).map(([name]) => name);
   const hostPage = row.kind === "pages" && site.hostPages?.includes(row.model);
   const seo = seoFields(fields);
-  const localNames = names.filter(
-    (name) => fields[name].localized && !seo.includes(name as SeoFieldName),
-  );
-  const sharedNames = names.filter((name) => !fields[name].localized);
+  const localNames = localizedNames.filter((name) => !seo.some((key) => key === name));
+  const sharedNames = entries.filter(([, field]) => !field.localized).map(([name]) => name);
   const hasShared = sharedNames.length > 0;
   const tabOf = (name: string): DocumentView =>
-    seo.includes(name as SeoFieldName) || (name === "path" && view === "seo") ? "seo" : "content";
+    seo.some((key) => key === name) || (name === "path" && view === "seo") ? "seo" : "content";
   const scopeFor = (key: ScopeKey) => ({
     entryId: row.id,
     locale: key === "local" ? locale : null,
@@ -416,12 +415,10 @@ function ScopeEditor(props: ScopeEditorProps) {
   });
 
   function focusField(name: string) {
-    const root = Object.hasOwn(fields, name) ? name : name.split(".")[0];
-    if (name !== "path" && fields[root] && tabOf(name) === "content")
-      props.selectSection(
-        fields[root].localized ? "local" : "shared",
-        fields[root].section ?? t("General"),
-      );
+    const [first = ""] = name.split(".", 1);
+    const field = fields[Object.hasOwn(fields, name) ? name : first];
+    if (name !== "path" && field && tabOf(name) === "content")
+      props.selectSection(field.localized ? "local" : "shared", field.section ?? t("General"));
     if (name === "path" && view === "seo" && row.kind === "posts") {
       setPendingPath(drafts?.local?.path ?? "");
       setPathDialogOpen(true);
@@ -509,16 +506,17 @@ function ScopeEditor(props: ScopeEditorProps) {
     const found: Record<string, string> = {};
     for (const name of missingFields(
       fields,
-      key === "local" ? names.filter((n) => fields[n].localized) : sharedNames,
+      key === "local" ? localizedNames : sharedNames,
       draft.content,
     ))
       found[name] = t("Required to publish.");
     if (!hostPage && key === "local" && !draft.path) found.path = t("Add a path to publish.");
     const invalid = Object.keys(found);
-    if (!invalid.length) return true;
+    const [first] = invalid;
+    if (first === undefined) return true;
     setErrors(found);
     setNotice(t("Fill in the highlighted fields to publish."));
-    focusField(invalid.find((name) => tabOf(name) === view) ?? invalid[0]);
+    focusField(invalid.find((name) => tabOf(name) === view) ?? first);
     return false;
   }
 
@@ -820,21 +818,25 @@ function ScopeEditor(props: ScopeEditorProps) {
       </InputGroup>
     </FieldShell>
   );
-  const renderField = (scope: ScopeKey, name: string) => (
-    <StructuredField
-      linkTargets={props.linkTargets}
-      key={name}
-      name={name}
-      field={fields[name]}
-      content={drafts?.[scope]?.content ?? {}}
-      disabled={editLocked}
-      loading={loading}
-      errors={errors}
-      uploading={uploading}
-      onUpload={(path, file) => upload(scope, path, file)}
-      onChange={(path, value) => edit(scope, path, value)}
-    />
-  );
+  const renderField = (scope: ScopeKey, name: string) => {
+    const field = fields[name];
+    if (!field) return null;
+    return (
+      <StructuredField
+        linkTargets={props.linkTargets}
+        key={name}
+        name={name}
+        field={field}
+        content={drafts?.[scope]?.content ?? {}}
+        disabled={editLocked}
+        loading={loading}
+        errors={errors}
+        uploading={uploading}
+        onUpload={(path, file) => upload(scope, path, file)}
+        onChange={(path, value) => edit(scope, path, value)}
+      />
+    );
+  };
   const renderLocalField = (name: string) => renderField("local", name);
   const sharedFields = hasShared && (
     <Card>

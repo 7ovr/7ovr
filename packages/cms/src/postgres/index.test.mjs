@@ -40,6 +40,7 @@ test("Postgres publishes and restores one scope atomically", { skip: !databaseUr
   };
   const store = openStore(config, url);
   t.after(() => store.close());
+  await assert.rejects(store.createEntry("pages", "constructor"), /Unknown model: constructor/);
   const entryId = await store.createEntry("pages", "services");
   const pl = { entryId, locale: "pl" },
     en = { entryId, locale: "en" },
@@ -102,6 +103,7 @@ test("Postgres publishes and restores one scope atomically", { skip: !databaseUr
   await store.completeRefresh(pl, initialRefresh);
   assert.equal(await store.pendingRefreshToken(pl), newerRefresh);
   await store.completeRefresh(pl, newerRefresh);
+  assert.equal(await store.pendingRefreshToken(pl), undefined);
   assert.deepEqual(await store.listPendingRefreshes(), []);
   const before = await store.readPublished(pl);
   await store.restoreDraft(pl, 4, 2);

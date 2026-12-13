@@ -1,5 +1,5 @@
 export function linkedEntryId(value: string) {
-  return /^entry:([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.exec(value)?.[1].toLowerCase();
+  return /^entry:([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.exec(value)?.[1]?.toLowerCase();
 }
 
 export function urlHref(value: string): string | undefined {

@@ -9,7 +9,13 @@ import {
   type PublishedContent,
   type PublishedPage,
 } from "@/read";
-import { defineConfig, type Fields, type ContentValues, type SiteConfig } from "@/schema";
+import {
+  defineConfig,
+  modelFields,
+  type Fields,
+  type ContentValues,
+  type SiteConfig,
+} from "@/schema";
 import { createPublicationProxy, type ProxyOptions } from "@/proxy";
 import type { openEditor } from "@/editor/index";
 
@@ -64,6 +70,8 @@ export function createCms<const C extends SiteConfig>(config: C) {
     return new URL(url).origin;
   }
   function editor() {
+    const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
+    const localMediaDirectory = process.env.CMS_LOCAL_MEDIA_DIRECTORY;
     return (editing ??= import("@/editor/index")
       .then(({ openEditor }) =>
         openEditor(config, {
@@ -71,10 +79,7 @@ export function createCms<const C extends SiteConfig>(config: C) {
           origin: process.env.CMS_ORIGIN ?? origin(),
           passwordHash: required("CMS_ADMIN_PASSWORD_HASH"),
           secret: required("BETTER_AUTH_SECRET"),
-          blobToken: process.env.BLOB_READ_WRITE_TOKEN,
-          localMediaDirectory: process.env.BLOB_READ_WRITE_TOKEN
-            ? undefined
-            : process.env.CMS_LOCAL_MEDIA_DIRECTORY,
+          ...(blobToken ? { blobToken } : localMediaDirectory ? { localMediaDirectory } : {}),
           onPublished: () => {
             revalidatePath("/", "layout");
             revalidatePath("/sitemap.xml");
@@ -157,7 +162,13 @@ export function createCms<const C extends SiteConfig>(config: C) {
       const model = "pages." + name;
       const snapshot = await store().readPublished({ entryId: page.entryId, locale }, model);
       if (!snapshot) return null;
-      checkPublication(config.pages![name], snapshot.content, model, page.entryId, locale);
+      checkPublication(
+        modelFields(config.pages, name, model),
+        snapshot.content,
+        model,
+        page.entryId,
+        locale,
+      );
       return snapshot.content as PageContent<C, M>;
     },
   );

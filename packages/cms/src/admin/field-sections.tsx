@@ -29,7 +29,7 @@ export function FieldSections({
   children,
 }: {
   fields: Fields;
-  titles?: Readonly<Record<string, string>>;
+  titles: Readonly<Record<string, string>> | undefined;
   names: string[];
   selected: string | null;
   onSelect: (value: string) => void;
@@ -47,22 +47,20 @@ export function FieldSections({
   const id = "cms-" + scope + "-section";
   const sections = new Map<string, string[]>();
   for (const name of names) {
-    const section = fields[name].section ?? t("General");
+    const section = fields[name]?.section ?? t("General");
     const group = sections.get(section);
     if (group) group.push(name);
     else sections.set(section, [name]);
   }
   const active = selected && sections.has(selected) ? selected : sections.keys().next().value;
   if (!active && !empty && !footer) return null;
-  const items = Array.from(sections.keys(), (value) => ({
+  const items = Array.from(sections, ([value, group]) => ({
     value,
     label:
       (titles?.[value] ?? value) +
-      (sections
-        .get(value)!
-        .some((k) => Object.keys(errors).some((path) => path === k || path.startsWith(k + ".")))
+      (group.some((k) => Object.keys(errors).some((path) => path === k || path.startsWith(k + ".")))
         ? " - " + t("Needs attention")
-        : sections.get(value)!.some((k) => changes.includes(k))
+        : group.some((k) => changes.includes(k))
           ? " - " + t("Unsaved changes")
           : ""),
   }));

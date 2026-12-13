@@ -6,6 +6,12 @@ export interface PublishedRoute {
   readonly path: string;
 }
 
+type RouteResolution =
+  | { readonly status: 404; readonly location?: undefined; readonly route?: undefined }
+  | { readonly status: 307; readonly location: string; readonly route?: undefined }
+  | { readonly status: 308; readonly location: string; readonly route?: undefined }
+  | { readonly status: 200; readonly location?: undefined; readonly route: PublishedRoute };
+
 export function pathname(input: string): string {
   if (input === "/") return "/";
   if (!input.startsWith("/")) throw new Error("Expected absolute pathname");
@@ -27,6 +33,12 @@ export function pathname(input: string): string {
       })
       .join("/")
   );
+}
+
+export function publicationPath(config: SiteConfig, route: PublishedRoute): string {
+  const [path] = createRouteIndex(config, [route]).paths;
+  if (!path) throw new Error("Unknown locale: " + route.locale);
+  return path;
 }
 
 export function createRouteIndex(
@@ -89,11 +101,11 @@ export function createRouteIndex(
         throw new Error("Expected an absolute HTTP site origin");
       function alternates(path: string, route: PublishedRoute) {
         const languages: Record<string, string> = {};
-        for (const [locale, translation] of translations.get(route.entryId)!) {
+        for (const [locale, translation] of translations.get(route.entryId) ?? []) {
           languages[locale] = origin + translation;
         }
-        if (languages[config.defaultLocale])
-          languages["x-default"] = languages[config.defaultLocale];
+        const defaultUrl = languages[config.defaultLocale];
+        if (defaultUrl) languages["x-default"] = defaultUrl;
         return { canonical: origin + path, languages };
       }
       return {
@@ -109,18 +121,20 @@ export function createRouteIndex(
         },
       };
     },
-    resolve(input: string) {
+    resolve(input: string): RouteResolution {
       let path: string;
       try {
         path = pathname(input);
       } catch {
-        return { status: 404 } as const;
+        return { status: 404 };
       }
-      if (path === "/" && !paths.has("/") && redirects.has("/"))
-        return { status: 308, location: redirects.get("/")! } as const;
+      if (path === "/" && !paths.has("/")) {
+        const destination = redirects.get("/");
+        if (destination) return { status: 308, location: destination };
+      }
       if (path === "/" && config.prefixDefaultLocale && paths.has("/" + config.defaultLocale))
-        return { status: 307, location: "/" + config.defaultLocale } as const;
-      const [, first, ...rest] = path.split("/");
+        return { status: 307, location: "/" + config.defaultLocale };
+      const [, first = "", ...rest] = path.split("/");
       const locale = config.locales.find((code) => code.toLowerCase() === first.toLowerCase());
       if (locale) {
         const suffix = rest.length ? "/" + rest.join("/") : "";
@@ -129,18 +143,18 @@ export function createRouteIndex(
             ? suffix || "/"
             : "/" + locale + suffix;
         const target = canonicalPaths.get(fold(canonical));
-        if (target && target !== path) return { status: 308, location: target } as const;
-        if (canonical !== path && redirects.has(fold(canonical)))
-          return { status: 308, location: redirects.get(fold(canonical))! } as const;
+        if (target && target !== path) return { status: 308, location: target };
+        const redirect = canonical !== path && redirects.get(fold(canonical));
+        if (redirect) return { status: 308, location: redirect };
       }
       const route = paths.get(path);
       if (!route) {
         const destination = canonicalPaths.get(fold(path)) ?? redirects.get(fold(path));
-        if (destination) return { status: 308, location: destination } as const;
-        return { status: 404 } as const;
+        if (destination) return { status: 308, location: destination };
+        return { status: 404 };
       }
-      if (input !== path) return { status: 308, location: path } as const;
-      return { status: 200, route } as const;
+      if (input !== path) return { status: 308, location: path };
+      return { status: 200, route };
     },
   };
 }

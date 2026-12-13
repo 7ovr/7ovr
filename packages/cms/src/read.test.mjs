@@ -2,6 +2,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createRouteIndex, read } from "@7ovr/cms";
 
+test("reads reject missing model definitions before interpreting stored content", async () => {
+  const site = { locales: ["en"], defaultLocale: "en", pages: {} };
+  const store = {
+    site,
+    publishedRoutes: async () =>
+      createRouteIndex(site, [{ entryId: "home", locale: "en", path: "/" }]),
+    readPublished: async () => ({ path: "/", content: {} }),
+  };
+  await assert.rejects(
+    read("/", { store, origin: "https://example.test", model: "pages.constructor" }),
+    /Unknown model: pages\.constructor/,
+  );
+});
+
 test("reads a published translation with its canonical and alternate URLs", async () => {
   const routes = createRouteIndex({ locales: ["en", "pl"], defaultLocale: "en" }, [
     { entryId: "home", locale: "en", path: "/" },

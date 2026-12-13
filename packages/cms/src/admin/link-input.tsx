@@ -52,7 +52,7 @@ export function LinkInput({
   disabled?: boolean;
   required?: boolean;
   invalid: boolean;
-  describedBy?: string;
+  describedBy: string | undefined;
   onChange: (value: string | undefined) => void;
 }) {
   const { t } = useAdminLanguage();
@@ -181,7 +181,7 @@ function DestinationSearch({
   onSelect,
 }: {
   targets: readonly LinkTarget[];
-  selected?: string;
+  selected: string | undefined;
   searchInput: React.RefObject<HTMLInputElement | null>;
   onSelect: (target: LinkTarget) => void;
 }) {

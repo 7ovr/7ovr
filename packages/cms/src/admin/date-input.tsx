@@ -22,7 +22,7 @@ export function DateInput({
   id,
   label,
   value,
-  disabled,
+  disabled = false,
   required,
   onChange,
   ...aria
@@ -88,9 +88,9 @@ export function DateInput({
         <Calendar
           mode="single"
           captionLayout="dropdown"
-          locale={uiLanguage === "pl" ? pl : undefined}
+          {...(uiLanguage === "pl" && { locale: pl })}
           autoFocus
-          defaultMonth={selected}
+          {...(selected && { defaultMonth: selected })}
           onMonthChange={(month) => setBrowsingYear(month.getFullYear())}
           startMonth={parseISO(String(Math.max(1, year - 100)).padStart(4, "0") + "-01-01")}
           endMonth={parseISO(String(Math.min(9999, year + 100)).padStart(4, "0") + "-12-31")}

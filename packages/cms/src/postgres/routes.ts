@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from "pg";
-import { createRouteIndex } from "@/routing";
+import { publicationPath } from "@/routing";
 import { validatePublishedFields, type SiteConfig } from "@/schema";
 import { transaction } from "@/postgres/connection";
 
@@ -38,7 +38,7 @@ export function reconcileRoutes(pool: Pool, config: SiteConfig, apply = false) {
           validatePublishedFields(fields, row.content);
           if (!row.hostPage) {
             if (!row.path) throw new Error("Missing published path");
-            next = createRouteIndex(config, [{ ...row, path: row.path }]).paths[0];
+            next = publicationPath(config, { ...row, path: row.path });
             const owner = owners.get(identity(next));
             if (owner) throw new Error("Public path collision at " + next + " with " + owner);
             owners.set(identity(next), row.entryId + "/" + row.locale);
@@ -108,7 +108,7 @@ export async function assertRoutesReconciled(client: PoolClient, config: SiteCon
       config.locales.includes(row.locale) &&
       Object.hasOwn(config[row.kind] ?? {}, row.model) &&
       !(row.kind === "pages" && config.hostPages?.includes(row.model));
-    const next = active ? createRouteIndex(config, [row]).paths[0] : null;
+    const next = active ? publicationPath(config, row) : null;
     if (next !== row.previous)
       throw new Error(
         "Published paths differ from this site configuration. Run cms-routes <config-file> then cms-routes <config-file> --apply before publishing.",

@@ -22,6 +22,8 @@ Developers can withdraw a fixed page from a server-side maintenance script with 
 
 Publishing, unpublishing, or moving an entry to Trash refreshes cached pages and the sitemap. If that refresh fails, use the retry action in the editor. You can reopen the editor and retry later without creating another publication.
 
+For custom refresh handlers, `await store.pendingRefreshToken(scope)` returns `undefined` when no refresh is pending. Check for a token before calling `store.completeRefresh(scope, token)`. Use the token you read before the refresh so a later publication keeps its own pending update.
+
 ## Recover an Edit
 
 If two editors save changes to the same draft, the editor keeps independent edits and asks which value to keep where they overlap. If your session expires, sign in again in the same tab to keep your pending edits.

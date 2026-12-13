@@ -187,7 +187,7 @@ function validateDefinitions(
       throw new TypeError("Nested fields inherit localization and section: " + name);
     const container = field.type === "group" || field.type === "array";
     if (key.includes(".")) {
-      const root = fields[key.split(".", 1)[0]];
+      const root = fields[key.slice(0, key.indexOf("."))];
       if (
         prefix ||
         container ||
@@ -235,6 +235,12 @@ function validateDefinitions(
   ancestors.delete(fields);
 }
 
+export function modelFields(models: SiteConfig["pages"], name: string, model = name): Fields {
+  const fields = models && Object.hasOwn(models, name) ? models[name] : undefined;
+  if (!fields) throw new Error("Unknown model: " + model);
+  return fields;
+}
+
 export function validateContent(
   fields: Fields,
   scope: "shared" | "localized",
@@ -261,11 +267,11 @@ function validateFields(
     throw new TypeError("Expected content object" + (prefix ? ": " + prefix.slice(0, -1) : ""));
   for (const [key, value] of Object.entries(values)) {
     const path = prefix + key;
-    if (!Object.hasOwn(fields, key)) {
+    const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
+    if (!field) {
       if (scope === "combined") continue;
       throw new Error("Unknown field: " + path);
     }
-    const field = fields[key];
     if (!prefix && scope !== "combined" && Boolean(field.localized) !== (scope === "localized"))
       throw new Error("Wrong scope: " + key);
     if (field.type === "group") {

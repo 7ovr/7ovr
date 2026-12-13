@@ -6,6 +6,7 @@ test("labels keep numbered content slots readable", () => {
   assert.equal(label("project12Title"), "Project 12 title");
   assert.equal(label("contactEmail"), "Contact email");
   assert.equal(label("seoTitle"), "SEO title");
+  assert.equal(label("constructor"), "Constructor");
 });
 
 test("page names preserve acronyms in path segments", () => {

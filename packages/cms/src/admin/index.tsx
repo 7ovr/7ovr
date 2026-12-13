@@ -84,7 +84,7 @@ interface AdminBrand {
   logoSrc?: string;
 }
 
-function Brand({ brand }: { brand?: AdminBrand }) {
+function Brand({ brand }: { brand: AdminBrand | undefined }) {
   if (brand?.logoSrc)
     return (
       <img
@@ -112,7 +112,7 @@ function SignIn({
   busy,
   onSubmit,
 }: {
-  brand?: AdminBrand;
+  brand: AdminBrand | undefined;
   changeInterfaceLanguage: (value: AdminLanguage) => void;
   error: string;
   busy: boolean;
@@ -561,6 +561,7 @@ function Workspace({
   const compareRows = (a: Row, b: Row) => collator.compare(display(a).text, display(b).text);
   documents.sort(compareRows);
   const postModels = Object.keys(site.posts ?? {});
+  const [firstModel] = postModels;
   const entry = entryId ? (collection.get(entryId)?.row ?? null) : null;
   function display(row: Row, nameLocale: string = uiLanguage) {
     const document = collections[row.kind].get(row.id)!;
@@ -572,7 +573,7 @@ function Workspace({
       if (typeof pageNames === "function")
         pageName = pageNames({
           model: row.model,
-          path: path ?? undefined,
+          ...(path != null && { path }),
           locale: nameLocale,
         });
       if (!pageName) {
@@ -949,8 +950,8 @@ function Workspace({
                     </DropdownMenu>
                   ) : (
                     <Button
-                      disabled={busy || !postModels.length}
-                      onClick={() => create(postModels[0])}
+                      disabled={busy || !firstModel}
+                      onClick={() => firstModel && create(firstModel)}
                     >
                       {busy ? <Spinner /> : <PlusIcon />}
                       {t("Create Post")}

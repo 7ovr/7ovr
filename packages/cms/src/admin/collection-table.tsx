@@ -328,7 +328,7 @@ export function CollectionTable({
                                   const first =
                                     row.liveTranslations.find((item) => item.code === locale) ??
                                     row.liveTranslations[0];
-                                  setUnpublishing({ row, code: first.code });
+                                  if (first) setUnpublishing({ row, code: first.code });
                                 }}
                               >
                                 <EyeOffIcon aria-hidden="true" />

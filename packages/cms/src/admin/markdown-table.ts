@@ -31,25 +31,31 @@ function cell(tag: "th" | "td"): NodeSpec {
   };
 }
 
-export const schema: Schema = new Schema({
-  nodes: basic.spec.nodes.append({
-    table: {
-      group: "block",
-      content: "table_row+",
-      isolating: true,
-      parseDOM: [{ tag: "table" }],
-      toDOM: () => ["table", ["tbody", 0]],
-    },
-    table_row: {
-      content: "table_header+ | table_cell+",
-      parseDOM: [{ tag: "tr" }],
-      toDOM: () => ["tr", 0],
-    },
-    table_header: cell("th"),
-    table_cell: cell("td"),
-  }),
-  marks: basic.spec.marks,
-});
+const tableNodes = {
+  table: {
+    group: "block",
+    content: "table_row+",
+    isolating: true,
+    parseDOM: [{ tag: "table" }],
+    toDOM: () => ["table", ["tbody", 0]],
+  },
+  table_row: {
+    content: "table_header+ | table_cell+",
+    parseDOM: [{ tag: "tr" }],
+    toDOM: () => ["tr", 0],
+  },
+  table_header: cell("th"),
+  table_cell: cell("td"),
+} satisfies Record<string, NodeSpec>;
+
+function withTables<N extends string, M extends string>(base: Schema<N, M>) {
+  return new Schema<N | keyof typeof tableNodes, M>({
+    nodes: base.spec.nodes.append(tableNodes),
+    marks: base.spec.marks,
+  });
+}
+
+export const schema = withTables(basic);
 
 export const markdownParser = new MarkdownParser(schema, createMarkdownParser(), {
   ...defaultMarkdownParser.tokens,
@@ -85,7 +91,8 @@ export const markdownSerializer = new MarkdownSerializer(
             schema.nodes.doc.create(null, paragraph),
           );
           cells.push(inline.replace(/\|/g, "\\|"));
-          dividers.push(delimiters[cell.attrs.align as Align] ?? "---");
+          const align = alignment(cell.attrs.align);
+          dividers.push(align ? delimiters[align] : "---");
         });
         state.write("| " + cells.join(" | ") + " |\n");
         if (index === 0) state.write("| " + dividers.join(" | ") + " |\n");
@@ -147,12 +154,15 @@ export const nextTableRow: Command = (state, dispatch) => {
   const tr = state.tr;
   const nextRow = $from.after(-1);
   if ($from.index(-2) === table.childCount - 1) {
-    const cells = table.firstChild!.content.content.map((header) =>
+    const headers = table.firstChild;
+    if (!headers) return false;
+    const cells = headers.content.content.map((header) =>
       schema.nodes.table_cell.create(header.attrs),
     );
     tr.insert(nextRow, schema.nodes.table_row.create(null, cells));
   }
-  const row = tr.doc.nodeAt(nextRow)!;
+  const row = tr.doc.nodeAt(nextRow);
+  if (!row) return false;
   let pos = nextRow + 2;
   for (let i = 0; i < Math.min($from.index(-1), row.childCount - 1); i++)
     pos += row.child(i).nodeSize;

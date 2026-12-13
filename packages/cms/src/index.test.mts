@@ -27,7 +27,15 @@ export type RejectsTextPriority = AssertFalse<
   { title: string; priority: string } extends Article ? true : false
 >;
 export { minimal, openEditor };
-createRouteIndex(site, []);
+const routes = createRouteIndex(site, []);
+type Resolution = ReturnType<typeof routes.resolve>;
+export const missing: Resolution = { status: 404, location: undefined, route: undefined };
+export type RejectsRedirectWithoutLocation = AssertFalse<
+  { status: 308 } extends Resolution ? true : false
+>;
+type RefreshToken = Awaited<ReturnType<ReturnType<typeof openStore>["pendingRefreshToken"]>>;
+export type RequiresTokenCheck = AssertFalse<RefreshToken extends string ? true : false>;
+export type RejectsInvalidToken = AssertFalse<number extends RefreshToken ? true : false>;
 
 export async function checkModelRead(url: string) {
   const store = openStore(site, url);

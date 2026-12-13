@@ -20,6 +20,16 @@ test("validates locale config and field definitions", () => {
     assert.throws(() => defineConfig({ ...config, locales }));
   assert.throws(() => defineConfig({ ...config, posts: { post: { title: { type: "invalid" } } } }));
 });
+test("unknown fields cannot enter a draft but older publications can retain retired fields", () => {
+  const values = { title: "Home", constructor: "retired" };
+  const fields = config.pages.home;
+  assert.throws(
+    () => validateContent(fields, "localized", values, "draft"),
+    /Unknown field: constructor/,
+  );
+  assert.doesNotThrow(() => validatePublishedFields(fields, values));
+});
+
 test("checkboxes store booleans and false satisfies a required field", () => {
   const { fields } = defineConfig({
     ...config,

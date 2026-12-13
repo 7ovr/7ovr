@@ -57,7 +57,8 @@ const fieldLabels: Record<string, string> = {
   seoImage: "SEO image",
 };
 export function label(key: string) {
-  if (Object.hasOwn(fieldLabels, key)) return fieldLabels[key];
+  const custom = Object.hasOwn(fieldLabels, key) ? fieldLabels[key] : undefined;
+  if (custom !== undefined) return custom;
   const words = key
     .replace(/([a-z\d])([A-Z])/g, "$1 $2")
     .replace(/([a-zA-Z])(\d+)/g, "$1 $2")

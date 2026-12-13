@@ -1,7 +1,8 @@
 import type { PoolClient } from "pg";
-import { createRouteIndex, pathname } from "@/routing";
+import { createRouteIndex, pathname, publicationPath } from "@/routing";
 import {
   defineConfig,
+  modelFields,
   validateContent,
   validatePublishedFields,
   type SiteConfig,
@@ -65,10 +66,7 @@ export function openStore<const C extends SiteConfig>(site: C, url: string) {
     return [scope.entryId, scope.locale ?? ""];
   }
   function fieldsFor(kind: Kind, model: string) {
-    const definitions = config[kind];
-    if (!definitions || !Object.hasOwn(definitions, model))
-      throw new Error("Unknown model: " + model);
-    return definitions[model];
+    return modelFields(config[kind], model);
   }
   async function queueRefresh(client: PoolClient, key: string[], token?: string) {
     if (token)
@@ -152,7 +150,7 @@ export function openStore<const C extends SiteConfig>(site: C, url: string) {
     } catch {
       return createRouteIndex(config, []);
     }
-    const [, first, ...rest] = path.split("/");
+    const [, first = "", ...rest] = path.split("/");
     const locale = config.locales.find((code) => code.toLowerCase() === first.toLowerCase());
     const candidates = new Set([path]);
     if (locale === config.defaultLocale && !config.prefixDefaultLocale)
@@ -216,7 +214,7 @@ export function openStore<const C extends SiteConfig>(site: C, url: string) {
         )
       ).rows;
     },
-    async pendingRefreshToken(scope: Scope) {
+    async pendingRefreshToken(scope: Scope): Promise<string | undefined> {
       return (
         await pool.query<{ token: string }>(
           "SELECT token FROM cms_pending_refreshes WHERE entry_id=$1 AND scope=$2",
@@ -320,7 +318,9 @@ export function openStore<const C extends SiteConfig>(site: C, url: string) {
           : "INSERT INTO cms_entries(kind,model) VALUES ($1,$2) RETURNING id",
         [kind, model],
       );
-      return rows[0].id;
+      const [entry] = rows;
+      if (!entry) throw new Error("Failed to create CMS entry");
+      return entry.id;
     },
     deleteEntry,
     async trashPost(entryId: string, refreshToken?: string) {
@@ -441,9 +441,11 @@ export function openStore<const C extends SiteConfig>(site: C, url: string) {
           if (!hostPage) {
             await assertRoutesReconciled(client, config);
             if (!draft.path) throw new Error("Missing publication path");
-            publicPath = createRouteIndex(config, [
-              { entryId: scope.entryId, locale: scope.locale, path: draft.path },
-            ]).paths[0];
+            publicPath = publicationPath(config, {
+              entryId: scope.entryId,
+              locale: scope.locale,
+              path: draft.path,
+            });
           }
           const shared = await client.query<{ content: Content }>(
             "SELECT h.content FROM cms_drafts d JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision) WHERE d.entry_id=$1 AND d.scope=''",

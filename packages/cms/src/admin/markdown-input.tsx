@@ -32,7 +32,7 @@ import { EditorState, type Command } from "prosemirror-state";
 import { liftTarget } from "prosemirror-transform";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import { youtubeEmbedUrl } from "@/youtube";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type AriaAttributes, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { useAdminLanguage } from "@/admin/i18n";
 import { Button } from "@/admin/ui/button";
 import { Input } from "@/admin/ui/input";
@@ -89,15 +89,20 @@ function editorState(value: string, openLink: () => void) {
       history(),
       inputRules({
         rules: [
-          textblockTypeInputRule(/^(#{1,6})\s$/, heading, (match) => ({ level: match[1].length })),
+          textblockTypeInputRule(/^#{1,6}\s$/, heading, (match) => ({
+            level: match[0].length - 1,
+          })),
           wrappingInputRule(/^[-*+]\s$/, bullet_list),
           new InputRule(
             /\*\*([^*\n]+)\*\*$/,
-            (state, match, start, end) =>
-              state.tr
-                .insertText(match[1], start, end)
-                .addMark(start, start + match[1].length, strong.create())
-                .removeStoredMark(strong),
+            (state, match, start, end) => {
+              const text = match[1];
+              if (!text) return null;
+              return state.tr
+                .insertText(text, start, end)
+                .addMark(start, start + text.length, strong.create())
+                .removeStoredMark(strong);
+            },
             { inCodeMark: false },
           ),
         ],
@@ -125,15 +130,11 @@ function editorState(value: string, openLink: () => void) {
   });
 }
 
-interface Props {
+interface Props extends AriaAttributes {
   id: string;
   value: string;
   onEdit: (value: string) => void;
-  disabled?: boolean;
-  "aria-invalid"?: boolean;
-  "aria-required"?: boolean;
-  "aria-describedby"?: string;
-  "aria-errormessage"?: string;
+  disabled: boolean;
 }
 
 function FormattingButton({
@@ -144,8 +145,8 @@ function FormattingButton({
   children,
 }: {
   label: string;
-  pressed?: boolean;
-  disabled?: boolean;
+  pressed?: boolean | undefined;
+  disabled: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -254,7 +255,8 @@ export function MarkdownInput(props: Props) {
     };
   }, []);
   useLayoutEffect(() => {
-    const editor = view.current!;
+    const editor = view.current;
+    if (!editor) return;
     if (source.current !== props.value) {
       source.current = props.value;
       editor.updateState(editorState(props.value, openLink));
@@ -315,7 +317,8 @@ export function MarkdownInput(props: Props) {
               label={t(label)}
               pressed={run === toggleQuote ? quoted : undefined}
               onClick={() => {
-                const editor = view.current!;
+                const editor = view.current;
+                if (!editor) return;
                 editor.dispatch(closeHistory(editor.state.tr));
                 run(editor.state, editor.dispatch, editor);
                 editor.focus();
