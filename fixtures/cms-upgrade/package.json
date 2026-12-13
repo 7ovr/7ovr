@@ -1,0 +1,10 @@
+{
+  "name": "cms-upgrade-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "cms-before-workspace": "npm:@7ovr/cms@0.0.2-next.1797113260063.gad0fd3d1cdb8",
+    "cms-stable": "npm:@7ovr/cms@0.0.1",
+    "pg": "8.23.1"
+  }
+}

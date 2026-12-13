@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-      - run: npm install --global pnpm
+      - run: npm install --global pnpm@12.5.1
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm format:check
@@ -27,16 +27,31 @@ jobs:
       - run: pnpm test
         env:
           CMS_TEST_DATABASE_URL: postgresql://postgres:cms_test@localhost:5432/postgres
+      - name: Pack CMS once for all consumers
+        run: |
+          archive=$(mktemp -d)
+          npm run pack:cms -- --pack-destination "$archive"
+          archive_path=$(realpath "$archive"/*.tgz)
+          test -f "$archive_path"
+          echo "CMS_ARCHIVE=$archive_path" >> "$GITHUB_ENV"
       - name: Verify packed package in a clean consumer
+        env:
+          DATABASE_URL: postgresql://postgres:cms_test@localhost:5432/postgres
         run: |
           consumer=$(mktemp -d)
-          npm pack --pack-destination "$consumer"
-          tsc="$PWD/node_modules/typescript/bin/tsc"
-          cp src/index.test.mts "$consumer/check.mts"
-          cp src/next.test.mts "$consumer/check-next.mts"
+          tsc="$PWD/packages/cms/node_modules/typescript/bin/tsc"
+          cp packages/cms/src/index.test.mts "$consumer/check.mts"
+          cp packages/cms/src/next.test.mts "$consumer/check-next.mts"
+          cp fixtures/next-site/site.mjs "$consumer/site.mjs"
           cd "$consumer"
           npm init -y
-          npm install --ignore-scripts --no-audit --no-fund ./*.tgz
+          npm install --ignore-scripts --no-audit --no-fund "$CMS_ARCHIVE"
+          test -f node_modules/@7ovr/cms/LICENSE
+          test -f node_modules/@7ovr/cms/THIRD_PARTY_NOTICES
+          test -f node_modules/@7ovr/cms/fonts/license.txt
+          test -f node_modules/@7ovr/cms/fonts/geist.woff2
+          test -f node_modules/@7ovr/cms/fonts/geist-mono.woff2
+          test -s node_modules/@7ovr/cms/dist/admin/admin.css
           test -f node_modules/@7ovr/cms/docs/routing/next-integration.md
           test -f node_modules/@7ovr/cms/docs/publishing/host-rendered-pages.md
           test -f node_modules/@7ovr/cms/dist/docs/README.html
@@ -44,17 +59,26 @@ jobs:
           test ! -e node_modules/@7ovr/cms/maintainers
           test ! -e node_modules/@7ovr/cms/spec
           ./node_modules/.bin/cms-credentials > /dev/null
-          node "$tsc" --strict --module nodenext --noEmit check.mts check-next.mts
+          node "$tsc" --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --module nodenext --noEmit check.mts check-next.mts
           node --input-type=module -e 'await import("@7ovr/cms"); await import("@7ovr/cms/editor")'
-          DATABASE_URL=postgresql://postgres:cms_test@localhost:5432/postgres ./node_modules/.bin/cms-migrate
+          ./node_modules/.bin/cms-migrate
+          ./node_modules/.bin/cms-routes site.mjs
+      - name: Upgrade and roll back existing CMS sites
+        env:
+          CMS_TEST_DATABASE_URL: postgresql://postgres:cms_test@localhost:5432/postgres
+        run: |
+          consumer=$(mktemp -d)
+          cp -R fixtures/cms-upgrade/. "$consumer/"
+          cd "$consumer"
+          npm install --ignore-scripts --no-audit --no-fund "$CMS_ARCHIVE"
+          node --test upgrade.test.mjs
       - name: Publish a translation in a production Next.js app
         env:
           CMS_TEST_DATABASE_URL: postgresql://postgres:cms_test@localhost:5432/postgres
         run: |
           consumer=$(mktemp -d)
           cp -R fixtures/next-site/. "$consumer/"
-          npm pack --pack-destination "$consumer"
           cd "$consumer"
-          npm install --no-audit --no-fund ./*.tgz
+          npm install --no-audit --no-fund "$CMS_ARCHIVE"
           npx playwright install --with-deps chromium --only-shell
           node --test site.test.mjs

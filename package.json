@@ -1,120 +1,23 @@
 {
-  "name": "@7ovr/cms",
-  "version": "0.0.1",
-  "description": "A headless CMS for Next.js websites.",
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/7ovr/cms.git"
-  },
-  "bin": {
-    "cms-credentials": "./dist/editor/credentials-cli.js",
-    "cms-migrate": "./dist/postgres/cli.js",
-    "cms-routes": "./dist/postgres/routes-cli.js"
-  },
-  "files": [
-    "dist",
-    "fonts",
-    "THIRD_PARTY_NOTICES",
-    "migrations",
-    "docs"
-  ],
+  "name": "7ovr-workspace",
+  "private": true,
   "type": "module",
-  "exports": {
-    "./markdown": {
-      "types": "./dist/markdown.d.ts",
-      "import": "./dist/markdown.js"
-    },
-    "./next": {
-      "types": "./dist/next.d.ts",
-      "import": "./dist/next.js"
-    },
-    "./admin": {
-      "types": "./dist/admin/index.d.ts",
-      "import": "./dist/admin/index.js"
-    },
-    "./admin.css": "./dist/admin/admin.css",
-    "./editor": {
-      "types": "./dist/editor/index.d.ts",
-      "import": "./dist/editor/index.js"
-    },
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    },
-    "./postgres": {
-      "types": "./dist/postgres/index.d.ts",
-      "import": "./dist/postgres/index.js"
-    }
-  },
-  "publishConfig": {
-    "access": "public"
-  },
   "scripts": {
-    "build": "pnpm run clean && tsc && tsc-alias --resolve-full-paths && pnpm run build:css",
-    "test": "pnpm build && node --test \"src/**/*.test.mjs\"",
-    "typecheck": "tsc --noEmit",
+    "build": "pnpm -r run build",
+    "test": "pnpm -r run test",
+    "typecheck": "pnpm -r run typecheck",
+    "clean": "pnpm -r run clean",
     "lint": "oxlint .",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "prepack": "pnpm run build && node scripts/build-docs.mjs",
-    "publish:next": "node scripts/publish-next.mjs",
     "hooks:install": "lefthook install",
-    "build:css": "tailwindcss --input src/admin/admin.css --output dist/admin/admin.css --minify",
-    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
-  },
-  "dependencies": {
-    "@base-ui/react": "^1.9.0",
-    "@tanstack/react-table": "^8.21.3",
-    "@vercel/blob": "^2.9.0",
-    "better-auth": "^1.7.28",
-    "class-variance-authority": "^0.7.1",
-    "cn": "^0.5.2",
-    "date-fns": "^4.4.0",
-    "diff": "8.0.4",
-    "i18next": "^27.2.10",
-    "lucide-react": "^1.83.0",
-    "markdown-it": "15.0.3",
-    "pg": "^8.23.1",
-    "prosemirror-commands": "^1.7.2",
-    "prosemirror-history": "^1.5.2",
-    "prosemirror-inputrules": "^1.7.0",
-    "prosemirror-keymap": "^1.2.3",
-    "prosemirror-markdown": "^1.14.0",
-    "prosemirror-model": "1.25.13",
-    "prosemirror-schema-list": "^1.6.1",
-    "prosemirror-state": "^1.4.4",
-    "prosemirror-transform": "1.12.7",
-    "prosemirror-view": "^1.44.0",
-    "react-day-picker": "^10.0.2",
-    "sharp": "^0.35.5",
-    "zod": "^4.6.7"
+    "pack:cms": "cd packages/cms && npm pack",
+    "publish:next": "node scripts/publish-next.mjs"
   },
   "devDependencies": {
-    "@tailwindcss/cli": "^4.3.5",
-    "@types/node": "^26.6.11",
-    "@types/pg": "^8.23.1",
-    "@types/react": "^19.3.3",
     "lefthook": "2.2.4",
-    "next": "16.4.5",
     "oxfmt": "0.80.0",
-    "oxlint": "1.95.0",
-    "shadcn": "4.23.0",
-    "tailwindcss": "^4.3.5",
-    "tsc-alias": "^1.9.12",
-    "tw-animate-css": "^1.4.0",
-    "typescript": "7.0.2"
+    "oxlint": "1.95.0"
   },
-  "peerDependencies": {
-    "next": "^16.0.0",
-    "react": "^19.0.0"
-  },
-  "peerDependenciesMeta": {
-    "next": {
-      "optional": true
-    },
-    "react": {
-      "optional": true
-    }
-  }
+  "packageManager": "pnpm@12.5.1"
 }

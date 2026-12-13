@@ -1,76 +1,19 @@
-<p align="center"><img src="https://7ovr.com/apple-icon.png" alt="" width="56" height="56" /></p>
-<h1 align="center">7Ovr CMS</h1>
-<p align="center">A headless CMS for Next.js sites you build and hand over to clients.</p>
-<p align="center"><a href="#how-it-works">How It Works</a> / <a href="#requirements">Requirements</a> / <a href="#quick-start">Quick Start</a> / <a href="https://unpkg.com/@7ovr/cms/dist/docs/routing/next-integration.html">Next.js Guide</a> / <a href="https://unpkg.com/@7ovr/cms/dist/docs/README.html">Documentation</a> / <a href="https://unpkg.com/@7ovr/cms/LICENSE">MIT</a></p>
+# 7Ovr
 
-## How It Works
+Developer-configured packages for Next.js sites you build and hand over to clients.
 
-**The developer owns the structure.** Build the page layouts in Next.js and define the editable fields in TypeScript. On a services page, for example, you can give the client a heading, description, and image to edit while keeping the route and layout fixed.
+## CMS
 
-**The client owns the content.** In `/admin`, edit those fields, save a draft, preview it on the site, and publish each language when it’s ready. If the site has a blog, the client can also create, edit, unpublish, and trash posts.
-
-## Requirements
-
-| What you need                          | What it does                                                                                                                                         |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Next.js 16 App Router and React 19** | Run the site, editor, and API routes together on a Node.js host. Use HTTPS in production.                                                            |
-| **Node.js 22.18 or later**             | Run the TypeScript setup and seed scripts directly.                                                                                                  |
-| **PostgreSQL**                         | Store content, translations, publication history, and editor sessions. Set `DATABASE_URL` to your database connection string.                        |
-| **Image storage** (only for uploads)   | Use a public Vercel Blob store with `BLOB_READ_WRITE_TOKEN` on a hosted site. On localhost, use `CMS_LOCAL_MEDIA_DIRECTORY` to store images on disk. |
-
-## Quick Start
-
-Install the CMS in your Next.js site. The examples use `@/lib/cms` for your site's CMS module and assume `@/*` maps to `./src/*`. Use your project's alias and layout.
+Define content models in TypeScript and give clients an admin interface to edit, translate, preview and publish their content. Install the CMS directly in your Next.js project.
 
 ```sh
 npm i @7ovr/cms
 ```
 
-In your site's `.env.local`, set `DATABASE_URL` to your PostgreSQL connection string and `SITE_URL` to your site's origin. Run `npx cms-migrate` to create the CMS tables.
+[Quick Start](packages/cms/README.md) / [Documentation](packages/cms/docs/README.md) / [Next.js Integration](packages/cms/docs/routing/next-integration.md)
 
-### Configure Content
+## Contributing
 
-Define the fields clients can edit in `src/lib/cms.ts`. This homepage has a required heading and an optional search title in English and Polish.
+This repository uses a private pnpm workspace. Each package owns its source, build, documentation and npm manifest. The fixtures install packed releases outside the workspace to exercise the same imports as client sites.
 
-```ts
-import { createCms } from "@7ovr/cms/next";
-
-export const cms = createCms({
-  locales: ["en", "pl"],
-  defaultLocale: "en",
-  pages: {
-    home: {
-      title: { type: "text", localized: true, required: true },
-      seoTitle: { type: "text", localized: true },
-    },
-  },
-});
-```
-
-### Render a Published Page
-
-Serve public pages from `src/app/[[...cmsPath]]/page.tsx`. If the site has `src/app/page.tsx`, move its UI into this route and delete it so only one route handles `/`.
-
-```tsx
-import { cms } from "@/lib/cms";
-
-type Props = PageProps<"/[[...cmsPath]]">;
-
-export const generateStaticParams = cms.staticParams;
-
-export async function generateMetadata({ params }: Props) {
-  const { content, alternates } = await cms.read(params, "pages", "home");
-  return { title: content.seoTitle || content.title, alternates };
-}
-
-export default async function Page({ params }: Props) {
-  const { content } = await cms.read(params, "pages", "home");
-  return <h1>{content.title}</h1>;
-}
-```
-
-The route returns 404 until a translation is published. For redirects, a sitemap, and the editor, follow the [Next.js integration guide](https://unpkg.com/@7ovr/cms/dist/docs/routing/next-integration.html). English then serves at `/` and Polish at `/pl`.
-
-## License
-
-[MIT](https://unpkg.com/@7ovr/cms/LICENSE). Made by [7Ovr](https://7ovr.com/).
+[Contributor Setup](maintainers/README.md) / [Repository Conventions](CLAUDE.md) / [Releases](maintainers/npm-release.md)
