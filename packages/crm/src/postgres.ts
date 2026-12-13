@@ -51,17 +51,22 @@ export function acceptAttempt(
   rateLimit: RateLimit,
 ) {
   return transaction(pool, async (client) => {
-    await client.query("DELETE FROM crm_limits WHERE expires_at<=now()");
     const limits: [string, number][] = [["site", rateLimit.sitePerMinute]];
     if (address) limits.push(["client:" + digest(secret, address), rateLimit.clientPerMinute]);
     for (const [key, limit] of limits) {
-      const result = await client.query(
-        `INSERT INTO crm_limits(key,attempts,expires_at) VALUES($1,1,now()+interval '1 minute')
-        ON CONFLICT(key) DO UPDATE SET attempts=crm_limits.attempts+1
-        WHERE crm_limits.attempts<$2`,
+      const result = await client.query<{ attempts: number }>(
+        `INSERT INTO crm_limits AS counter(key,attempts,expires_at) VALUES($1,1,now()+interval '1 minute')
+        ON CONFLICT(key) DO UPDATE SET
+          attempts=CASE WHEN counter.expires_at<=now() THEN 1 ELSE counter.attempts+1 END,
+          expires_at=CASE WHEN counter.expires_at<=now() THEN excluded.expires_at ELSE counter.expires_at END
+        WHERE counter.expires_at<=now() OR counter.attempts<$2
+        RETURNING attempts`,
         [key, limit],
       );
-      if (!result.rowCount) throw new LimitReached();
+      const counter = result.rows[0];
+      if (!counter) throw new LimitReached();
+      if (key === "site" && counter.attempts === 1)
+        await client.query("DELETE FROM crm_limits WHERE expires_at<=now()");
     }
     return true;
   }).catch((error: unknown) => {

@@ -7,7 +7,13 @@ import { z } from "zod";
 import type { Pool } from "pg";
 import { transaction } from "@/postgres";
 import { validateNamespace } from "@/namespace";
-import { AccessError, BodyTooLargeError, createOriginGuard, readBody } from "@/security";
+import {
+  AccessError,
+  BodyTooLargeError,
+  createOriginGuard,
+  normalizeClientAddress,
+  readBody,
+} from "@/security";
 export { adminMigration } from "@/admin-migration";
 
 export interface AdminCredentials {
@@ -36,7 +42,7 @@ async function limitPasswordAttempts(
   const buckets: [string, number][] = [["site", 60]];
   const address =
     process.env.VERCEL === "1"
-      ? headers?.get("x-vercel-forwarded-for")?.split(",")[0]?.trim()
+      ? normalizeClientAddress(headers?.get("x-vercel-forwarded-for")?.split(",", 1)[0]?.trim())
       : undefined;
   if (address) buckets.push([createHmac("sha256", secret).update(address).digest("hex"), 10]);
   await transaction(pool, async (client) => {

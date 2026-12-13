@@ -30,3 +30,7 @@ Create a guard with `createOriginGuard(origin)` from `@7ovr/core/security` and c
 ## Limit the Request Body
 
 Call `await readBody(request, 32 * 1024)` for a 32 KiB limit. It returns a Node.js buffer and consumes the stream once. Map `BodyTooLargeError` to HTTP 413. Check the content type and validate the decoded input against your route's schema before storing it.
+
+## Group Requests by Client
+
+Pass an address supplied by a trusted proxy to `normalizeClientAddress(value)` from `@7ovr/core/security`. Equivalent IPv6 spellings share one key, and IPv4-mapped addresses use the same key as their IPv4 address. A missing or invalid address returns `undefined`. Keep a site-wide limit in place for those requests. Normalizing a value does not verify its source.
