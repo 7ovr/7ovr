@@ -2,6 +2,9 @@ import { globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import MarkdownIt from "markdown-it";
 
+const { name } = JSON.parse(readFileSync("package.json", "utf8"));
+const slug = name.split("/").at(-1);
+const product = "7Ovr " + (slug === "core" ? "Core" : slug.toUpperCase());
 const markdown = new MarkdownIt({ html: true });
 const destination = resolve("dist/docs");
 const files = ["README.md", ...globSync("docs/**/*.md")];
@@ -36,14 +39,14 @@ for (const [source, output] of pages) {
   const home = relative(dirname(output), resolve(destination, "README.html")).split(sep).join("/");
   const title =
     tokens.find((token, i) => tokens[i - 1]?.tag === "h1" && token.type === "inline")?.content ??
-    "7Ovr CMS";
+    "Quick Start";
   const body = markdown.renderer.render(tokens, markdown.options, {});
   mkdirSync(dirname(output), { recursive: true });
   writeFileSync(
     output,
     `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${markdown.utils.escapeHtml(title)} | 7Ovr CMS</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${markdown.utils.escapeHtml(title)} | ${product}</title>
 <style>:root{color-scheme:light dark}body{font:1rem/1.6 system-ui,sans-serif;max-width:48rem;margin:auto;padding:2rem 1rem}nav{border-bottom:1px solid GrayText;padding-bottom:1rem}pre{overflow:auto;padding:1rem}pre,code{background:color-mix(in srgb,CanvasText 7%,Canvas)}table{border-collapse:collapse}th,td{border:1px solid GrayText;padding:.4rem;text-align:left}h1,h2,h3{line-height:1.2}</style>
-</head><body><nav><a href="${home}">7Ovr CMS documentation</a></nav><main>${body}</main></body></html>\n`,
+</head><body><nav><a href="${home}">${product} documentation</a></nav><main>${body}</main></body></html>\n`,
   );
 }

@@ -1,38 +1,45 @@
-# Shared UI
+<p align="center"><img src="https://7ovr.com/apple-icon.png" alt="" width="56" height="56" /></p>
+<h1 align="center">7Ovr UI</h1>
+<p align="center">React controls, layouts and themes for admin interfaces.</p>
+<p align="center"><a href="#how-it-works">How It Works</a> / <a href="#requirements">Requirements</a> / <a href="#quick-start">Quick Start</a> / <a href="https://unpkg.com/@7ovr/ui/dist/docs/layout/workspace.html">Workspace Guide</a> / <a href="https://unpkg.com/@7ovr/ui/dist/docs/README.html">Documentation</a> / <a href="https://unpkg.com/@7ovr/ui/LICENSE">MIT</a></p>
 
-Use the shared React 19 controls, layout and theme to build a 7Ovr admin interface. The package works independently of Next.js, authentication and storage. Existing CMS sites keep their CMS admin and stylesheet imports.
+## How It Works
 
-## Standalone use
+Build a custom admin page with the same controls as the CMS and CRM. Your app supplies the data, navigation and actions. If you already use either product's built-in admin, keep its existing component and stylesheet imports.
+
+## Requirements
+
+Use React 19, React DOM 19 and a bundler that handles CSS and fonts. Next.js is optional.
+
+## Quick Start
 
 ```sh
-npm install @7ovr/ui react react-dom
+npm i @7ovr/ui react@19 react-dom@19
 ```
 
-Import the stylesheet once at the admin entry point. Import controls through their individual modules.
+Import the stylesheet once at the admin entry point. Wrap the page in `AdminProvider` to share language and theme settings.
 
 ```tsx
+"use client";
+
 import "@7ovr/ui/styles.css";
-import { Button } from "@7ovr/ui/button";
 import { AdminProvider } from "@7ovr/ui/provider";
 import { AdminRoot } from "@7ovr/ui/shell";
+import { StatePanel } from "@7ovr/ui/state-panel";
 
 export function Inbox() {
   return (
     <AdminProvider>
       <AdminRoot>
-        <Button type="button">Open inbox</Button>
+        <StatePanel title="No messages" description="New submissions will appear here." />
       </AdminRoot>
     </AdminProvider>
   );
 }
 ```
 
-Use `WorkspaceRoot` and `WorkspaceSidebar` from `@7ovr/ui/shell` for a full-height workspace. The host supplies navigation, content and actions. Use one provider for products that share an admin shell.
+Follow the [Workspace Guide](https://unpkg.com/@7ovr/ui/dist/docs/layout/workspace.html) to add navigation and a sidebar.
 
-## Preferences
+## License
 
-`AdminProvider` defaults to English and the system theme. For Polish controls, supply `lang="pl"` and `labels={{ close: "Zamknij", loading: "Wczytywanie" }}`. Portals inherit the language and theme. In a client component, `useAdminUI()` exposes `theme` and `changeTheme` for `system`, `light` and `dark`. The provider stores the selection under `7ovr-theme` by default. Set `storageKey` to preserve an existing preference.
-
-## Development
-
-Run `pnpm --filter @7ovr/ui test` from the workspace root. The CMS compiles these styles together with its own editing rules, so its users only import `@7ovr/cms/admin.css`.
+[MIT](https://unpkg.com/@7ovr/ui/LICENSE). Made by [7Ovr](https://7ovr.com/).

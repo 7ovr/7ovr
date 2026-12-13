@@ -54,6 +54,7 @@ jobs:
           npm init -y
           npm install --ignore-scripts --no-audit --no-fund "$CORE_ARCHIVE"
           test -f node_modules/@7ovr/core/LICENSE
+          test -s node_modules/@7ovr/core/dist/docs/auth/admin-access.html
           test ! -e node_modules/@7ovr/cms
           test ! -e node_modules/@7ovr/ui
           test ! -e node_modules/next
@@ -70,6 +71,7 @@ jobs:
           test ! -e node_modules/@7ovr/cms
           test ! -e node_modules/next
           test -f node_modules/@7ovr/ui/LICENSE
+          test -s node_modules/@7ovr/ui/dist/docs/layout/workspace.html
           test -f node_modules/@7ovr/ui/THIRD_PARTY_NOTICES
           test -f node_modules/@7ovr/ui/fonts/license.txt
           node --test provider.test.mjs styles.test.mjs
@@ -91,10 +93,22 @@ jobs:
           test -f node_modules/@7ovr/crm/fonts/license.txt
           test -f node_modules/@7ovr/crm/fonts/geist.woff2
           test -f node_modules/@7ovr/crm/LICENSE
+          test -f node_modules/@7ovr/crm/docs/routing/next-integration.md
+          test -s node_modules/@7ovr/crm/dist/docs/README.html
+          test -s node_modules/@7ovr/crm/dist/docs/routing/next-integration.html
+          test -s node_modules/@7ovr/crm/dist/docs/auth/share-cms-access.html
+          test -s node_modules/@7ovr/crm/dist/docs/routing/react-integration.html
+          test -s node_modules/@7ovr/crm/dist/docs/quick-start.html
           ./node_modules/.bin/crm-credentials > /dev/null
           ./node_modules/.bin/crm-migrate
           node "$tsc" --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --module nodenext --noEmit forms.test.mts
-          node --input-type=module -e 'await import("@7ovr/crm/admin")'
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { createElement } from "react";
+          import { renderToStaticMarkup } from "react-dom/server";
+          import { Admin } from "@7ovr/crm/admin";
+          assert.match(renderToStaticMarkup(createElement(Admin)), /role="status"/);
+          JS
           node --test *.test.mjs
       - name: Verify packed CMS in a clean consumer
         env:
@@ -139,9 +153,11 @@ jobs:
         env:
           CMS_TEST_DATABASE_URL: postgresql://postgres:cms_test@localhost:5432/postgres
         run: |
+          docs="$PWD/scripts/check-docs.mjs"
           consumer=$(mktemp -d)
           cp -R fixtures/next-site/. "$consumer/"
           cd "$consumer"
           npm install --no-audit --no-fund "$CRM_ARCHIVE" "$CMS_ARCHIVE" "$CORE_ARCHIVE" "$UI_ARCHIVE"
+          node "$docs" node_modules/@7ovr
           npx playwright install --with-deps chromium --only-shell
           node --test site.test.mjs

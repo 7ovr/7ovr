@@ -210,7 +210,7 @@ export default async function Layout({ children, params }: LayoutProps<"/[[...cm
 
 ## Add a Form Inbox
 
-If your client also needs contact messages, [Set Up the CRM](https://github.com/7ovr/7ovr/tree/HEAD/packages/crm#share-cms-access) on the same origin. Keep the existing CMS credentials and auth routes. Pass `cms.authorizeAdmin` to the CRM and run `npx crm-migrate --shared-auth` alongside `npx cms-migrate`. Signing out of either admin ends the shared session.
+If your client also needs contact messages, [Set Up the CRM](https://unpkg.com/@7ovr/crm/dist/docs/auth/share-cms-access.html) on the same origin. Keep the existing CMS credentials and auth routes. Pass `cms.authorizeAdmin` to the CRM and run `npx crm-migrate --shared-auth` alongside `npx cms-migrate`. Signing out of either admin ends the shared session.
 
 Once you mount the inbox at `/admin/inbox`, import `{ InboxLink }` from `@7ovr/crm/admin` and add `navigation={<InboxLink />}` to the CMS `<Admin />` to show the unread count. Keep your existing preview and branding props. If Next.js owns a separate `/contact` page, add `contact(?:/|$)|` immediately after `(?!` in the proxy matcher above. A form embedded in a CMS page can keep the existing matcher.
 

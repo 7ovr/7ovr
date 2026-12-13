@@ -1,0 +1,50 @@
+# Admin Access
+
+Use this setup for a custom tool. If the site already uses the CMS and needs a form inbox, follow [Share CMS Access](https://unpkg.com/@7ovr/crm/dist/docs/auth/share-cms-access.html).
+
+## Choose a Namespace
+
+Choose a fixed namespace in application code. Start with a lowercase letter and use up to 32 lowercase letters, digits or underscores in total. It selects the product's authentication routes, cookie prefix, session secret derivation, database tables and login counters. Each product can run its own migration history on the same PostgreSQL pool.
+
+```ts
+import { adminMigration, createAdminAuth, type AdminCredentials } from "@7ovr/core/auth";
+import { runMigrations, type Pool } from "@7ovr/core/postgres";
+
+const namespace = "inbox";
+
+export function migrate(pool: Pool) {
+  return runMigrations(pool, namespace, [adminMigration(namespace)]);
+}
+
+export function openAdmin(pool: Pool, credentials: AdminCredentials) {
+  return createAdminAuth(pool, { ...credentials, namespace });
+}
+```
+
+For a new product, run the migration on deployment. Keep the full ordered list of migrations as you append new ones. The first migration above creates one admin account and its authentication tables. Changes to previously applied SQL cause migration to fail. The CMS already owns its admin tables through its original migrations. Continue to run `cms-migrate` for those tables.
+
+## Configure Credentials
+
+Call `openAdmin(pool, credentials)` once in your server module. Supply these values in `credentials`.
+
+| Property       | Value                                                                                               |
+| -------------- | --------------------------------------------------------------------------------------------------- |
+| `origin`       | The exact HTTPS origin without a trailing slash. Loopback development also accepts HTTP.            |
+| `passwordHash` | The result of calling `await hashAdminPassword(password)` from `@7ovr/core/auth` once during setup. |
+| `secret`       | An independent random secret of at least 32 characters.                                             |
+
+Keep both the hash and the secret on the server. Rotating either invalidates existing session cookies.
+
+## Mount the Routes
+
+For the `inbox` namespace, pass each request to the returned `handler` and forward the full response, including cookies.
+
+| Method | Path                          | Purpose                                        |
+| ------ | ----------------------------- | ---------------------------------------------- |
+| POST   | `/api/inbox/auth/password`    | Sign in with a JSON body containing `password` |
+| GET    | `/api/inbox/auth/get-session` | Read the current session                       |
+| POST   | `/api/inbox/auth/sign-out`    | End the session                                |
+
+Call `await auth.authorize(request, "GET")` before reading private data and `await auth.authorize(request, "POST")` before applying a change. The product decides which operations the administrator can perform. See [Request Guards](../security/request-guards.md) for error handling.
+
+The password endpoint allows 60 checks per namespace per minute and, on Vercel, 10 per client address per minute. Authentication bodies are limited to 16 KiB.
