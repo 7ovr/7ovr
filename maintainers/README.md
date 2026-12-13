@@ -1,4 +1,4 @@
-# Work on the CMS
+# Work on 7Ovr
 
 Branch from `develop` and target it with pull requests. When ready to release, open a pull request from `develop` to `master`.
 
@@ -7,6 +7,26 @@ Use Node.js 26 and pnpm 12.5.1 at the workspace root. Run `pnpm install --frozen
 ## Workspace checks
 
 Run `pnpm lint`, `pnpm format:check`, `pnpm typecheck` and `pnpm test` from the root. Use `pnpm --filter @7ovr/cms... build` to build the CMS and its dependencies. Run component tooling from `packages/ui` so it uses the package's aliases and stylesheet.
+
+## Test a Product
+
+Set `CMS_TEST_DATABASE_URL` for both products. Use a disposable PostgreSQL database. The test scripts rebuild the selected product and expect its shared dependencies to be built.
+
+```sh
+pnpm --filter @7ovr/core --filter @7ovr/ui build
+pnpm --filter @7ovr/cms test
+pnpm --filter @7ovr/crm test
+```
+
+For a release check, run `npm run pack:core`, `npm run pack:ui`, `npm run pack:cms` and `npm run pack:crm` at the root. Use the resulting absolute archive paths in clean directories outside the workspace. The [Check Workflow](../.github/workflows/check.yml) includes the exact install and verification commands.
+
+| Setup         | Archives      | What to verify                                                                                 |
+| ------------- | ------------- | ---------------------------------------------------------------------------------------------- |
+| CMS only      | Core, UI, CMS | CMS types, credentials, migrations, route listing and the upgrade rehearsal below              |
+| CRM only      | Core, UI, CRM | Form types, standalone login, consent, request limits and inbox actions without CMS or Next.js |
+| Combined site | All four      | Public form submission, shared sign-in and sign-out, mobile inbox and CMS publishing           |
+
+For the combined check, copy `fixtures/next-site` outside the workspace and run `npm install` with all four archive paths in that copy. Run `npx playwright install chromium --only-shell`, then `node --test site.test.mjs`. The test builds and starts the production app. It deliberately simulates a cache refresh failure to verify the editor's retry flow.
 
 ## Upgrade rehearsal
 

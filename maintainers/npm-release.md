@@ -4,9 +4,9 @@ Use Node.js 26, pnpm, npm, and an npm account with 2FA and publish access to the
 
 ## Release Shared Packages First
 
-The CMS pins exact versions of Core and UI. When changing a shared package, update its version and the matching dependency in `packages/cms/package.json`, then run `pnpm install`. Check that the lockfile links the dependencies to `../core` and `../ui`. CI tests the three archives together. CMS-only changes can reuse existing shared releases.
+The CMS and CRM pin exact versions of Core and UI. When changing a shared package, update its version and the matching dependencies in the product manifests, then run `pnpm install`. Check that the lockfile links the dependencies to `../core` and `../ui`. CI tests the four archives together. Product-only changes can reuse existing shared releases.
 
-Before releasing the CMS, pack any new dependency from the tested checkout. Inspect the compiled modules, declarations and licenses. Check the UI stylesheet and fonts. Use the actual versioned archive names in these examples.
+Before releasing a product, pack any new dependency from the tested checkout. Inspect the compiled modules, declarations and licenses. Check the UI stylesheet and fonts. Use the actual versioned archive names in these examples.
 
 | Package | Pack                | Publish                                                                                                 | Verify                              |
 | ------- | ------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------- |
@@ -14,6 +14,10 @@ Before releasing the CMS, pack any new dependency from the tested checkout. Insp
 | UI      | `npm run pack:ui`   | `npm publish ./packages/ui/7ovr-ui-0.0.1.tgz --access public --registry=https://registry.npmjs.org`     | `npm view @7ovr/ui@0.0.1 version`   |
 
 Use `--tag next` for prereleases. The CMS prerelease command checks both pins against npm before packaging.
+
+## CRM Releases
+
+Pack with `npm run pack:crm`. Verify the exact Core and UI pins in the CRM manifest are already on npm. Check the CRM archive in a standalone site with `crm-migrate` and in a CMS site with `crm-migrate --shared-auth`. Publish the tested CRM archive by filename. The `publish:next` script below targets only the CMS.
 
 ## Test With next
 

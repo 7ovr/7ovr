@@ -4,3 +4,4 @@ dist/
 .env
 .env.*
 packages/cms/fonts/
+packages/crm/fonts/

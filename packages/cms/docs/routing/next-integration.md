@@ -208,6 +208,12 @@ export default async function Layout({ children, params }: LayoutProps<"/[[...cm
 }
 ```
 
+## Add a Form Inbox
+
+If your client also needs contact messages, [Set Up the CRM](https://github.com/7ovr/7ovr/tree/HEAD/packages/crm#share-cms-access) on the same origin. Keep the existing CMS credentials and auth routes. Pass `cms.authorizeAdmin` to the CRM and run `npx crm-migrate --shared-auth` alongside `npx cms-migrate`. Signing out of either admin ends the shared session.
+
+Once you mount the inbox at `/admin/inbox`, add `navigation={<a href="/admin/inbox">Inbox</a>}` to the CMS `<Admin />`. Keep your existing preview and branding props. If Next.js owns a separate `/contact` page, add `contact(?:/|$)|` immediately after `(?!` in the proxy matcher above. A form embedded in a CMS page can keep the existing matcher.
+
 ## Name Pages in the Editor
 
 The editor labels pages by title. Use `<Admin pageNames="path" />` to label them by path instead, such as **Work / Ferrow** for `/work/ferrow`. For custom names, a client component can pass `pageNames({ model, path, locale })` and return `undefined` to keep the default. The collection uses the interface language and the document uses its editing language. Posts always use their article titles.

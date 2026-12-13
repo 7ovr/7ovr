@@ -7,6 +7,13 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     const context = await browser.newContext();
     context.setDefaultTimeout(15000);
     const page = await context.newPage();
+    await page.goto(origin + "/contact");
+    const message = "<strong>Can we book a consultation?</strong>";
+    await page.getByLabel("Email").fill("reader@example.test");
+    await page.getByLabel("Message").fill(message);
+    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("heading", { name: "Thanks" }).waitFor();
+    assert.equal((await context.request.get(origin + "/api/crm/inbox")).status(), 401);
     await page.goto(origin + "/admin");
     const passwordRequests = [];
     page.on("request", (request) => {
@@ -43,6 +50,28 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     assert.deepEqual(passwordRequests, []);
     await page.getByRole("button", { name: "Sign in" }).click();
     await page.getByRole("heading", { name: "Pages", exact: true }).waitFor();
+    await page.getByRole("link", { name: "Inbox" }).click();
+    await page.getByRole("heading", { name: "Inbox" }).waitFor();
+    await page.getByRole("button", { name: /reader@example.test/ }).click();
+    await page.getByText(message, { exact: true }).waitFor();
+    assert.equal(await page.locator("dd strong").count(), 0);
+    await page.getByRole("button", { name: "Archive", exact: true }).click();
+    await page.getByText("No submissions").waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Archived", exact: true }).click();
+    await page.getByRole("button", { name: /reader@example.test/ }).click();
+    await page.getByText(message, { exact: true }).waitFor();
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      true,
+    );
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await page.getByRole("button", { name: "Delete permanently" }).click();
+    await page.getByText("No submissions").waitFor();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByRole("link", { name: "Content", exact: true }).click();
+    await page.getByRole("heading", { name: "Pages", exact: true }).waitFor();
+    assert.deepEqual(passwordRequests, ["POST"]);
     const collections = page.getByRole("navigation", { name: "Collections" });
     const shellWidth = () =>
       page.locator("main.cms-root:visible").evaluate((el) => el.getBoundingClientRect().width);
@@ -335,6 +364,14 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByRole("button", { name: "Account settings" }).click();
     await page.getByRole("button", { name: "Sign out" }).click();
     await page.getByLabel("Password").waitFor();
+    await page.goto(origin + "/admin/inbox");
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByText("No submissions").waitFor();
+    assert.equal((await context.request.get(origin + "/api/cms/edit")).status(), 200);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByLabel("Password").waitFor();
+    assert.equal((await context.request.get(origin + "/api/cms/edit")).status(), 401);
   } finally {
     await browser.close();
   }

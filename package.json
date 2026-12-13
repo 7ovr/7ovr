@@ -14,7 +14,8 @@
     "pack:cms": "cd packages/cms && npm pack",
     "publish:next": "node scripts/publish-next.mjs",
     "pack:ui": "cd packages/ui && npm pack",
-    "pack:core": "cd packages/core && npm pack"
+    "pack:core": "cd packages/core && npm pack",
+    "pack:crm": "cd packages/crm && npm pack"
   },
   "devDependencies": {
     "lefthook": "2.2.4",

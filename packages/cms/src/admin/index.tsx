@@ -22,7 +22,7 @@ import { indexCollections, publicationSummary } from "@/admin/collection-index";
 import { publicUrl, seoFields } from "@/admin/seo";
 import { DocumentEditor, type DocumentView } from "@/admin/document-editor";
 import { StatePanel } from "@7ovr/ui/state-panel";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ChevronDownIcon,
   FileTextIcon,
@@ -171,6 +171,7 @@ export interface AdminProps {
   fieldTranslations?: Partial<Record<AdminLanguage, Readonly<Record<string, string>>>>;
   brand?: AdminBrand;
   previewPath?: string;
+  navigation?: ReactNode;
 }
 
 export type { AdminLanguage } from "@/admin/i18n";
@@ -273,6 +274,7 @@ function Workspace({
   brand,
   pageNames = "title",
   previewPath,
+  navigation,
   changeInterfaceLanguage,
 }: AdminProps & { changeInterfaceLanguage: (value: AdminLanguage) => void }) {
   const { t, uiLanguage } = useAdminLanguage();
@@ -573,6 +575,7 @@ function Workspace({
             </span>
             <span className="truncate font-medium">{brand?.name ?? "7Ovr"}</span>
           </div>
+          {navigation}
           <div className="flex-1 md:hidden">
             <DropdownMenu>
               <DropdownMenuTrigger
