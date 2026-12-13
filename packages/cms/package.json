@@ -63,7 +63,7 @@
     "@7ovr/core": "0.0.1",
     "@7ovr/ui": "0.0.1",
     "@tanstack/react-table": "^8.21.3",
-    "@vercel/blob": "^2.9.0",
+    "@vercel/blob": "2.4.0",
     "cn": "^0.5.2",
     "date-fns": "^4.4.0",
     "diff": "8.0.4",
