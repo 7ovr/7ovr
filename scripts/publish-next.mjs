@@ -25,15 +25,19 @@ const {
   dependencies,
 } = JSON.parse(readFileSync(new URL("package.json", cms), "utf8"));
 if (name !== "@7ovr/cms") throw new Error("Expected the @7ovr/cms package.");
-const ui = JSON.parse(readFileSync(new URL("../ui/package.json", cms), "utf8"));
-if (ui.name !== "@7ovr/ui" || dependencies["@7ovr/ui"] !== ui.version)
-  throw new Error("Pin the CMS dependency to the workspace UI version.");
-const publishedUI = execFileSync(
-  process.execPath,
-  [npm, "view", `@7ovr/ui@${ui.version}`, "version", registry],
-  { encoding: "utf8" },
-).trim();
-if (publishedUI !== ui.version) throw new Error("Publish the matching UI version first.");
+for (const directory of ["core", "ui"]) {
+  const dependency = JSON.parse(readFileSync(new URL(`../${directory}/package.json`, cms), "utf8"));
+  const packageName = "@7ovr/" + directory;
+  if (dependency.name !== packageName || dependencies[packageName] !== dependency.version)
+    throw new Error("Pin the CMS dependency to the workspace version of " + packageName);
+  const published = execFileSync(
+    process.execPath,
+    [npm, "view", `${packageName}@${dependency.version}`, "version", registry],
+    { encoding: "utf8" },
+  ).trim();
+  if (published !== dependency.version)
+    throw new Error("Publish the matching version of " + packageName + " first.");
+}
 
 const latest = execFileSync(
   process.execPath,

@@ -1,17 +1,17 @@
+import type { AdminCredentials } from "@7ovr/core/auth";
+import type { Pool } from "@7ovr/core/postgres";
 import type { Scope } from "@/postgres/index";
+export { AccessError as EditorAccessError } from "@7ovr/core/security";
 
-export interface EditorOptions {
+export interface EditorOptions extends AdminCredentials {
   databaseUrl: string;
-  origin: string;
-  passwordHash: string;
-  secret: string;
+  pool?: never;
   blobToken?: string;
   localMediaDirectory?: string;
   onPublished?: (scope: Scope) => void | Promise<void>;
 }
 
-export class EditorAccessError extends Error {
-  constructor(readonly status: 401 | 403 | 405) {
-    super("Editor request denied");
-  }
-}
+export type PooledEditorOptions = Omit<EditorOptions, "databaseUrl" | "pool"> & {
+  pool: Pool;
+  databaseUrl?: never;
+};

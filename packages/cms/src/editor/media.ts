@@ -3,36 +3,29 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { put } from "@vercel/blob";
-import type { Pool } from "pg";
+import type { Pool } from "@7ovr/core/postgres";
+import { BodyTooLargeError, isLoopback, readBody } from "@7ovr/core/security";
 import type { EditorOptions } from "@/editor/options";
 
 const maxUploadBytes = 3 * 1024 * 1024;
 
 async function imageBody(request: Request) {
-  const reader = request.body?.getReader();
-  if (!reader) throw new Error("Missing image");
-  const chunks: Uint8Array[] = [];
-  let size = 0;
+  if (!request.body) throw new Error("Missing image");
   try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxUploadBytes) {
-        await reader.cancel();
-        throw new Error("Image exceeds 3 MiB");
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
+    return await readBody(request, maxUploadBytes);
+  } catch (error) {
+    if (error instanceof BodyTooLargeError) throw new Error("Image exceeds 3 MiB");
+    throw error;
   }
-  return Buffer.concat(chunks);
 }
 
-export function mediaStorage({ blobToken, localMediaDirectory, origin }: EditorOptions) {
+export function mediaStorage({
+  blobToken,
+  localMediaDirectory,
+  origin,
+}: Pick<EditorOptions, "origin" | "blobToken" | "localMediaDirectory">) {
   if (localMediaDirectory) {
-    if (blobToken || !["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname))
+    if (blobToken || !isLoopback(new URL(origin).hostname))
       throw new Error("Local media requires a loopback origin and no Blob token");
     return {
       async put(id: string, bytes: Buffer) {

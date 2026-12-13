@@ -41,3 +41,11 @@ export async function checkFields() {
     publishedAt,
   };
 }
+
+export function withSharedPool(pool: import("@7ovr/core/postgres").Pool) {
+  return createCms(cms.config, { pool });
+}
+
+type AuthorizeMethod = Parameters<typeof cms.authorizeAdmin>[1];
+type Assert<Value extends true> = Value;
+export type RejectsUnknownMethod = Assert<"PUT" extends AuthorizeMethod ? false : true>;

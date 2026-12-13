@@ -52,3 +52,23 @@ export async function checkModelRead(url: string) {
   const html: string = renderMarkdown(title);
   return { title, priority, heading, questions, html };
 }
+
+type EditorInput = Parameters<typeof openEditor>[1];
+type Pool = Exclude<Parameters<typeof openStore>[1], string>;
+export type RejectsConflictingSources = AssertFalse<
+  {
+    origin: string;
+    secret: string;
+    passwordHash: string;
+    pool: Pool;
+    databaseUrl: string;
+  } extends EditorInput
+    ? true
+    : false
+>;
+export function withSharedPool(pool: Pool, origin: string, passwordHash: string, secret: string) {
+  return {
+    store: openStore(site, pool),
+    editor: openEditor(site, { pool, origin, passwordHash, secret }),
+  };
+}

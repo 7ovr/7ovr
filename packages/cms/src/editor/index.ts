@@ -1,33 +1,31 @@
 import { openStore, type Scope, type Snapshot } from "@/postgres/index";
-import { connect } from "@/postgres/connection";
+import { openDatabase } from "@7ovr/core/postgres";
 import type { SiteConfig } from "@/schema";
-import { createEditorAuth } from "@/editor/auth";
-import { EditorAccessError, type EditorOptions } from "@/editor/options";
+import { createAdminAuth } from "@7ovr/core/auth";
+import { EditorAccessError, type EditorOptions, type PooledEditorOptions } from "@/editor/options";
 import { mediaStorage, uploadImage } from "@/editor/media";
 import { createAdminHandler, unpublishPost } from "@/editor/handler";
 
-export { EditorAccessError, type EditorOptions } from "@/editor/options";
-import { hashPassword } from "better-auth/crypto";
-export async function hashEditorPassword(password: string): Promise<string> {
-  if (!password || password.length > 1024)
-    throw new Error("Expected a password between 1 and 1024 characters");
-  return hashPassword(password);
-}
+export { EditorAccessError, type EditorOptions, type PooledEditorOptions } from "@/editor/options";
+export { hashAdminPassword as hashEditorPassword } from "@7ovr/core/auth";
 
-export function openEditor(config: SiteConfig, options: EditorOptions) {
+export function openEditor(config: SiteConfig, options: EditorOptions | PooledEditorOptions) {
   let storage: ReturnType<typeof mediaStorage> | undefined;
   function media() {
     return (storage ??= mediaStorage(options));
   }
-  const store = openStore(config, options.databaseUrl);
-  const pool = connect(options.databaseUrl);
-  const auth = createEditorAuth(options, pool);
+  if (options.pool !== undefined && options.databaseUrl !== undefined)
+    throw new Error("Provide either a database URL or a pool");
+  const { pool, close } = openDatabase(options.pool ?? options.databaseUrl);
+  const store = openStore(config, pool);
+  const auth = createAdminAuth(pool, { ...options, namespace: "cms" });
   return {
     readLocalMedia: (id: string) =>
       options.localMediaDirectory
         ? media().get(id)
         : Promise.resolve(new Response(null, { status: 404 })),
     authHandler: auth.handler,
+    authorizeAdmin: auth.authorize,
     adminHandler: createAdminHandler(
       config,
       store,
@@ -39,9 +37,7 @@ export function openEditor(config: SiteConfig, options: EditorOptions) {
       await auth.authorize(request, "GET");
       return store.listEntries();
     },
-    async close() {
-      await Promise.all([store.close(), pool.end()]);
-    },
+    close,
     async readDraft(request: Request, scope: Scope) {
       await auth.authorize(request, "GET");
       return store.readDraft(scope);

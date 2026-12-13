@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { connect, type Pool } from "@7ovr/core/postgres";
 import { linkedEntryId, urlHref } from "@/url";
 import { revalidatePath } from "next/cache.js";
 import { openStore, type Scope } from "@/postgres/index";
@@ -55,12 +56,16 @@ function required(name: string) {
   return value;
 }
 
-export function createCms<const C extends SiteConfig>(config: C) {
+export function createCms<const C extends SiteConfig>(config: C, options: { pool?: Pool } = {}) {
   defineConfig(config);
+  let pool = options.pool;
+  function databasePool() {
+    return (pool ??= connect(required("DATABASE_URL")));
+  }
   let database: ReturnType<typeof openStore<C>> | undefined;
   let editing: Promise<ReturnType<typeof openEditor>> | undefined;
   function store() {
-    return (database ??= openStore(config, required("DATABASE_URL")));
+    return (database ??= openStore(config, databasePool()));
   }
   function origin() {
     const production = process.env.VERCEL_PROJECT_PRODUCTION_URL;
@@ -75,7 +80,7 @@ export function createCms<const C extends SiteConfig>(config: C) {
     return (editing ??= import("@/editor/index")
       .then(({ openEditor }) =>
         openEditor(config, {
-          databaseUrl: required("DATABASE_URL"),
+          pool: databasePool(),
           origin: process.env.CMS_ORIGIN ?? origin(),
           passwordHash: required("CMS_ADMIN_PASSWORD_HASH"),
           secret: required("BETTER_AUTH_SECRET"),
@@ -207,6 +212,9 @@ export function createCms<const C extends SiteConfig>(config: C) {
       return (await routes()).seo(origin()).sitemap();
     },
     media: (ids: readonly string[]) => store().readMediaByIds(ids),
+    async authorizeAdmin(request: Request, method: "GET" | "POST") {
+      await (await editor()).authorizeAdmin(request, method);
+    },
     authHandler: async (request: Request) => (await editor()).authHandler(request),
     async adminHandler(request: Request) {
       if (!process.env.CMS_ADMIN_PASSWORD_HASH || !process.env.BETTER_AUTH_SECRET)

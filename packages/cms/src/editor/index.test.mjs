@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import sharp from "sharp";
 import { Client } from "pg";
-import { openEditor, hashEditorPassword } from "@7ovr/cms/editor";
+import { connect } from "@7ovr/core/postgres";
+import { createCms } from "@7ovr/cms/next";
+import { openEditor, hashEditorPassword, EditorAccessError } from "@7ovr/cms/editor";
 import { migrate, openStore } from "@7ovr/cms/postgres";
 
 const databaseUrl = process.env.CMS_TEST_DATABASE_URL;
@@ -71,8 +73,12 @@ test(
       blobToken: "vercel_blob_rw_fixture_local",
     };
     const editor = openEditor(site, options);
-    const textOnly = openEditor(site, { ...options, blobToken: undefined });
-    t.after(() => textOnly.close());
+    const pool = connect(testUrl);
+    t.after(() => pool.end());
+    const { secret, passwordHash } = options;
+    await migrate(pool);
+    const textOnly = openEditor(site, { origin, secret, passwordHash, pool });
+
     const textCookie = await signIn(textOnly, password);
     const unavailable = await textOnly.adminHandler(
       request("/api/cms/edit?operation=upload", {
@@ -84,6 +90,45 @@ test(
     assert.equal(unavailable.status, 422);
     assert.match((await unavailable.json()).error, /Image storage is unavailable/);
     assert.equal((await textOnly.readLocalMedia(randomUUID())).status, 404);
+    await textOnly.close();
+    const env = {
+      CMS_ORIGIN: origin,
+      CMS_ADMIN_PASSWORD_HASH: passwordHash,
+      BETTER_AUTH_SECRET: secret,
+    };
+    for (const [name, value] of Object.entries(env)) {
+      const previous = process.env[name];
+      process.env[name] = value;
+      t.after(() => {
+        if (previous === undefined) delete process.env[name];
+        else process.env[name] = previous;
+      });
+    }
+    const { authorizeAdmin } = createCms(site, { pool });
+    await authorizeAdmin(request("/another-product", { cookie: textCookie }), "GET");
+    await assert.rejects(authorizeAdmin(request("/another-product"), "GET"), EditorAccessError);
+    await assert.rejects(
+      authorizeAdmin(request("/another-product", { cookie: textCookie }), "POST"),
+      { status: 405 },
+    );
+    await assert.rejects(
+      authorizeAdmin(
+        request("/another-product", {
+          cookie: textCookie,
+          method: "POST",
+          headers: { origin: "https://other.example.test" },
+        }),
+        "POST",
+      ),
+      { status: 403 },
+    );
+    await assert.rejects(
+      authorizeAdmin(request("/another-product", { cookie: textCookie, method: "PUT" }), "PUT"),
+      { status: 405 },
+    );
+    const borrowed = openStore(site, pool);
+    await borrowed.close();
+    assert.deepEqual(await pool.query("SELECT 1 AS ok").then((result) => result.rows), [{ ok: 1 }]);
     const store = openStore(site, testUrl);
     t.after(() => Promise.all([editor.close(), store.close()]));
     const scope = { entryId: randomUUID(), locale: "pl" };

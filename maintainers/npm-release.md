@@ -2,11 +2,18 @@
 
 Use Node.js 26, pnpm, npm, and an npm account with 2FA and publish access to the `7ovr` organization. Sign in with `npm login`.
 
-## Release Shared UI First
+## Release Shared Packages First
 
-The CMS pins an exact UI version. For UI changes, update the version in `packages/ui/package.json` and the matching dependency in `packages/cms/package.json`, then run `pnpm install`. Check that the lockfile links the dependency to `../ui`. CI tests both archives together before either one is published.
+The CMS pins exact versions of Core and UI. When changing a shared package, update its version and the matching dependency in `packages/cms/package.json`, then run `pnpm install`. Check that the lockfile links the dependencies to `../core` and `../ui`. CI tests the three archives together. CMS-only changes can reuse existing shared releases.
 
-Before releasing a CMS version that needs a new UI build, run `npm run pack:ui` from the tested checkout. Inspect the archive for the compiled modules, declarations, stylesheet, fonts and licenses. Publish that archive with `npm publish ./packages/ui/7ovr-ui-0.0.1.tgz --access public --registry=https://registry.npmjs.org`, substituting the tested filename. Use `--tag next` for prereleases. Verify the pinned version with `npm view @7ovr/ui@0.0.1 version` using the same version. CMS-only changes can reuse an existing UI release.
+Before releasing the CMS, pack any new dependency from the tested checkout. Inspect the compiled modules, declarations and licenses. Check the UI stylesheet and fonts. Use the actual versioned archive names in these examples.
+
+| Package | Pack                | Publish                                                                                                 | Verify                              |
+| ------- | ------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Core    | `npm run pack:core` | `npm publish ./packages/core/7ovr-core-0.0.1.tgz --access public --registry=https://registry.npmjs.org` | `npm view @7ovr/core@0.0.1 version` |
+| UI      | `npm run pack:ui`   | `npm publish ./packages/ui/7ovr-ui-0.0.1.tgz --access public --registry=https://registry.npmjs.org`     | `npm view @7ovr/ui@0.0.1 version`   |
+
+Use `--tag next` for prereleases. The CMS prerelease command checks both pins against npm before packaging.
 
 ## Test With next
 

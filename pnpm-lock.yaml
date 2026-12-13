@@ -178,6 +178,9 @@ importers:
 
   packages/cms:
     dependencies:
+      '@7ovr/core':
+        specifier: 0.0.1
+        version: link:../core
       '@7ovr/ui':
         specifier: 0.0.1
         version: link:../ui
@@ -187,9 +190,6 @@ importers:
       '@vercel/blob':
         specifier: ^2.9.0
         version: 2.9.0
-      better-auth:
-        specifier: ^1.7.28
-        version: 1.7.28(next@16.4.5(@babel/core@7.29.16)(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       cn:
         specifier: ^0.5.2
         version: 0.5.2
@@ -208,9 +208,6 @@ importers:
       markdown-it:
         specifier: 15.0.3
         version: 15.0.3
-      pg:
-        specifier: ^8.23.1
-        version: 8.23.1
       prosemirror-commands:
         specifier: ^1.7.2
         version: 1.7.2
@@ -260,18 +257,46 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      '@types/pg':
-        specifier: ^8.23.1
-        version: 8.23.1
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3
+      better-auth:
+        specifier: ^1.7.28
+        version: 1.7.28(next@16.4.5(@babel/core@7.29.16)(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       next:
         specifier: 16.4.5
         version: 16.4.5(@babel/core@7.29.16)(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
+      tsc-alias:
+        specifier: ^1.9.12
+        version: 1.9.12
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
+  packages/core:
+    dependencies:
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      better-auth:
+        specifier: ^1.7.28
+        version: 1.7.28(next@16.4.5(@babel/core@7.29.16)(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
       tsc-alias:
         specifier: ^1.9.12
         version: 1.9.12

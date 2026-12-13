@@ -10,7 +10,7 @@ Run `pnpm lint`, `pnpm format:check`, `pnpm typecheck` and `pnpm test` from the 
 
 ## Upgrade rehearsal
 
-Run `npm run pack:ui` and `npm run pack:cms` from the root. Copy `fixtures/cms-upgrade` to a temporary directory outside the workspace. In that copy, install both archives with `npm install --ignore-scripts /absolute/path/to/packages/cms/7ovr-cms-0.0.1.tgz /absolute/path/to/packages/ui/7ovr-ui-0.0.1.tgz` and run `node --test upgrade.test.mjs` with the disposable database configured.
+Run `npm run pack:core`, `npm run pack:ui` and `npm run pack:cms` from the root. Copy `fixtures/cms-upgrade` to a temporary directory outside the workspace. In that copy, install all three archives with `npm install --ignore-scripts /absolute/path/to/packages/cms/7ovr-cms-0.0.1.tgz /absolute/path/to/packages/core/7ovr-core-0.0.1.tgz /absolute/path/to/packages/ui/7ovr-ui-0.0.1.tgz` and run `node --test upgrade.test.mjs` with the disposable database configured.
 
 The fixture uses pinned releases from before the workspace move. It verifies active sessions, unpublished edits, translations, media references, migration history and rollback. Keep the fixture outside the workspace so local links cannot mask missing files. CI also runs the production Next.js site against the same archives.
 

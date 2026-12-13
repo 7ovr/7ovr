@@ -1,7 +1,6 @@
-import type { Pool, PoolClient } from "pg";
+import { transaction, type Pool, type PoolClient } from "@7ovr/core/postgres";
 import { publicationPath } from "@/routing";
 import { validatePublishedFields, type SiteConfig } from "@/schema";
-import { transaction } from "@/postgres/connection";
 
 export async function lockRoutes(client: PoolClient) {
   await client.query("SELECT pg_advisory_xact_lock(hashtext('7ovr/cms:routes'))");

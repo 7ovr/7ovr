@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { randomBytes } from "node:crypto";
-import { hashPassword } from "better-auth/crypto";
+import { hashAdminPassword } from "@7ovr/core/auth";
 
 const args = process.argv.slice(2);
 if (args.length && (args.length !== 1 || args[0] !== "--stdin")) {
@@ -18,8 +18,7 @@ if (supplied) {
 } else {
   password = randomBytes(24).toString("base64url");
 }
-if (!password || password.length > 1024)
-  throw new Error("Expected a password between 1 and 1024 characters");
+const passwordHash = await hashAdminPassword(password);
 if (!supplied) console.log("Editor password: " + password);
-console.log("CMS_ADMIN_PASSWORD_HASH=" + (await hashPassword(password)));
+console.log("CMS_ADMIN_PASSWORD_HASH=" + passwordHash);
 console.log("BETTER_AUTH_SECRET=" + randomBytes(32).toString("hex"));

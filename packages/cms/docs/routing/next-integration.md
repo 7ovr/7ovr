@@ -21,6 +21,8 @@ Set `SITE_URL` before running `next build`, even locally. On [Neon](https://neon
 
 Run `npx cms-migrate` from the site to create the CMS tables. A successful run prints `CMS database is up to date.`
 
+The CMS lazily opens a single connection pool for public reads, editing, authentication and uploads. If the site already manages a PostgreSQL pool, pass it with `createCms(config, { pool })`. The caller owns that pool. The migration and route commands still read `DATABASE_URL`.
+
 ## 2. Define Content
 
 Create `src/lib/cms.ts`. This server module defines the editable fields and provides public reads and editor handlers.

@@ -12,6 +12,10 @@ npm i @7ovr/cms
 
 [Quick Start](packages/cms/README.md) / [Documentation](packages/cms/docs/README.md) / [Next.js Integration](packages/cms/docs/routing/next-integration.md)
 
+## Core
+
+[Core](packages/core/README.md) provides single-admin authentication, request guards, PostgreSQL pools and migrations. Products can share a sign-in or keep separate sessions on the same database.
+
 ## Shared UI
 
 [Shared UI](packages/ui/README.md) supplies the admin controls, theme, layout and fonts. CMS sites get these through their existing CMS imports.

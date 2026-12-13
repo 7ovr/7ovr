@@ -1,4 +1,4 @@
-import type { PoolClient } from "pg";
+import { openDatabase, transaction, type Pool, type PoolClient } from "@7ovr/core/postgres";
 import { createRouteIndex, pathname, publicationPath } from "@/routing";
 import {
   defineConfig,
@@ -11,7 +11,6 @@ import {
   type ContentObject,
 } from "@/schema";
 import { assertRoutesReconciled, lockRoutes, reconcileRoutes } from "@/postgres/routes";
-import { connect, transaction } from "@/postgres/connection";
 export { migrate } from "@/postgres/migrate";
 
 type Kind = "pages" | "posts";
@@ -49,7 +48,7 @@ export class RevisionConflict extends Error {
   }
 }
 
-export function openStore<const C extends SiteConfig>(site: C, url: string) {
+export function openStore<const C extends SiteConfig>(site: C, source: string | Pool) {
   const config: SiteConfig = site;
   const models = [
     Object.keys(config.pages ?? {}),
@@ -59,7 +58,7 @@ export function openStore<const C extends SiteConfig>(site: C, url: string) {
   const configuredModel =
     "((e.kind='pages' AND e.model=ANY($2::text[]) AND e.host_page=(e.model=ANY($4::text[]))) OR (e.kind='posts' AND e.model=ANY($3::text[])))";
   defineConfig(config);
-  const pool = connect(url);
+  const { pool, close } = openDatabase(source);
   function scopeKey(scope: Scope) {
     if (scope.locale !== null && !config.locales.includes(scope.locale))
       throw new Error("Unknown locale");
@@ -249,7 +248,7 @@ export function openStore<const C extends SiteConfig>(site: C, url: string) {
         )
       ).rows;
     },
-    close: () => pool.end(),
+    close,
     async publicationPaths(entryId: string): Promise<string[]> {
       const result = await pool.query<{ path: string }>(
         `WITH active AS (SELECT e.id FROM cms_entries e WHERE e.id=$1 AND ${configuredModel} AND NOT e.host_page)

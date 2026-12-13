@@ -4,9 +4,13 @@ The site password signs an editor into a 24-hour Better Auth session. Protected 
 
 Use a canonical HTTPS origin for secure cookies. HTTP is available on loopback. Mutations require the matching browser `Origin` header.
 
+## Share Admin Access
+
+Another server route on the same site can call `await cms.authorizeAdmin(request, "GET")` before reading private data or `await cms.authorizeAdmin(request, "POST")` before a change. Pass the original request and the method required by the route. The check uses the existing CMS session and credentials. It resolves on success and throws `EditorAccessError` from `@7ovr/cms/editor` for denied requests. Use its `status` for the HTTP response and keep other errors private. A shared sign-in gives the same administrator access to both products.
+
 ## Sign-In Limits
 
-PostgreSQL enforces 60 password checks per site per minute across instances. On Vercel it also enforces 10 per client address per minute, using the platform's `x-vercel-forwarded-for` header. [Vercel Request Headers](https://vercel.com/docs/headers/request-headers#x-vercel-forwarded-for)
+The authentication endpoints reject request bodies above 16 KiB with HTTP 413. PostgreSQL enforces 60 password checks per site per minute across instances. On Vercel it also enforces 10 per client address per minute, using the platform's `x-vercel-forwarded-for` header. [Vercel Request Headers](https://vercel.com/docs/headers/request-headers#x-vercel-forwarded-for)
 
 ## Rotate the Password
 
