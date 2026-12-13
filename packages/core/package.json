@@ -1,0 +1,50 @@
+{
+  "name": "@7ovr/core",
+  "version": "0.0.1",
+  "description": "Shared server-side authentication, request guards and PostgreSQL utilities for 7Ovr.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/7ovr/7ovr.git",
+    "directory": "packages/core"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "exports": {
+    "./auth": {
+      "types": "./dist/auth.d.ts",
+      "import": "./dist/auth.js"
+    },
+    "./postgres": {
+      "types": "./dist/postgres.d.ts",
+      "import": "./dist/postgres.js"
+    },
+    "./security": {
+      "types": "./dist/security.d.ts",
+      "import": "./dist/security.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "pnpm run clean && tsc && tsc-alias --resolve-full-paths",
+    "test": "pnpm build && node --test \"src/**/*.test.mjs\"",
+    "typecheck": "tsc --noEmit",
+    "prepack": "pnpm run build",
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@types/pg": "^8.23.1",
+    "better-auth": "^1.7.28",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsc-alias": "^1.9.12",
+    "typescript": "7.0.2"
+  }
+}

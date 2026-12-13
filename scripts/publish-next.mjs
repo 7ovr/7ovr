@@ -18,6 +18,27 @@ if (git("branch", "--show-current") !== "develop" || git("status", "--porcelain"
 if (git("ls-remote", "--exit-code", "origin", "refs/heads/develop").split(/\s/)[0] !== head)
   throw new Error("Update develop to match origin/develop before publishing.");
 
+const cms = new URL("../packages/cms/", import.meta.url);
+const {
+  name,
+  version: base,
+  dependencies,
+} = JSON.parse(readFileSync(new URL("package.json", cms), "utf8"));
+if (name !== "@7ovr/cms") throw new Error("Expected the @7ovr/cms package.");
+for (const directory of ["core", "ui"]) {
+  const dependency = JSON.parse(readFileSync(new URL(`../${directory}/package.json`, cms), "utf8"));
+  const packageName = "@7ovr/" + directory;
+  if (dependency.name !== packageName || dependencies[packageName] !== dependency.version)
+    throw new Error("Pin the CMS dependency to the workspace version of " + packageName);
+  const published = execFileSync(
+    process.execPath,
+    [npm, "view", `${packageName}@${dependency.version}`, "version", registry],
+    { encoding: "utf8" },
+  ).trim();
+  if (published !== dependency.version)
+    throw new Error("Publish the matching version of " + packageName + " first.");
+}
+
 const latest = execFileSync(
   process.execPath,
   [npm, "view", "@7ovr/cms", "dist-tags.latest", registry],
@@ -31,10 +52,9 @@ const version = `${major}.${minor}.${Number(patch) + 1}-next.${Date.now()}.g${he
 const temp = mkdtempSync(join(tmpdir(), "cms-next-"));
 try {
   execFileSync(process.execPath, [npm, "pack", "--silent", "--pack-destination", temp], {
+    cwd: cms,
     stdio: "inherit",
   });
-  const { name, version: base } = JSON.parse(readFileSync("package.json", "utf8"));
-  if (name !== "@7ovr/cms") throw new Error("Expected the @7ovr/cms package.");
   execFileSync("tar", ["-xzf", join(temp, `7ovr-cms-${base}.tgz`), "-C", temp]);
   const file = join(temp, "package", "package.json");
   const manifest = JSON.parse(readFileSync(file, "utf8"));

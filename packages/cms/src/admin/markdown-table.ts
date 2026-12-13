@@ -1,0 +1,182 @@
+import { createMarkdownParser } from "@/markdown-parser";
+import {
+  MarkdownParser,
+  MarkdownSerializer,
+  defaultMarkdownParser,
+  defaultMarkdownSerializer,
+  schema as basic,
+} from "prosemirror-markdown";
+import { Schema, type NodeSpec } from "prosemirror-model";
+import { TextSelection, type Command } from "prosemirror-state";
+
+type Align = "left" | "center" | "right";
+function alignment(value: string | null): Align | null {
+  return value === "left" || value === "center" || value === "right" ? value : null;
+}
+
+function cell(tag: "th" | "td"): NodeSpec {
+  return {
+    content: "(text | image)*",
+    isolating: true,
+    attrs: { align: { default: null } },
+    parseDOM: [{ tag, getAttrs: (el) => ({ align: alignment(el.style.textAlign) }) }],
+    toDOM: (node) => [
+      tag,
+      {
+        scope: tag === "th" ? "col" : null,
+        style: node.attrs.align ? "text-align:" + node.attrs.align : null,
+      },
+      0,
+    ],
+  };
+}
+
+const tableNodes = {
+  table: {
+    group: "block",
+    content: "table_row+",
+    isolating: true,
+    parseDOM: [{ tag: "table" }],
+    toDOM: () => ["table", ["tbody", 0]],
+  },
+  table_row: {
+    content: "table_header+ | table_cell+",
+    parseDOM: [{ tag: "tr" }],
+    toDOM: () => ["tr", 0],
+  },
+  table_header: cell("th"),
+  table_cell: cell("td"),
+} satisfies Record<string, NodeSpec>;
+
+function withTables<N extends string, M extends string>(base: Schema<N, M>) {
+  return new Schema<N | keyof typeof tableNodes, M>({
+    nodes: base.spec.nodes.append(tableNodes),
+    marks: base.spec.marks,
+  });
+}
+
+export const schema = withTables(basic);
+
+export const markdownParser = new MarkdownParser(schema, createMarkdownParser(), {
+  ...defaultMarkdownParser.tokens,
+  table: { block: "table" },
+  thead: { ignore: true },
+  tbody: { ignore: true },
+  tr: { block: "table_row" },
+  th: {
+    block: "table_header",
+    getAttrs: (token) => ({
+      align: alignment(String(token.attrGet("style")).replace("text-align:", "")),
+    }),
+  },
+  td: {
+    block: "table_cell",
+    getAttrs: (token) => ({
+      align: alignment(String(token.attrGet("style")).replace("text-align:", "")),
+    }),
+  },
+});
+
+export const markdownSerializer = new MarkdownSerializer(
+  {
+    ...defaultMarkdownSerializer.nodes,
+    table(state, table) {
+      const delimiters: Record<Align, string> = { left: ":---", center: ":---:", right: "---:" };
+      table.forEach((row, _, index) => {
+        const cells: string[] = [];
+        const dividers: string[] = [];
+        row.forEach((cell) => {
+          const paragraph = schema.nodes.paragraph.create(null, cell.content);
+          const inline = defaultMarkdownSerializer.serialize(
+            schema.nodes.doc.create(null, paragraph),
+          );
+          cells.push(inline.replace(/\|/g, "\\|"));
+          const align = alignment(cell.attrs.align);
+          dividers.push(align ? delimiters[align] : "---");
+        });
+        state.write("| " + cells.join(" | ") + " |\n");
+        if (index === 0) state.write("| " + dividers.join(" | ") + " |\n");
+      });
+      state.closeBlock(table);
+    },
+  },
+  defaultMarkdownSerializer.marks,
+);
+
+export const insertTable: Command = (state, dispatch) => {
+  const { table, table_row, table_header, table_cell } = schema.nodes;
+  const { $from } = state.selection;
+  if (
+    $from.parent.type.spec.code ||
+    $from.parent.type === table_cell ||
+    $from.parent.type === table_header
+  )
+    return false;
+  const grid = table.create(
+    null,
+    [table_header, table_cell].map((type) =>
+      table_row.create(null, [type.create(), type.create()]),
+    ),
+  );
+  if (dispatch) {
+    const tr = state.tr.replaceSelectionWith(grid);
+    tr.doc.descendants((node, pos) => {
+      if (node === grid) tr.setSelection(TextSelection.create(tr.doc, pos + 3));
+      return node !== grid;
+    });
+    dispatch(tr.scrollIntoView());
+  }
+  return true;
+};
+
+export function moveCell(backward: boolean): Command {
+  return (state, dispatch) => {
+    const { $from } = state.selection;
+    if ($from.depth < 3 || $from.node(-2).type !== schema.nodes.table) return false;
+    const table = $from.node(-2);
+    const positions: number[] = [];
+    table.descendants((node, pos) => {
+      if (node.isTextblock) positions.push($from.start(-2) + pos + 1);
+      return !node.isTextblock;
+    });
+    const next = positions[positions.indexOf($from.start()) + (backward ? -1 : 1)];
+    if (next === undefined) return false;
+    if (dispatch)
+      dispatch(state.tr.setSelection(TextSelection.create(state.doc, next)).scrollIntoView());
+    return true;
+  };
+}
+
+export const nextTableRow: Command = (state, dispatch) => {
+  const { $from } = state.selection;
+  if ($from.depth < 3 || $from.node(-2).type !== schema.nodes.table) return false;
+  const table = $from.node(-2);
+  const tr = state.tr;
+  const nextRow = $from.after(-1);
+  if ($from.index(-2) === table.childCount - 1) {
+    const headers = table.firstChild;
+    if (!headers) return false;
+    const cells = headers.content.content.map((header) =>
+      schema.nodes.table_cell.create(header.attrs),
+    );
+    tr.insert(nextRow, schema.nodes.table_row.create(null, cells));
+  }
+  const row = tr.doc.nodeAt(nextRow);
+  if (!row) return false;
+  let pos = nextRow + 2;
+  for (let i = 0; i < Math.min($from.index(-1), row.childCount - 1); i++)
+    pos += row.child(i).nodeSize;
+  if (dispatch) dispatch(tr.setSelection(TextSelection.create(tr.doc, pos)).scrollIntoView());
+  return true;
+};
+
+export const exitTable: Command = (state, dispatch) => {
+  const { $from } = state.selection;
+  if ($from.depth < 3 || $from.node(-2).type !== schema.nodes.table) return false;
+  const end = $from.after(-2);
+  const tr = state.tr;
+  if (tr.doc.nodeAt(end)?.type !== schema.nodes.paragraph)
+    tr.insert(end, schema.nodes.paragraph.create());
+  if (dispatch) dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 1)).scrollIntoView());
+  return true;
+};

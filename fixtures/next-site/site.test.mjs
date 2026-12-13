@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { Client } from "pg";
 import { hashEditorPassword, openEditor } from "@7ovr/cms/editor";
 import { migrate, openStore } from "@7ovr/cms/postgres";
+import { migrate as migrateCrm } from "@7ovr/crm";
 import { site } from "./site.mjs";
 import { checkAdmin } from "./admin-flow.mjs";
 
@@ -36,6 +37,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
   });
   database.searchParams.set("options", "-c search_path=" + schema);
   await migrate(database.href);
+  await migrateCrm(database.href, { sharedAuth: true });
   const store = openStore(site, database.href);
   const entryId = await store.createEntry("pages", "home");
   const articleId = await store.createEntry("posts", "article");

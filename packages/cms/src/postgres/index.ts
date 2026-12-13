@@ -1,0 +1,579 @@
+import { openDatabase, transaction, type Pool, type PoolClient } from "@7ovr/core/postgres";
+import { createRouteIndex, pathname, publicationPath } from "@/routing";
+import {
+  defineConfig,
+  modelFields,
+  validateContent,
+  validatePublishedFields,
+  type SiteConfig,
+  type Fields,
+  type ContentValues,
+  type ContentObject,
+} from "@/schema";
+import { assertRoutesReconciled, lockRoutes, reconcileRoutes } from "@/postgres/routes";
+export { migrate } from "@/postgres/migrate";
+
+type Kind = "pages" | "posts";
+type Content = ContentObject;
+export interface Scope {
+  entryId: string;
+  locale: string | null;
+}
+export interface Snapshot {
+  content: Content;
+  path: string | null;
+}
+interface PublishedSnapshot extends Snapshot {
+  firstPublishedAt: Date;
+  publishedAt: Date;
+}
+type DocumentRow = { kind: Kind; model: string };
+export interface Draft extends Snapshot {
+  revision: number;
+}
+export interface Publication extends Draft {
+  publishedAt: Date;
+}
+export interface Media {
+  id: string;
+  url: string;
+  width: number;
+  height: number;
+  bytes: number;
+}
+
+export class RevisionConflict extends Error {
+  constructor() {
+    super("The content revision has changed");
+  }
+}
+
+export function openStore<const C extends SiteConfig>(site: C, source: string | Pool) {
+  const config: SiteConfig = site;
+  const models = [
+    Object.keys(config.pages ?? {}),
+    Object.keys(config.posts ?? {}),
+    config.hostPages ?? [],
+  ];
+  const configuredModel =
+    "((e.kind='pages' AND e.model=ANY($2::text[]) AND e.host_page=(e.model=ANY($4::text[]))) OR (e.kind='posts' AND e.model=ANY($3::text[])))";
+  defineConfig(config);
+  const { pool, close } = openDatabase(source);
+  function scopeKey(scope: Scope) {
+    if (scope.locale !== null && !config.locales.includes(scope.locale))
+      throw new Error("Unknown locale");
+    return [scope.entryId, scope.locale ?? ""];
+  }
+  function fieldsFor(kind: Kind, model: string) {
+    return modelFields(config[kind], model);
+  }
+  async function queueRefresh(client: PoolClient, key: string[], token?: string) {
+    if (token)
+      await client.query(
+        `INSERT INTO cms_pending_refreshes(entry_id,scope,token) VALUES ($1,$2,$3)
+       ON CONFLICT (entry_id,scope) DO UPDATE SET token=excluded.token`,
+        [...key, token],
+      );
+  }
+  async function withLockedDraft<T>(
+    scope: Scope,
+    expected: number,
+    operation: (
+      client: PoolClient,
+      key: string[],
+      fields: ReturnType<typeof fieldsFor>,
+      draft: Draft | undefined,
+      hostPage: boolean,
+      kind: Kind,
+    ) => Promise<T>,
+  ) {
+    const key = scopeKey(scope);
+    return transaction(pool, async (client) => {
+      const entry = (
+        await client.query<{ kind: Kind; model: string; hostPage: boolean }>(
+          'SELECT kind, model, host_page AS "hostPage" FROM cms_entries WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',
+          [scope.entryId],
+        )
+      ).rows[0];
+      if (!entry) throw new Error("Unknown entry");
+      if (
+        entry.hostPage !==
+        (entry.kind === "pages" && Boolean(config.hostPages?.includes(entry.model)))
+      )
+        throw new Error("Unknown entry for this page configuration");
+      const draft = (
+        await client.query<Draft>(
+          "SELECT revision, content, path FROM cms_drafts WHERE entry_id=$1 AND scope=$2",
+          key,
+        )
+      ).rows[0];
+      if ((draft?.revision ?? 0) !== expected) throw new RevisionConflict();
+      return operation(
+        client,
+        key,
+        fieldsFor(entry.kind, entry.model),
+        draft,
+        entry.hostPage,
+        entry.kind,
+      );
+    });
+  }
+
+  async function document<Live extends boolean>(scope: Scope, published: Live) {
+    const source = published ? "cms_history" : "cms_drafts";
+    const revision = published ? "AND h.revision=d.live_revision" : "";
+    const sharedRevision = published ? "AND s.revision=sd.live_revision" : "";
+    const dates = published
+      ? `, h.published_at AS "publishedAt",
+         (SELECT first.published_at FROM cms_history first
+          WHERE first.entry_id=h.entry_id AND first.scope=h.scope
+          ORDER BY first.revision LIMIT 1) AS "firstPublishedAt"`
+      : "";
+    const { rows } = await pool.query<
+      DocumentRow & (Live extends true ? PublishedSnapshot : Snapshot)
+    >(
+      `SELECT e.kind,e.model,coalesce(s.content,'{}'::jsonb) || h.content AS content,h.path${dates}
+       FROM cms_entries e JOIN cms_drafts d ON d.entry_id=e.id
+       JOIN ${source} h ON (h.entry_id,h.scope)=(d.entry_id,d.scope) ${revision}
+       LEFT JOIN cms_drafts sd ON sd.entry_id=d.entry_id AND sd.scope=''
+       LEFT JOIN ${source} s ON (s.entry_id,s.scope)=(sd.entry_id,sd.scope) ${sharedRevision}
+       WHERE d.entry_id=$1 AND d.scope=$5 AND e.deleted_at IS NULL AND ${configuredModel}`,
+      [scope.entryId, ...models, scopeKey(scope)[1]],
+    );
+    return rows.at(0) ?? null;
+  }
+  async function lookupRoutes(input: string, alternates: boolean) {
+    let path: string;
+    try {
+      path = pathname(input);
+    } catch {
+      return createRouteIndex(config, []);
+    }
+    const [, first = "", ...rest] = path.split("/");
+    const locale = config.locales.find((code) => code.toLowerCase() === first.toLowerCase());
+    const candidates = new Set([path]);
+    if (locale === config.defaultLocale && !config.prefixDefaultLocale)
+      candidates.add("/" + rest.join("/"));
+    if (path === "/" && config.prefixDefaultLocale) candidates.add("/" + config.defaultLocale);
+    const { rows } = await pool.query<{
+      entryId: string;
+      locale: string;
+      path: string;
+      previousPaths: string[];
+    }>(
+      `WITH candidates AS (
+        SELECT entry_id,scope,NULL::text AS previous FROM cms_drafts
+          WHERE public_path IS NOT NULL AND cms_path_key(public_path)=ANY(ARRAY(SELECT cms_path_key(candidate) FROM unnest($5::text[]) candidate))
+        UNION ALL SELECT entry_id,scope,source_path FROM cms_route_redirects WHERE cms_path_key(source_path)=ANY(ARRAY(SELECT cms_path_key(candidate) FROM unnest($5::text[]) candidate))
+      ) SELECT e.id AS "entryId",d.scope AS locale,h.path,coalesce(array_agg(DISTINCT c.previous ORDER BY c.previous) FILTER (WHERE c.scope=d.scope AND c.previous IS NOT NULL),'{}') AS "previousPaths"
+      FROM candidates c JOIN cms_drafts d ON d.entry_id=c.entry_id ${alternates ? "" : "AND d.scope=c.scope"} JOIN cms_entries e ON e.id=d.entry_id
+      JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision)
+      WHERE d.scope=ANY($1::text[]) AND ${configuredModel} AND NOT e.host_page
+      GROUP BY e.id,d.scope,h.path ORDER BY e.id,d.scope`,
+      [config.locales, ...models, Array.from(candidates)],
+    );
+    return createRouteIndex(config, rows);
+  }
+  async function matchPath(input: string) {
+    return (await lookupRoutes(input, false)).resolve(input);
+  }
+  async function redirect(input: string) {
+    const match = await matchPath(input);
+    return match.status === 307 || match.status === 308 ? match : null;
+  }
+  async function deleteEntry(kind: Kind, entryId: string): Promise<void> {
+    await transaction(pool, async (client) => {
+      const key = [entryId];
+      const entry = await client.query(
+        `SELECT id FROM cms_entries e WHERE id=$1 AND kind=$5 AND ${configuredModel} FOR UPDATE`,
+        [entryId, ...models, kind],
+      );
+      if (!entry.rowCount) return;
+      await lockRoutes(client);
+      await client.query("DELETE FROM cms_route_redirects WHERE entry_id=$1", key);
+      await client.query("DELETE FROM cms_drafts WHERE entry_id=$1", key);
+      await client.query("DELETE FROM cms_history WHERE entry_id=$1", key);
+      await client.query("DELETE FROM cms_entries WHERE id=$1", key);
+    });
+  }
+  return {
+    site,
+    matchPath,
+    routesForPath: (input: string) => lookupRoutes(input, true),
+    reconcileRoutes: (apply = false) => reconcileRoutes(pool, config, apply),
+    async listPendingRefreshes() {
+      return (
+        await pool.query<Scope & { title: string }>(
+          `SELECT p.entry_id AS "entryId",nullif(p.scope,'') AS locale,
+          coalesce(nullif(d.content->>'title',''),nullif(d.path,''),e.model) AS title
+         FROM cms_pending_refreshes p JOIN cms_entries e ON e.id=p.entry_id
+         LEFT JOIN cms_drafts d ON d.entry_id=p.entry_id AND d.scope=coalesce(nullif(p.scope,''),$1)
+         ORDER BY e.model,p.entry_id,p.scope`,
+          [config.defaultLocale],
+        )
+      ).rows;
+    },
+    async pendingRefreshToken(scope: Scope): Promise<string | undefined> {
+      return (
+        await pool.query<{ token: string }>(
+          "SELECT token FROM cms_pending_refreshes WHERE entry_id=$1 AND scope=$2",
+          [scope.entryId, scope.locale ?? ""],
+        )
+      ).rows[0]?.token;
+    },
+    async completeRefresh(scope: Scope, token: string) {
+      await pool.query(
+        "DELETE FROM cms_pending_refreshes WHERE entry_id=$1 AND scope=$2 AND token=$3",
+        [scope.entryId, scope.locale ?? "", token],
+      );
+    },
+    async listEntries() {
+      return (
+        await pool.query<{
+          id: string;
+          kind: Kind;
+          model: string;
+          scope: string | null;
+          title: string | null;
+          path: string | null;
+          revision: number | null;
+          liveRevision: number | null;
+          publicPath: string | null;
+        }>(
+          `SELECT e.id,e.kind,e.model,d.scope,d.path,coalesce(nullif(d.content->>'title',''),d.path) AS title,
+        d.revision,d.public_path AS "publicPath",d.live_revision AS "liveRevision" FROM cms_entries e LEFT JOIN cms_drafts d
+        ON e.id=d.entry_id AND (d.scope='' OR d.scope=ANY($1::text[]))
+        WHERE e.deleted_at IS NULL AND ${configuredModel} ORDER BY e.kind,e.model,e.id,d.scope`,
+          [config.locales, ...models],
+        )
+      ).rows;
+    },
+    close,
+    async publicationPaths(entryId: string): Promise<string[]> {
+      const result = await pool.query<{ path: string }>(
+        `WITH active AS (SELECT e.id FROM cms_entries e WHERE e.id=$1 AND ${configuredModel} AND NOT e.host_page)
+        SELECT d.public_path AS path FROM cms_drafts d JOIN active ON active.id=d.entry_id WHERE d.public_path IS NOT NULL AND d.scope=ANY($5::text[])
+        UNION SELECT r.source_path AS path FROM cms_route_redirects r JOIN active ON active.id=r.entry_id WHERE r.scope=ANY($5::text[])`,
+        [entryId, ...models, config.locales],
+      );
+      return result.rows.map(({ path }) => path);
+    },
+    async redirectForPath(path: string): Promise<string | null> {
+      const match = await redirect(path);
+      return match?.location ?? null;
+    },
+    redirect,
+    async readMedia(id: string): Promise<Media | null> {
+      const result = await pool.query<Media>(
+        "SELECT id,url,width,height,bytes FROM cms_media WHERE id=$1 AND url IS NOT NULL",
+        [id],
+      );
+      return result.rows[0] ?? null;
+    },
+    async readMediaByIds(ids: readonly string[]): Promise<Media[]> {
+      if (!ids.length) return [];
+      const result = await pool.query<Media>(
+        "SELECT id,url,width,height,bytes FROM cms_media WHERE id=ANY($1::uuid[]) AND url IS NOT NULL",
+        [Array.from(new Set(ids))],
+      );
+      return result.rows;
+    },
+    async publishedPages(locale: string) {
+      if (!config.locales.includes(locale)) return [];
+      const { rows } = await pool.query<{
+        model: string;
+        entryId: string;
+        pathname: string | null;
+      }>(
+        `SELECT e.model,e.id AS "entryId",d.public_path AS pathname
+         FROM cms_entries e JOIN cms_drafts d ON d.entry_id=e.id
+         WHERE e.kind='pages' AND e.deleted_at IS NULL AND ${configuredModel}
+           AND d.scope=$1 AND d.live_revision IS NOT NULL`,
+        [locale, ...models],
+      );
+      return rows;
+    },
+    async publishedRoutes(kind?: Kind) {
+      const { rows } = await pool.query<{
+        entryId: string;
+        locale: string;
+        path: string;
+        previousPaths: string[];
+      }>(
+        `SELECT h.entry_id AS "entryId", h.scope AS locale, h.path,
+        ARRAY(SELECT source_path FROM cms_route_redirects r WHERE (r.entry_id,r.scope)=(d.entry_id,d.scope)) AS "previousPaths"
+        FROM cms_drafts d JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision)
+        JOIN cms_entries e ON e.id=d.entry_id
+        WHERE d.scope=ANY($1::text[]) AND ${configuredModel} AND NOT e.host_page AND ($5::text IS NULL OR e.kind=$5) ORDER BY d.public_path`,
+        [config.locales, ...models, kind ?? null],
+      );
+      return createRouteIndex(config, rows);
+    },
+    async createEntry(kind: Kind, model: string): Promise<string> {
+      fieldsFor(kind, model);
+      const { rows } = await pool.query<{ id: string }>(
+        kind === "pages" && config.hostPages?.includes(model)
+          ? "INSERT INTO cms_entries(kind,model,host_page) VALUES ($1,$2,true) ON CONFLICT (model) WHERE host_page DO UPDATE SET model=excluded.model RETURNING id"
+          : "INSERT INTO cms_entries(kind,model) VALUES ($1,$2) RETURNING id",
+        [kind, model],
+      );
+      const [entry] = rows;
+      if (!entry) throw new Error("Failed to create CMS entry");
+      return entry.id;
+    },
+    deleteEntry,
+    async trashPost(entryId: string, refreshToken?: string) {
+      await transaction(pool, async (client) => {
+        const entry = await client.query(
+          "SELECT id FROM cms_entries WHERE id=$1 AND kind='posts' AND model=ANY($2::text[]) AND deleted_at IS NULL FOR UPDATE",
+          [entryId, models[1]],
+        );
+        if (!entry.rowCount) return;
+        await lockRoutes(client);
+        await client.query("DELETE FROM cms_route_redirects WHERE entry_id=$1", [entryId]);
+        await client.query(
+          "UPDATE cms_drafts SET revision=revision+1, live_revision=NULL, public_path=NULL WHERE entry_id=$1",
+          [entryId],
+        );
+        await client.query("UPDATE cms_entries SET deleted_at=now() WHERE id=$1", [entryId]);
+        await queueRefresh(client, [entryId, ""], refreshToken);
+      });
+    },
+    async listTrashedPosts(locale: string, offset: number) {
+      return (
+        await pool.query<{ id: string; title: string }>(
+          `SELECT e.id, coalesce((
+        SELECT coalesce(nullif(d.content->>'title',''),nullif(d.path,'')) FROM cms_drafts d
+        WHERE d.entry_id=e.id AND coalesce(nullif(d.content->>'title',''),nullif(d.path,'')) IS NOT NULL
+        ORDER BY (d.scope=$1) DESC,(d.scope=$2) DESC,d.scope LIMIT 1
+      ),e.model) AS title FROM cms_entries e WHERE e.kind='posts' AND e.model=ANY($3::text[])
+      AND e.deleted_at IS NOT NULL ORDER BY e.deleted_at DESC,e.id LIMIT 25 OFFSET $4`,
+          [locale, config.defaultLocale, models[1], offset],
+        )
+      ).rows;
+    },
+    async recoverPost(entryId: string) {
+      await pool.query(
+        "UPDATE cms_entries SET deleted_at=NULL WHERE id=$1 AND kind='posts' AND model=ANY($2::text[]) AND deleted_at IS NOT NULL",
+        [entryId, models[1]],
+      );
+    },
+    async listMedia(offset: number, search = "") {
+      return (
+        await pool.query<Media & { filename: string | null }>(
+          `SELECT id,url,width,height,bytes,filename FROM (
+             SELECT id,url,width,height,bytes,created_at,coalesce(filename, CASE WHEN pathname LIKE '/%' THEN regexp_replace(pathname,'^.*/','') END) AS filename
+             FROM cms_media WHERE url IS NOT NULL
+           ) images WHERE strpos(lower(coalesce(filename,'')),lower($2)) > 0
+           ORDER BY created_at DESC,id LIMIT 25 OFFSET $1`,
+          [offset, search.trim()],
+        )
+      ).rows;
+    },
+    deletePage: (entryId: string) => deleteEntry("pages", entryId),
+    async readDraft(scope: Scope): Promise<Draft | null> {
+      const { rows } = await pool.query<Draft>(
+        "SELECT revision, content, path FROM cms_drafts JOIN cms_entries ON id=entry_id WHERE entry_id=$1 AND scope=$2 AND deleted_at IS NULL",
+        scopeKey(scope),
+      );
+      return rows[0] ?? null;
+    },
+    async readPreview(scope: Scope): Promise<Snapshot | null> {
+      const row = await document(scope, false);
+      return row ? { content: row.content, path: row.path } : null;
+    },
+    saveDraft(
+      scope: Scope,
+      expected: number,
+      snapshot: Snapshot,
+      options?: { lockPagePath: boolean },
+    ) {
+      return withLockedDraft(
+        scope,
+        expected,
+        async (client, key, fields, draft, hostPage, kind) => {
+          if (options?.lockPagePath && kind === "pages" && snapshot.path !== (draft?.path ?? null))
+            throw new Error("Invalid path change for a developer-managed page");
+          if (hostPage && snapshot.path !== null)
+            throw new Error("Invalid path for a host-rendered page");
+          validateContent(
+            fields,
+            scope.locale === null ? "shared" : "localized",
+            snapshot.content,
+            "draft",
+          );
+          if (scope.locale === null && snapshot.path !== null)
+            throw new Error("Shared fields cannot have a path");
+          if (snapshot.path !== null && typeof snapshot.path !== "string")
+            throw new Error("Invalid draft path");
+          await client.query(
+            `INSERT INTO cms_drafts(entry_id,scope,revision,content,path) VALUES ($1,$2,$3,$4,$5)
+          ON CONFLICT(entry_id,scope) DO UPDATE SET revision=excluded.revision, content=excluded.content, path=excluded.path`,
+            [...key, expected + 1, snapshot.content, snapshot.path],
+          );
+          return expected + 1;
+        },
+      );
+    },
+    publish(scope: Scope, expected: number, refreshToken?: string) {
+      return withLockedDraft(scope, expected, async (client, key, fields, draft, hostPage) => {
+        await lockRoutes(client);
+        if (!draft) throw new Error("Missing draft");
+        const imageIds = new Set<string>();
+        validateContent(
+          fields,
+          scope.locale === null ? "shared" : "localized",
+          draft.content,
+          "publish",
+          (id) => imageIds.add(id.toLowerCase()),
+        );
+        let publicPath: string | null = null;
+        const ids = Array.from(imageIds);
+        if (ids.length) {
+          const result = await client.query(
+            "SELECT id FROM cms_media WHERE id=ANY($1::uuid[]) AND url IS NOT NULL",
+            [ids],
+          );
+          if (result.rowCount !== ids.length) throw new Error("Unknown or incomplete image upload");
+        }
+        if (scope.locale !== null) {
+          if (!hostPage) {
+            await assertRoutesReconciled(client, config);
+            if (!draft.path) throw new Error("Missing publication path");
+            publicPath = publicationPath(config, {
+              entryId: scope.entryId,
+              locale: scope.locale,
+              path: draft.path,
+            });
+          }
+          const shared = await client.query<{ content: Content }>(
+            "SELECT h.content FROM cms_drafts d JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision) WHERE d.entry_id=$1 AND d.scope=''",
+            [scope.entryId],
+          );
+          validateContent(fields, "shared", shared.rows[0]?.content ?? {}, "publish");
+        }
+        const revision = expected + 1;
+        if (publicPath !== null) {
+          await client.query(
+            `INSERT INTO cms_route_redirects(source_path,entry_id,scope)
+             SELECT public_path,entry_id,scope FROM cms_drafts
+             WHERE entry_id=$1 AND scope=$2 AND public_path<>$3
+             ON CONFLICT(source_path) DO UPDATE SET entry_id=excluded.entry_id,scope=excluded.scope`,
+            [...key, publicPath],
+          );
+        }
+        await client.query(
+          "INSERT INTO cms_history(entry_id,scope,revision,content,path) VALUES ($1,$2,$3,$4,$5)",
+          [...key, revision, draft.content, draft.path],
+        );
+        await client.query(
+          "UPDATE cms_drafts SET revision=$3, live_revision=$3, public_path=$4 WHERE entry_id=$1 AND scope=$2",
+          [...key, revision, publicPath],
+        );
+        if (publicPath !== null)
+          await client.query(
+            "DELETE FROM cms_route_redirects WHERE cms_path_key(source_path)=cms_path_key($1)",
+            [publicPath],
+          );
+        await queueRefresh(client, key, refreshToken);
+        return revision;
+      });
+    },
+    async readPreviewDocument(scope: Scope) {
+      return document(scope, false);
+    },
+    async readPublishedDocument(scope: Scope) {
+      return document(scope, true);
+    },
+    async readPublished(scope: Scope, model?: string): Promise<PublishedSnapshot | null> {
+      const row = await document(scope, true);
+      return row && (!model || row.kind + "." + row.model === model)
+        ? {
+            content: row.content,
+            path: row.path,
+            firstPublishedAt: row.firstPublishedAt,
+            publishedAt: row.publishedAt,
+          }
+        : null;
+    },
+    async readHostPage<
+      M extends NonNullable<C["hostPages"]>[number] & keyof NonNullable<C["pages"]> & string,
+    >(
+      name: M,
+      locale: string,
+    ): Promise<ContentValues<Extract<NonNullable<C["pages"]>[M], Fields>> | null> {
+      const fields = fieldsFor("pages", name);
+      const { rows } = await pool.query<{ id: string }>(
+        "SELECT id FROM cms_entries WHERE host_page AND model=$1",
+        [name],
+      );
+      if (!rows[0]) return null;
+      const row = await document({ entryId: rows[0].id, locale }, true);
+      if (row) validatePublishedFields(fields, row.content);
+      return (row?.content as ContentValues<Extract<NonNullable<C["pages"]>[M], Fields>>) ?? null;
+    },
+    unpublish(scope: Scope, expected: number, refreshToken?: string) {
+      if (!scope.locale) throw new Error("Choose a translation to unpublish");
+      return withLockedDraft(scope, expected, async (client, key) => {
+        await lockRoutes(client);
+        await client.query(
+          `INSERT INTO cms_route_redirects(source_path,entry_id,scope)
+          SELECT public_path,entry_id,scope FROM cms_drafts WHERE entry_id=$1 AND scope=$2 AND public_path IS NOT NULL
+          ON CONFLICT(source_path) DO UPDATE SET entry_id=excluded.entry_id,scope=excluded.scope`,
+          key,
+        );
+        const result = await client.query(
+          "UPDATE cms_drafts SET revision=revision+1,live_revision=NULL,public_path=NULL WHERE entry_id=$1 AND scope=$2 AND live_revision IS NOT NULL",
+          key,
+        );
+        if (!result.rowCount) throw new Error("Translation is not published");
+        await queueRefresh(client, key, refreshToken);
+        return expected + 1;
+      });
+    },
+    async history(scope: Scope): Promise<Publication[]> {
+      return (
+        await pool.query<Publication>(
+          'SELECT revision,content,path,published_at AS "publishedAt" FROM cms_history WHERE entry_id=$1 AND scope=$2 ORDER BY revision DESC',
+          scopeKey(scope),
+        )
+      ).rows;
+    },
+    restoreDraft(
+      scope: Scope,
+      expected: number,
+      publication: number,
+      options?: { lockPagePath: boolean },
+    ) {
+      return withLockedDraft(
+        scope,
+        expected,
+        async (client, key, fields, draft, _hostPage, kind) => {
+          const snapshot = (
+            await client.query<Snapshot>(
+              "SELECT content,path FROM cms_history WHERE entry_id=$1 AND scope=$2 AND revision=$3",
+              [...key, publication],
+            )
+          ).rows[0];
+          if (!snapshot) throw new Error("Unknown publication");
+          validateContent(
+            fields,
+            scope.locale === null ? "shared" : "localized",
+            snapshot.content,
+            "draft",
+          );
+          await client.query(
+            "UPDATE cms_drafts SET content=$3,path=$4,revision=$5 WHERE entry_id=$1 AND scope=$2",
+            [
+              ...key,
+              snapshot.content,
+              options?.lockPagePath && kind === "pages" ? (draft?.path ?? null) : snapshot.path,
+              expected + 1,
+            ],
+          );
+          return expected + 1;
+        },
+      );
+    },
+  };
+}

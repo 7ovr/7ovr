@@ -1,0 +1,248 @@
+import { cache } from "react";
+import { connect, type Pool } from "@7ovr/core/postgres";
+import { linkedEntryId, urlHref } from "@/url";
+import { revalidatePath } from "next/cache.js";
+import { openStore, type Scope } from "@/postgres/index";
+import {
+  read,
+  checkPublication,
+  type ModelName,
+  type PublishedContent,
+  type PublishedPage,
+} from "@/read";
+import {
+  defineConfig,
+  modelFields,
+  type Fields,
+  type ContentValues,
+  type SiteConfig,
+} from "@/schema";
+import { createPublicationProxy, type ProxyOptions } from "@/proxy";
+import type { openEditor } from "@/editor/index";
+
+export type CmsParams = { cmsPath?: string[] };
+type PathInput = string | CmsParams | Promise<CmsParams>;
+type Collection<C extends SiteConfig> = keyof C & ("pages" | "posts");
+type Model<C extends SiteConfig, K extends Collection<C>> = keyof C[K] & string;
+type PageName<C extends SiteConfig> = keyof NonNullable<C["pages"]> & string;
+type PageContent<C extends SiteConfig, M extends PageName<C>> = ContentValues<
+  Extract<NonNullable<C["pages"]>[M], Fields>
+>;
+type ResolvedPage<C extends SiteConfig> = {
+  [K in Collection<C>]: {
+    [M in Model<C, K>]: C[K][M] extends Fields
+      ? PublishedPage<ContentValues<C[K][M]>> & { kind: K; model: M }
+      : never;
+  }[Model<C, K>];
+}[Collection<C>];
+
+async function pathnameOf(input: PathInput) {
+  if (typeof input === "string") return input;
+  return "/" + ((await input).cmsPath ?? []).map(encodeURIComponent).join("/");
+}
+
+async function navigate(
+  result: { status: 404 } | { status: 307 | 308; location: string },
+): Promise<never> {
+  const navigation = await import("next/navigation");
+  if (result.status === 307) return navigation.redirect(result.location);
+  if (result.status === 308) return navigation.permanentRedirect(result.location);
+  return navigation.notFound();
+}
+
+function required(name: string) {
+  const value = process.env[name];
+  if (!value) throw new Error("Missing " + name);
+  return value;
+}
+
+export function createCms<const C extends SiteConfig>(config: C, options: { pool?: Pool } = {}) {
+  defineConfig(config);
+  let pool = options.pool;
+  function databasePool() {
+    return (pool ??= connect(required("DATABASE_URL")));
+  }
+  let database: ReturnType<typeof openStore<C>> | undefined;
+  let editing: Promise<ReturnType<typeof openEditor>> | undefined;
+  function store() {
+    return (database ??= openStore(config, databasePool()));
+  }
+  function origin() {
+    const production = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    const url =
+      process.env.SITE_URL ?? (production ? "https://" + production : process.env.CMS_ORIGIN);
+    if (!url) throw new Error("Set SITE_URL to the public site origin");
+    return new URL(url).origin;
+  }
+  function editor() {
+    const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
+    const localMediaDirectory = process.env.CMS_LOCAL_MEDIA_DIRECTORY;
+    return (editing ??= import("@/editor/index")
+      .then(({ openEditor }) =>
+        openEditor(config, {
+          pool: databasePool(),
+          origin: process.env.CMS_ORIGIN ?? origin(),
+          passwordHash: required("CMS_ADMIN_PASSWORD_HASH"),
+          secret: required("BETTER_AUTH_SECRET"),
+          ...(blobToken ? { blobToken } : localMediaDirectory ? { localMediaDirectory } : {}),
+          onPublished: () => {
+            revalidatePath("/", "layout");
+            revalidatePath("/sitemap.xml");
+          },
+        }),
+      )
+      .catch((error) => {
+        editing = undefined;
+        throw error;
+      }));
+  }
+  const routes = cache(() => store().publishedRoutes());
+  const routesForPath = cache((path: string) => store().routesForPath(path));
+  const published = cache(async <M extends ModelName<C>>(pathname: string, model: M) => {
+    const result = await read<C, M>(pathname, {
+      store: store(),
+      origin: origin(),
+      routes: await routesForPath(pathname),
+      model,
+    });
+    if (result.status !== 200) return navigate(result);
+    return { ...result, pathname };
+  });
+  function readByPath<K extends Collection<C>, M extends Model<C, NoInfer<K>>>(
+    input: PathInput,
+    collection: K,
+    model: M,
+  ): Promise<PublishedPage<PublishedContent<C, `${K}.${M}` & ModelName<C>>>>;
+  function readByPath<M extends ModelName<C>>(
+    input: PathInput,
+    qualifiedModel: M,
+  ): Promise<PublishedPage<PublishedContent<C, M>>>;
+  async function readByPath(
+    input: PathInput,
+    collection: string,
+    model?: string,
+  ): Promise<PublishedPage<unknown>> {
+    const path = await pathnameOf(input);
+    const key = model === undefined ? collection : collection + "." + model;
+    return published(path, key as ModelName<C>);
+  }
+  const resolve = cache(async (pathname: string): Promise<ResolvedPage<C>> => {
+    const index = await routesForPath(pathname);
+    const match = index.resolve(pathname);
+    if (match.status !== 200) return navigate(match);
+    const { entryId, locale } = match.route;
+    const doc = await store().readPublishedDocument(match.route);
+    if (!doc || doc.path !== match.route.path) return navigate({ status: 404 });
+    const fields = config[doc.kind]?.[doc.model];
+    if (!fields) return navigate({ status: 404 });
+    checkPublication(fields, doc.content, doc.kind + "." + doc.model, entryId, locale);
+    return {
+      ...doc,
+      entryId,
+      locale,
+      pathname,
+      status: 200,
+      alternates: index.seo(origin()).forPath(pathname),
+    } as ResolvedPage<C>;
+  });
+  const paths = cache(
+    async (kind: "pages" | "posts") => (await store().publishedRoutes(kind)).paths,
+  );
+  const pages = cache(async (locale: string) => {
+    const rows = await store().publishedPages(locale);
+    const index = new Map<string, (typeof rows)[number] | null>();
+    for (const row of rows) index.set(row.model, index.has(row.model) ? null : row);
+    return index;
+  });
+  async function pageFor(name: PageName<C>, locale: string) {
+    const page = (await pages(locale)).get(name);
+    if (page === null)
+      throw new Error(`Multiple published pages for ${name} in ${locale}. Read by path instead.`);
+    return page;
+  }
+  const readPage = cache(
+    async <M extends PageName<C>>(name: M, locale: string): Promise<PageContent<C, M> | null> => {
+      const page = await pageFor(name, locale);
+      if (!page) return null;
+      const model = "pages." + name;
+      const snapshot = await store().readPublished({ entryId: page.entryId, locale }, model);
+      if (!snapshot) return null;
+      checkPublication(
+        modelFields(config.pages, name, model),
+        snapshot.content,
+        model,
+        page.entryId,
+        locale,
+      );
+      return snapshot.content as PageContent<C, M>;
+    },
+  );
+  return {
+    config,
+    origin,
+    paths,
+    async linkHref(value: string | undefined, locale: string) {
+      if (!value) return undefined;
+      const id = linkedEntryId(value);
+      return id ? (await routes()).pathForEntry(id, locale) : urlHref(value);
+    },
+    readPage,
+    readHostPage<M extends NonNullable<C["hostPages"]>[number] & PageName<C>>(
+      name: M,
+      locale: string,
+    ) {
+      return config.hostPages?.includes(name) ? readPage(name, locale) : Promise.resolve(null);
+    },
+    async pathFor(name: PageName<C>, locale: string) {
+      return (await pageFor(name, locale))?.pathname ?? undefined;
+    },
+    proxy: (request: Request, options?: ProxyOptions) =>
+      createPublicationProxy(store())(request, options),
+    resolve: async (input: PathInput) => resolve(await pathnameOf(input)),
+    read: readByPath,
+    async staticParams() {
+      return (await routes()).paths.map((path) => ({
+        cmsPath: path.split("/").filter(Boolean).map(decodeURIComponent),
+      }));
+    },
+    async alternates(path: string) {
+      return (await routesForPath(path)).seo(origin()).forPath(path);
+    },
+    async sitemap() {
+      return (await routes()).seo(origin()).sitemap();
+    },
+    media: (ids: readonly string[]) => store().readMediaByIds(ids),
+    async authorizeAdmin(request: Request, method: "GET" | "POST") {
+      await (await editor()).authorizeAdmin(request, method);
+    },
+    authHandler: async (request: Request) => (await editor()).authHandler(request),
+    async adminHandler(request: Request) {
+      if (!process.env.CMS_ADMIN_PASSWORD_HASH || !process.env.BETTER_AUTH_SECRET)
+        return Response.json({ error: "editor_not_configured" }, { status: 503 });
+      return (await editor()).adminHandler(request);
+    },
+    readLocalMedia: async (id: string) => (await editor()).readLocalMedia(id),
+    async preview({ entryId, locale }: { entryId?: string; locale: string }) {
+      if (
+        !entryId ||
+        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(entryId) ||
+        !config.locales.includes(locale)
+      )
+        return navigate({ status: 404 });
+      const { headers } = await import("next/headers");
+      const { EditorAccessError } = await import("@/editor/options");
+      const request = new Request(new URL("/cms-preview", process.env.CMS_ORIGIN ?? origin()), {
+        headers: await headers(),
+      });
+      try {
+        const snapshot = await (await editor()).readPreviewDocument(request, { entryId, locale });
+        if (snapshot) return { ...snapshot, entryId, locale };
+      } catch (error) {
+        if (!(error instanceof EditorAccessError)) throw error;
+      }
+      return navigate({ status: 404 });
+    },
+    readPreview: async (request: Request, scope: Scope) =>
+      (await editor()).readPreview(request, scope),
+  };
+}

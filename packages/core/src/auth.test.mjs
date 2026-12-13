@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { test } from "node:test";
+import { adminMigration, createAdminAuth, hashAdminPassword } from "@7ovr/core/auth";
+import { connect, runMigrations } from "@7ovr/core/postgres";
+import { AccessError } from "@7ovr/core/security";
+
+const origin = "https://admin.example.test";
+const databaseUrl = process.env.CMS_TEST_DATABASE_URL;
+const password = randomUUID();
+const credentials = {
+  origin,
+  secret: randomBytes(32).toString("hex"),
+  passwordHash: await hashAdminPassword(password),
+};
+function login(auth, namespace, body) {
+  return auth.handler(
+    new Request(origin + "/api/" + namespace + "/auth/password", {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body,
+    }),
+  );
+}
+
+test("only configured admin endpoints accept credentials and oversized requests stop before database access", async (t) => {
+  const pool = connect("postgresql://localhost/unused");
+  t.after(() => pool.end());
+  assert.throws(() => adminMigration("admin;"), /namespace/);
+  const options = { ...credentials, namespace: "inbox" };
+  assert.throws(() => createAdminAuth(pool, { ...options, secret: "short" }), /secret/);
+  assert.throws(() => createAdminAuth(pool, { ...options, passwordHash: "plaintext" }), /hash/);
+  assert.throws(() => createAdminAuth(pool, { ...options, namespace: "x/y" }), /namespace/);
+  await assert.rejects(hashAdminPassword("a".repeat(1025)));
+  const auth = createAdminAuth(pool, options);
+  assert.equal((await login(auth, "other", "{}")).status, 404);
+  assert.equal(
+    (await auth.handler(new Request(origin + "/api/inbox/auth/password", { method: "POST" })))
+      .status,
+    403,
+  );
+  const tooLarge = await login(auth, "inbox", "x".repeat(16385));
+  assert.equal(tooLarge.status, 413);
+  assert.equal(tooLarge.headers.get("cache-control"), "no-store");
+  assert.equal(pool.totalCount, 0);
+});
+
+test(
+  "independent admin namespaces isolate sessions, limits and migration history on one pool",
+  { skip: !databaseUrl },
+  async (t) => {
+    const schema = "core_test_" + randomBytes(10).toString("hex");
+    const owner = connect(databaseUrl);
+    const url = new URL(databaseUrl);
+    url.searchParams.set("options", "-c search_path=" + schema);
+    const pool = connect(url.href);
+    t.after(async () => {
+      await pool.end();
+      try {
+        await owner.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+      } finally {
+        await owner.end();
+      }
+    });
+    await owner.query("CREATE SCHEMA " + schema);
+    const migrate = (namespace) => runMigrations(pool, namespace, [adminMigration(namespace)]);
+    await Promise.all([migrate("inbox"), migrate("inbox"), migrate("other")]);
+    await assert.rejects(runMigrations(pool, "inbox", []), /Unknown INBOX migration/);
+    await assert.rejects(
+      runMigrations(pool, "inbox", [{ name: "001-admin.sql", sql: "SELECT 1" }]),
+      /differs/,
+    );
+    const auth = (namespace) => createAdminAuth(pool, { ...credentials, namespace });
+    const response = await login(auth("inbox"), "inbox", JSON.stringify({ password }));
+    assert.equal(response.status, 200);
+    const cookie = response.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    const request = new Request(origin + "/private", { headers: { cookie } });
+    await auth("inbox").authorize(request, "GET");
+    await assert.rejects(
+      auth("other").authorize(request, "GET"),
+      (err) => err instanceof AccessError && err.status === 401,
+    );
+    assert.equal(
+      (await pool.query("SELECT count(*)::int AS n FROM other_login_limits")).rows[0].n,
+      0,
+    );
+    await pool.query("UPDATE inbox_login_limits SET attempts=59 WHERE key='site'");
+    const attempts = await Promise.all(
+      [1, 2, 3].map(() => login(auth("inbox"), "inbox", JSON.stringify({ password: "wrong" }))),
+    );
+    assert.deepEqual(attempts.map((r) => r.status).sort(), [401, 429, 429]);
+    assert.equal((await login(auth("other"), "other", JSON.stringify({ password }))).status, 200);
+  },
+);
