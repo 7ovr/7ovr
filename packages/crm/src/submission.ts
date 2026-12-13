@@ -1,12 +1,12 @@
 import { readBody } from "@7ovr/core/security";
 import { z } from "zod";
-import type { Form } from "@/forms";
+import type { Form, FieldError } from "@/forms";
 import type { Answer } from "@/contract";
 
 export class InvalidInput extends Error {
   constructor(
     readonly status: 400 | 415 | 422,
-    readonly fields: string[] = [],
+    readonly fieldErrors: Record<string, FieldError> = {},
   ) {
     super("Invalid submission");
   }
@@ -49,36 +49,40 @@ export function parseAnswers(
   for (const name of input.keys())
     if (name !== "_website" && !Object.hasOwn(form.fields, name)) throw new InvalidInput(422);
   const answers: Answer[] = [];
-  const invalid: string[] = [];
+  const invalid: Record<string, FieldError> = {};
   for (const [name, field] of Object.entries(form.fields)) {
     const value = input.get(name);
     if (value === undefined || (typeof value === "string" && !value.trim())) {
-      if (field.required) invalid.push(name);
+      if (field.required)
+        invalid[name] = field.type === "consent" ? "consent_required" : "required";
       continue;
     }
     const label = field.label;
     if (field.type === "consent") {
       if (value === true || (encoded && (value === "true" || value === "on")))
         answers.push({ name, label, value: true });
-      else if (value !== false || field.required) invalid.push(name);
+      else if (value !== false || field.required)
+        invalid[name] = field.required ? "consent_required" : "invalid";
       continue;
     }
     const limit =
       field.maxLength ?? (field.type === "textarea" ? 5000 : field.type === "email" ? 254 : 250);
     if (
       typeof value !== "string" ||
-      value.trim().length > limit ||
       /[\ud800-\udfff]/u.test(value) ||
       /\p{Cc}/u.test(value.replace(/[\r\n\t]/g, "")) ||
-      (field.type !== "textarea" && /[\r\n]/.test(value)) ||
-      (field.type === "email" &&
-        (value.trim().length > 254 || !email.safeParse(value.trim()).success))
+      (field.type !== "textarea" && /[\r\n]/.test(value))
     ) {
-      invalid.push(name);
+      invalid[name] = "invalid";
       continue;
     }
-    answers.push({ name, label, value: value.trim() });
+    const normalized = value.trim();
+    if (normalized.length > limit || (field.type === "email" && normalized.length > 254))
+      invalid[name] = "too_long";
+    else if (field.type === "email" && !email.safeParse(normalized).success)
+      invalid[name] = "invalid_email";
+    else answers.push({ name, label, value: normalized });
   }
-  if (invalid.length || !answers.length) throw new InvalidInput(422, invalid);
+  if (Object.keys(invalid).length || !answers.length) throw new InvalidInput(422, invalid);
   return answers;
 }

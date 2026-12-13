@@ -1,6 +1,6 @@
 import type { AdminProps } from "@7ovr/crm/admin";
 import { createCrm, defineForms, type FormValues, type CrmOptions } from "@7ovr/crm";
-import type { FormValues as BrowserValues } from "@7ovr/crm/forms";
+import { createSubmitter, type FormValues as BrowserValues } from "@7ovr/crm/forms";
 
 const forms = defineForms({
   contact: {
@@ -41,3 +41,23 @@ export type RejectsMixedAuth = Assert<
 export type AllowsOptionalFields = Assert<{ email: string } extends Contact ? true : false>;
 
 export const admin: AdminProps = { defaultLanguage: "pl", brand: { name: "Example" } };
+
+const submit = createSubmitter(forms.newsletter, "/api/newsletter");
+export type RejectsUncheckedBox = Assert<
+  { email: string; optIn: false } extends Parameters<typeof submit>[0] ? false : true
+>;
+export type RejectsUnknownField = Assert<
+  "note" extends keyof Extract<
+    Awaited<ReturnType<typeof submit>>,
+    { error: "invalid_submission" }
+  >["fieldErrors"]
+    ? false
+    : true
+>;
+export async function collect() {
+  const result = await submit(valid);
+  if (result.ok) return true;
+  if (result.error === "invalid_submission") return result.fieldErrors.email;
+  if (result.error === "rate_limited") return result.retryAfter;
+  return false;
+}

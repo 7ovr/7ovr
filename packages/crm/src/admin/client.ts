@@ -1,8 +1,9 @@
-import { detail, listing, type Folder, type Mutation } from "@/contract";
+import { detail, listing, unreadCount, type Search, type Folder, type Mutation } from "@/contract";
 
 export interface Page {
   folder: Folder;
   form: string;
+  search: string;
   cursors: string[];
 }
 
@@ -18,7 +19,7 @@ export class RequestError extends Error {
 
 async function request(
   url: string,
-  body?: Mutation | { password: string } | Record<string, never>,
+  body?: Mutation | Search | { password: string } | Record<string, never>,
 ): Promise<unknown> {
   const response = await fetch(url, {
     cache: "no-store",
@@ -45,7 +46,16 @@ export async function entries(page: Page) {
   if (page.form) params.set("form", page.form);
   const before = page.cursors.at(-1);
   if (before) params.set("before", before);
-  return listing.parse(await request(endpoint + "?" + params));
+  return listing.parse(
+    await request(
+      endpoint + "?" + params,
+      page.search ? { action: "search", query: page.search } : undefined,
+    ),
+  );
+}
+
+export async function fetchUnread() {
+  return unreadCount.parse(await request(endpoint + "?view=unread")).unread;
 }
 
 export function change(command: Mutation) {

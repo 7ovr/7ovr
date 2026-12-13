@@ -3,15 +3,29 @@ import { z } from "zod";
 import { createAdminAuth } from "@7ovr/core/auth";
 import { openDatabase, type Pool } from "@7ovr/core/postgres";
 import { AccessError, BodyTooLargeError, createOriginGuard, readBody } from "@7ovr/core/security";
-import { defineForms, type Forms } from "@/forms";
-import { folder, mutation } from "@/contract";
-import { acceptAttempt, change, get, list, saveSubmission } from "@/postgres";
+import { defineForms, localPath, type Forms } from "@/forms";
+import { folder, command } from "@/contract";
+import {
+  acceptAttempt,
+  change,
+  countUnread,
+  get,
+  list,
+  saveSubmission,
+  type RateLimit,
+} from "@/postgres";
 import { InvalidInput, parseAnswers, readInput } from "@/submission";
 
 export { defineForms, type FormValues, type Form, type Field, type Forms } from "@/forms";
 export { migrate } from "@/postgres";
 
+const attempts = z.number().int().positive().max(2147483647);
+const rateLimits = z.strictObject({
+  sitePerMinute: attempts.default(60),
+  clientPerMinute: attempts.default(5),
+});
 export type CrmOptions = {
+  rateLimit?: Partial<RateLimit>;
   origin?: string;
   secret?: string;
   clientAddress?: (request: Request) => string | undefined;
@@ -50,9 +64,10 @@ const cursorSchema = z.tuple([z.iso.datetime(), z.uuid()]);
 
 export function createCrm<const F extends Forms>(definitions: F, options: CrmOptions = {}) {
   const forms = defineForms(definitions);
-  if (options.pool && options.databaseUrl)
+  const rateLimit = rateLimits.parse(options.rateLimit === undefined ? {} : options.rateLimit);
+  if (options.pool !== undefined && options.databaseUrl !== undefined)
     throw new Error("Provide either a database URL or a pool");
-  if (options.authorizeAdmin && options.passwordHash)
+  if (options.authorizeAdmin && options.passwordHash !== undefined)
     throw new Error("Choose one admin authentication mode");
   if (Object.hasOwn(options, "authorizeAdmin") && typeof options.authorizeAdmin !== "function")
     throw new Error("Expected the CMS authorizeAdmin function");
@@ -89,21 +104,20 @@ export function createCrm<const F extends Forms>(definitions: F, options: CrmOpt
     const form = forms[name];
     if (!Object.hasOwn(forms, name) || !form) throw new Error("Unknown form");
     const path = settings.successPath;
-    if (path !== undefined && (!/^\/(?!\/)/.test(path) || /[\\\p{Cc}]/u.test(path)))
-      throw new Error("Expected a local success path");
+    if (path !== undefined) localPath(path);
     return async function handler(request: Request): Promise<Response> {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
       try {
         const site = origin();
         createOriginGuard(site)(request);
-        if (!(await acceptAttempt(pool(), secret(), address(request, options))))
+        if (!(await acceptAttempt(pool(), secret(), address(request, options), rateLimit)))
           return json({ error: "rate_limited" }, 429);
         const input = await readInput(request);
         if (!input.values.get("_website")) {
           const answers = parseAnswers(form, input);
           await saveSubmission(pool(), secret(), name, form.label, answers);
         }
-        if (path)
+        if (path && request.headers.get("accept") !== "application/json")
           return new Response(null, {
             status: 303,
             headers: { location: new URL(path, site).href, "cache-control": "no-store" },
@@ -113,7 +127,14 @@ export function createCrm<const F extends Forms>(definitions: F, options: CrmOpt
         if (error instanceof AccessError) return json({ error: "request_denied" }, error.status);
         if (error instanceof BodyTooLargeError) return json({ error: "body_too_large" }, 413);
         if (error instanceof InvalidInput)
-          return json({ error: "invalid_submission", fields: error.fields }, error.status);
+          return json(
+            {
+              error: "invalid_submission",
+              fields: Object.keys(error.fieldErrors),
+              fieldErrors: error.fieldErrors,
+            },
+            error.status,
+          );
         return json({ error: "unavailable" }, 503);
       }
     };
@@ -126,6 +147,7 @@ export function createCrm<const F extends Forms>(definitions: F, options: CrmOpt
       createOriginGuard(origin())(request);
       const authorize = options.authorizeAdmin ?? auth().authorize;
       if ((await authorize(request, request.method)) !== undefined) throw new AccessError(403);
+      let search: string | undefined;
       if (request.method === "POST") {
         if (
           request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !==
@@ -133,14 +155,22 @@ export function createCrm<const F extends Forms>(definitions: F, options: CrmOpt
         )
           return json({ error: "expected_json" }, 415);
         const body = await readBody(request, 1024);
-        const command = mutation.parse(JSON.parse(body.toString("utf8")));
-        return (await change(pool(), command))
-          ? json({ ok: true })
-          : json({ error: "not_found" }, 404);
+        const input = command.parse(JSON.parse(body.toString("utf8")));
+        if (input.action === "search") search = input.query;
+        else
+          return (await change(pool(), input))
+            ? json({ ok: true })
+            : json({ error: "not_found" }, 404);
       }
       const query = new URL(request.url).searchParams;
+      if (query.has("view")) {
+        if (search || query.get("view") !== "unread")
+          return json({ error: "invalid_request" }, 400);
+        return json({ unread: await countUnread(pool()) });
+      }
       const id = query.get("id");
       if (id !== null) {
+        if (search) return json({ error: "invalid_request" }, 400);
         const item = await get(pool(), z.uuid().parse(id));
         return item ? json(item) : json({ error: "not_found" }, 404);
       }
@@ -154,6 +184,7 @@ export function createCrm<const F extends Forms>(definitions: F, options: CrmOpt
         folder.parse(query.get("folder") ?? "inbox"),
         selected,
         time && key ? { time, id: key } : undefined,
+        search,
       );
       return json({
         ...page,

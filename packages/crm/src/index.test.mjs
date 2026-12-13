@@ -77,6 +77,16 @@ test(
     ]) {
       assert.equal((await contact(post(input))).status, 422);
     }
+    const invalid = await contact(post({ email: "no", message: "x".repeat(81) }));
+    assert.deepEqual(await invalid.json(), {
+      error: "invalid_submission",
+      fields: ["email", "message"],
+      fieldErrors: { email: "invalid_email", message: "too_long" },
+    });
+    assert.deepEqual((await (await newsletter(post({}))).json()).fieldErrors, {
+      email: "required",
+      consent: "consent_required",
+    });
     const encoded = { headers: { "content-type": "application/x-www-form-urlencoded" } };
     assert.equal((await contact(post("message=first&message=second", encoded))).status, 400);
     assert.equal((await contact(post("{"))).status, 400);
@@ -93,6 +103,11 @@ test(
     );
     assert.equal(response.status, 303);
     assert.equal(response.headers.get("location"), origin + "/thanks");
+    const enhanced = await newsletter(
+      post({ email, consent: true }, { headers: { accept: "application/json" } }),
+    );
+    assert.equal(enhanced.status, 202);
+    assert.deepEqual(await enhanced.json(), { accepted: true });
     const sent = await Promise.all([
       contact(post(payload)),
       contact(post(payload)),
@@ -113,6 +128,22 @@ test(
     const get = (query = "") =>
       crm.adminHandler(new Request(origin + "/api/crm/inbox" + query, { headers: { cookie } }));
     const change = (action, id) => crm.adminHandler(post({ action, id }, { headers: { cookie } }));
+    assert.equal((await crm.adminHandler(new Request(origin + "?view=unread"))).status, 401);
+    assert.deepEqual(await (await get("?view=unread")).json(), { unread: 2 });
+    const search = (query, filter = "") =>
+      crm.adminHandler(
+        post({ action: "search", query }, { path: "/api/crm/inbox" + filter, headers: { cookie } }),
+      );
+    for (const query of ["", "a".repeat(121), "a\0b", 1, null])
+      assert.equal((await search(query)).status, 400);
+    assert.equal(
+      (await crm.adminHandler(post({ action: "search", query: "message" }))).status,
+      401,
+    );
+    assert.equal((await (await search("PLAIN TEXT")).json()).items.length, 1);
+    assert.equal((await (await search(email, "?form=newsletter")).json()).items.length, 1);
+    for (const query of ["%", "_", "message", "'"])
+      assert.equal((await (await search(query)).json()).items.length, 0);
     const page = await get();
     assert.match(page.headers.get("cache-control"), /no-store/);
     const { items, unread } = await page.json();
@@ -146,6 +177,8 @@ test(
       );
     }
     assert.equal((await (await get("?folder=archived&form=contact")).json()).items[0].id, id);
+    assert.deepEqual(await (await get("?view=unread")).json(), { unread: 1 });
+    assert.equal((await (await search("plain", "?folder=archived")).json()).items[0].id, id);
     assert.equal((await change("restore", id)).status, 200);
     assert.equal((await change("delete", id)).status, 200);
     assert.equal((await get("?id=" + id)).status, 404);
@@ -201,5 +234,30 @@ test(
     assert.equal(second.next, null);
     assert.equal(new Set([...first.items, ...second.items].map((r) => r.id)).size, 36);
     await crm.close();
+  },
+);
+
+test(
+  "site and client limits apply across forms, connections and concurrent requests",
+  { skip: !database },
+  async (t) => {
+    const options = await isolated(t, true);
+    const config = { ...options, rateLimit: { sitePerMinute: 3, clientPerMinute: 1 } };
+    const handle = (ip, form = "contact") =>
+      createCrm(forms, { ...config, clientAddress: () => ip }).submit(form);
+    assert.equal((await handle("192.0.2.1")(post(payload))).status, 202);
+    assert.equal(
+      (await handle("192.0.2.1", "newsletter")(post({ email, consent: true }))).status,
+      429,
+    );
+    const requests = await Promise.all(
+      [2, 3, 4, 5].map((i) => handle("192.0.2." + i)(post({ ...payload, message: String(i) }))),
+    );
+    assert.deepEqual(requests.map((r) => r.status).sort(), [202, 202, 429, 429]);
+    await options.pool.query("UPDATE crm_limits SET expires_at=now()");
+    const invalid = await handle("192.0.2.1")(post({}));
+    assert.equal(invalid.status, 422);
+    assert.equal((await handle("192.0.2.1")(post(payload))).status, 429);
+    assert.equal((await handle(undefined)(post(payload))).status, 202);
   },
 );

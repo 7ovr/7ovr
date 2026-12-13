@@ -9,14 +9,15 @@ import {
   LogOutIcon,
   MailIcon,
   RefreshCwIcon,
+  SearchIcon,
   Trash2Icon,
 } from "lucide-react";
 import { AdminProvider, useAdminUI } from "@7ovr/ui/provider";
 import { AdminRoot, WorkspaceRoot, WorkspaceSidebar } from "@7ovr/ui/shell";
 import { Brand, type AdminBrand } from "@7ovr/ui/brand";
 import { Badge } from "@7ovr/ui/badge";
-import { Button } from "@7ovr/ui/button";
-import { Field, FieldLabel, FieldError } from "@7ovr/ui/field";
+import { Button, buttonVariants } from "@7ovr/ui/button";
+import { FieldGroup, Field, FieldLabel, FieldError } from "@7ovr/ui/field";
 import { Input } from "@7ovr/ui/input";
 import { StatePanel } from "@7ovr/ui/state-panel";
 import { Spinner } from "@7ovr/ui/spinner";
@@ -40,6 +41,7 @@ import {
 import type { Listing, Detail, Mutation, Folder } from "@/contract";
 import {
   entries,
+  fetchUnread,
   openSubmission,
   change,
   signIn,
@@ -54,10 +56,113 @@ export interface AdminProps {
   defaultLanguage?: "en" | "pl";
 }
 
-const initial: Page = { folder: "inbox", form: "", cursors: [] };
+const initial: Page = { folder: "inbox", form: "", search: "", cursors: [] };
 function useCopy() {
   const { lang } = useAdminUI();
   return (en: string, pl: string) => (lang === "pl" ? pl : en);
+}
+
+export function InboxLink({
+  href = "/admin/inbox",
+  children,
+}: {
+  href?: string;
+  children?: ReactNode;
+}) {
+  const t = useCopy();
+  const [count, setCount] = useState<number>();
+  useEffect(() => {
+    let active = true;
+    let pending = false;
+    async function refresh() {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const unread = await fetchUnread();
+        if (active) setCount(unread);
+      } catch {
+        if (active) setCount(undefined);
+      } finally {
+        pending = false;
+      }
+    }
+    void refresh();
+    const timer = window.setInterval(refresh, 60000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
+  return (
+    <a href={href} data-slot="button" className={buttonVariants({ variant: "ghost" })}>
+      <InboxIcon data-icon="inline-start" />
+      {children ?? t("Inbox", "Skrzynka")}
+      {count !== undefined && count > 0 && (
+        <Badge variant="secondary" aria-label={t("Unread", "Nieprzeczytane") + " " + count}>
+          {count}
+        </Badge>
+      )}
+    </a>
+  );
+}
+
+function InboxSearch({
+  query,
+  busy,
+  onSearch,
+}: {
+  query: string;
+  busy: boolean;
+  onSearch: (value: string) => void;
+}) {
+  const t = useCopy();
+  const [draft, setDraft] = useState(query);
+  return (
+    <form
+      role="search"
+      className="w-full"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSearch(draft.trim());
+      }}
+    >
+      <FieldGroup>
+        <Field orientation="horizontal">
+          <FieldLabel className="sr-only" htmlFor="crm-search">
+            {t("Search submissions", "Szukaj w zgłoszeniach")}
+          </FieldLabel>
+          <Input
+            id="crm-search"
+            type="search"
+            autoComplete="off"
+            maxLength={120}
+            disabled={busy}
+            placeholder={t("Search answers", "Szukaj w odpowiedziach")}
+            value={draft}
+            onChange={(event) => setDraft(event.currentTarget.value)}
+          />
+          <Button
+            type="submit"
+            variant="secondary"
+            disabled={busy}
+            aria-label={t("Search", "Szukaj")}
+            size="icon"
+          >
+            <SearchIcon />
+          </Button>
+          {query && (
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => onSearch("")}>
+              {t("Clear", "Wyczyść")}
+            </Button>
+          )}
+        </Field>
+      </FieldGroup>
+    </form>
+  );
 }
 
 function Choice({
@@ -507,6 +612,12 @@ function Inbox({
               >
                 {busy ? <Spinner /> : <RefreshCwIcon />}
               </Button>
+              <InboxSearch
+                key={page.search}
+                query={page.search}
+                busy={busy}
+                onSearch={(search) => go({ ...page, search, cursors: [] })}
+              />
             </header>
             {data.items.length ? (
               <ul>
@@ -536,7 +647,14 @@ function Inbox({
                 ))}
               </ul>
             ) : (
-              <StatePanel title={t("No submissions", "Brak zgłoszeń")} media={<InboxIcon />} />
+              <StatePanel
+                title={
+                  page.search
+                    ? t("No matching submissions", "Brak pasujących zgłoszeń")
+                    : t("No submissions", "Brak zgłoszeń")
+                }
+                media={page.search ? <SearchIcon /> : <InboxIcon />}
+              />
             )}
             {(data.next || page.cursors.length > 0) && (
               <div className="flex justify-between gap-2 p-4">

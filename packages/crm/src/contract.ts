@@ -13,6 +13,18 @@ export const mutation = z.strictObject({
   action: z.enum(["read", "unread", "archive", "restore", "delete"]),
 });
 export type Mutation = z.infer<typeof mutation>;
+export const search = z.strictObject({
+  action: z.literal("search"),
+  query: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .regex(/^[^\p{Cc}\ud800-\udfff]+$/u),
+});
+export type Search = z.infer<typeof search>;
+export const command = z.discriminatedUnion("action", [mutation, search]);
+export const unreadCount = z.strictObject({ unread: z.number().int().nonnegative() });
 export const summary = z.object({
   id: z.uuid(),
   form: z.string(),
@@ -28,7 +40,7 @@ export const listing = z.object({
   forms: z.array(z.object({ name: z.string(), label: z.string() })),
   items: z.array(summary),
   next: z.string().nullable(),
-  unread: z.number().int().nonnegative(),
+  unread: unreadCount.shape.unread,
   auth: z.enum(["cms", "crm"]),
 });
 export type Listing = z.infer<typeof listing>;

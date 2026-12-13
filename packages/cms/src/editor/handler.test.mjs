@@ -74,5 +74,22 @@ test("a refresh retry keeps the committed revision and never republishes", async
   assert.equal(publications, 1);
   assert.equal(authorized, 3);
   assert.equal(logs.mock.callCount(), 2);
-  assert.deepEqual(logs.mock.calls[0].arguments[1], scope);
+  assert.deepEqual(logs.mock.calls[0].arguments, ["CMS publication cache refresh failed", scope]);
+});
+
+test("editor JSON has a streaming size limit separate from uploads", async () => {
+  const handler = createAdminHandler(
+    {},
+    {},
+    async () => {},
+    async () => ({ uploaded: true }),
+  );
+  const send = (path, body) =>
+    handler(new Request("https://studio.example/api/cms/edit" + path, { method: "POST", body }));
+  const large = " ".repeat(4 * 1024 * 1024 + 1);
+  const result = await send("", large);
+  assert.equal(result.status, 413);
+  assert.match(result.headers.get("cache-control"), /no-store/);
+  assert.equal((await send("", large.slice(1))).status, 400);
+  assert.deepEqual(await (await send("?operation=upload", "image")).json(), { uploaded: true });
 });

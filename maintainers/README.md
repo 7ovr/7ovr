@@ -8,6 +8,8 @@ Use Node.js 26 and pnpm 12.5.1 at the workspace root. Run `pnpm install --frozen
 
 Run `pnpm lint`, `pnpm format:check`, `pnpm typecheck` and `pnpm test` from the root. Use `pnpm --filter @7ovr/cms... build` to build the CMS and its dependencies. Run component tooling from `packages/ui` so it uses the package's aliases and stylesheet.
 
+Read the [Security and Architecture Review](security-review.md) before deploying the integrated inbox.
+
 ## Test a Product
 
 Set `CMS_TEST_DATABASE_URL` for both products. Use a disposable PostgreSQL database. The test scripts rebuild the selected product and expect its shared dependencies to be built.

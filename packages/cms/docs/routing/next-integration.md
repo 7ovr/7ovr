@@ -8,7 +8,7 @@ Examples assume `@/*` maps to `./src/*` in `tsconfig.json`. If your app lives at
 
 ## 1. Install and Migrate
 
-Install the package with `npm i @7ovr/cms`.
+Install the package with `npm i @7ovr/cms`. [Check the Blob Dependency](../operations/upgrade.md#check-the-blob-dependency) in the site lockfile.
 
 Set these variables in an untracked `.env.local` or the deployment environment:
 
@@ -102,7 +102,7 @@ export default cms.sitemap;
 
 Run `npx cms-credentials` once. Save the generated password in a password manager, and set `CMS_ADMIN_PASSWORD_HASH` and `BETTER_AUTH_SECRET` from its output in `.env.local` or the hosting secret store. Open the editor using the exact scheme, hostname, and port in `SITE_URL`, such as `http://localhost:3000/admin`. With a separate editor origin, set `CMS_ORIGIN` and use that address for the editor and its API routes.
 
-Create the editor page and its two route handlers.
+Create the editor page and its two route handlers. Editor JSON requests can be up to 4 MiB. Image uploads have their own 3 MiB limit.
 
 `src/app/admin/page.tsx`
 
@@ -212,7 +212,7 @@ export default async function Layout({ children, params }: LayoutProps<"/[[...cm
 
 If your client also needs contact messages, [Set Up the CRM](https://github.com/7ovr/7ovr/tree/HEAD/packages/crm#share-cms-access) on the same origin. Keep the existing CMS credentials and auth routes. Pass `cms.authorizeAdmin` to the CRM and run `npx crm-migrate --shared-auth` alongside `npx cms-migrate`. Signing out of either admin ends the shared session.
 
-Once you mount the inbox at `/admin/inbox`, add `navigation={<a href="/admin/inbox">Inbox</a>}` to the CMS `<Admin />`. Keep your existing preview and branding props. If Next.js owns a separate `/contact` page, add `contact(?:/|$)|` immediately after `(?!` in the proxy matcher above. A form embedded in a CMS page can keep the existing matcher.
+Once you mount the inbox at `/admin/inbox`, import `{ InboxLink }` from `@7ovr/crm/admin` and add `navigation={<InboxLink />}` to the CMS `<Admin />` to show the unread count. Keep your existing preview and branding props. If Next.js owns a separate `/contact` page, add `contact(?:/|$)|` immediately after `(?!` in the proxy matcher above. A form embedded in a CMS page can keep the existing matcher.
 
 ## Name Pages in the Editor
 

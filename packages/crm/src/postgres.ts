@@ -39,11 +39,21 @@ function digest(secret: string, value: string) {
 
 class LimitReached extends Error {}
 
-export function acceptAttempt(pool: Pool, secret: string, address: string | undefined) {
+export interface RateLimit {
+  sitePerMinute: number;
+  clientPerMinute: number;
+}
+
+export function acceptAttempt(
+  pool: Pool,
+  secret: string,
+  address: string | undefined,
+  rateLimit: RateLimit,
+) {
   return transaction(pool, async (client) => {
     await client.query("DELETE FROM crm_limits WHERE expires_at<=now()");
-    const limits: [string, number][] = [["site", 60]];
-    if (address) limits.push(["client:" + digest(secret, address), 5]);
+    const limits: [string, number][] = [["site", rateLimit.sitePerMinute]];
+    if (address) limits.push(["client:" + digest(secret, address), rateLimit.clientPerMinute]);
     for (const [key, limit] of limits) {
       const result = await client.query(
         `INSERT INTO crm_limits(key,attempts,expires_at) VALUES($1,1,now()+interval '1 minute')
@@ -71,7 +81,8 @@ export function saveSubmission(
   return transaction(pool, async (client) => {
     const inserted = await client.query(
       `INSERT INTO crm_limits(key,attempts,expires_at) VALUES ($1,1,now()+interval '1 minute')
-      ON CONFLICT(key) DO NOTHING`,
+      ON CONFLICT(key) DO UPDATE SET expires_at=excluded.expires_at
+       WHERE crm_limits.expires_at<=now()`,
       [key],
     );
     if (inserted.rowCount)
@@ -93,30 +104,37 @@ type Row = {
   read: boolean;
   archived: boolean;
 };
+export async function countUnread(pool: Pool) {
+  const count = await pool.query<{ total: number }>(
+    "SELECT count(*)::int AS total FROM crm_submissions WHERE NOT archived AND NOT is_read",
+  );
+  return count.rows[0]?.total ?? 0;
+}
+
 export async function list(
   pool: Pool,
   folder: Folder,
   form: string | undefined,
   cursor: { time: string; id: string } | undefined,
+  search: string | undefined,
 ) {
-  const [page, count] = await Promise.all([
+  const [page, unread] = await Promise.all([
     pool.query<Row>(
       `SELECT ${columns} FROM crm_submissions
       WHERE archived=$1 AND ($2::text IS NULL OR form=$2)
       AND (NOT $3::boolean OR NOT is_read)
       AND ($4::timestamptz IS NULL OR (created_at,id)<($4,$5::uuid))
+      AND ($6::text IS NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(answers) answer WHERE strpos(lower(answer->>'value'),lower($6))>0))
       ORDER BY created_at DESC,id DESC LIMIT 26`,
-      [folder === "archived", form, folder === "unread", cursor?.time, cursor?.id],
+      [folder === "archived", form, folder === "unread", cursor?.time, cursor?.id, search],
     ),
-    pool.query<{ total: number }>(
-      "SELECT count(*)::int AS total FROM crm_submissions WHERE NOT archived AND NOT is_read",
-    ),
+    countUnread(pool),
   ]);
   const items = page.rows.slice(0, 25);
   const last = items.at(-1);
   return {
     items,
-    unread: count.rows[0]?.total ?? 0,
+    unread,
     next: page.rows.length > 25 && last ? last.createdAt.toISOString() + "_" + last.id : null,
   };
 }

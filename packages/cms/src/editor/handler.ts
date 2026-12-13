@@ -1,3 +1,4 @@
+import { BodyTooLargeError, readBody } from "@7ovr/core/security";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { RevisionConflict, type openStore } from "@/postgres/index";
@@ -85,8 +86,11 @@ export function createAdminHandler(
       await onPublished?.(scope);
       if (token) await store.completeRefresh(scope, token);
       return true;
-    } catch (error) {
-      console.error("CMS publication cache refresh failed", scope, error);
+    } catch {
+      console.error("CMS publication cache refresh failed", {
+        entryId: scope.entryId,
+        locale: scope.locale,
+      });
       return false;
     }
   }
@@ -143,7 +147,8 @@ export function createAdminHandler(
         return json({ error: "Unknown view" }, 400);
       }
       if (query.get("operation") === "upload") return json(await upload(request));
-      const input = operation.parse(await request.json());
+      const body = await readBody(request, 4 * 1024 * 1024);
+      const input = operation.parse(JSON.parse(body.toString("utf8")));
       if (
         input.operation === "deletePage" ||
         (input.operation === "create" && input.kind === "pages")
@@ -193,6 +198,8 @@ export function createAdminHandler(
           { error: error.status === 401 ? "Sign in to continue." : "Request denied." },
           error.status,
         );
+      if (error instanceof BodyTooLargeError)
+        return json({ error: "Editor request exceeds 4 MiB." }, 413);
       if (error instanceof RevisionConflict)
         return json(
           { error: "Another editor changed this draft. Reload before saving again." },

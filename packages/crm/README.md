@@ -101,7 +101,41 @@ export default async function ContactPage({ searchParams }: Props) {
 }
 ```
 
-The basic form displays the server's JSON response on errors. For inline feedback, omit `successPath`, submit JSON with `fetch` and handle the [Response Codes](#response-codes).
+The basic form displays JSON on errors. For inline feedback, use the same endpoint with a typed submitter.
+
+### Show Errors Beside the Fields
+
+Use `createSubmitter` in a client component. It accepts a form definition and a local endpoint. The helper requests JSON, so the same route can redirect a standard HTML form and return a typed result to JavaScript.
+
+```ts
+import { createSubmitter } from "@7ovr/crm/forms";
+import { forms, type Contact } from "@/lib/forms";
+
+const submitContact = createSubmitter(forms.contact, "/api/contact");
+
+export async function sendContact(values: Contact) {
+  const result = await submitContact(values);
+  if (result.ok) return { message: "Thanks for your message" };
+  if (result.error === "invalid_submission") {
+    return {
+      message: "Check your answers",
+      email: result.fieldErrors.email ? "Enter a valid email address" : undefined,
+      messageBody:
+        result.fieldErrors.message === "too_long"
+          ? "Shorten your message"
+          : result.fieldErrors.message
+            ? "Enter a message"
+            : undefined,
+    };
+  }
+  if (result.error === "rate_limited") {
+    return { message: `Try again in ${result.retryAfter} seconds` };
+  }
+  return { message: "Could not send your message. Please try again." };
+}
+```
+
+Show the message in a status region. Connect each input to its error with `aria-describedby` and set `aria-invalid` while the error is visible. Error codes are `required`, `invalid`, `invalid_email`, `too_long` and `consent_required`. A form-level validation error can have no field errors. The helper sends no cookies, refuses redirects and reports network or unexpected response failures as `unavailable`. Pass an optional `AbortSignal` as the second argument to the returned function to cancel the request. Cancellation rejects the promise.
 
 ### Mount the Inbox
 
@@ -138,6 +172,8 @@ export default function InboxPage() {
 }
 ```
 
+Search submitted answers by entering text and pressing Enter. Search ignores case and treats punctuation literally. Combine it with a form filter or the unread and archived folders. Clear the query to return to the full folder. The unread badge counts all unarchived, unread submissions, independent of filters.
+
 The inbox supports English and Polish, the shared theme and a custom `brand`. Use `defaultLanguage="pl"` to start in Polish.
 
 ### Verify the Setup
@@ -162,7 +198,7 @@ import { forms } from "@/lib/forms";
 export const crm = createCrm(forms, { authorizeAdmin: cms.authorizeAdmin });
 ```
 
-- In the CMS admin page, add `navigation={<a href="/admin/inbox">Inbox</a>}` to the existing `<Admin />`.
+- In the CMS admin page, import `{ InboxLink }` from `@7ovr/crm/admin` and add `navigation={<InboxLink />}` to the existing `<Admin />`. Pass `href` for a custom inbox path. The badge fetches only the unread count on mount, on return to the tab and once a minute while visible. Use a plain link if you prefer no count.
 - In the CRM inbox page, add `navigation={<a href="/admin">Content</a>}` to `<Admin />`.
 - If Next.js owns `/contact`, exclude that path from the CMS proxy. For the standard CMS matcher, insert `contact(?:/|$)|` immediately after `(?!`. A contact form on an existing CMS page needs no matcher change.
 
@@ -199,16 +235,10 @@ export const POST = crm.submit("newsletter");
 Render an initially unchecked checkbox with `forms.newsletter.fields.consent.label`. Send the checked state only after the visitor opts in. A URL-encoded checkbox sends `on` by default. A JSON request requires the boolean `true`.
 
 ```ts
-import type { FormValues } from "@7ovr/crm/forms";
-import type { forms } from "@/lib/forms";
+import { createSubmitter } from "@7ovr/crm/forms";
+import { forms } from "@/lib/forms";
 
-export function subscribe(values: FormValues<typeof forms.newsletter>) {
-  return fetch("/api/newsletter", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(values),
-  });
-}
+export const subscribe = createSubmitter(forms.newsletter, "/api/newsletter");
 ```
 
 The inbox stores the configured consent label and submission time. Changing a label leaves earlier entries intact. Deleting a submission also removes its consent record. The CRM does not verify address ownership or send campaigns.
@@ -221,19 +251,34 @@ Text, email, telephone (`tel`) and textarea fields accept strings. The server tr
 
 ### Response Codes
 
-| HTTP status | Meaning                                    | Client action                                                                           |
-| ----------- | ------------------------------------------ | --------------------------------------------------------------------------------------- |
-| 202         | `{"accepted":true}`                        | Show a confirmation                                                                     |
-| 303         | Local redirect configured by `successPath` | Let the browser follow the redirect                                                     |
-| 400 / 415   | Malformed body or unsupported content type | Check the encoding and content type                                                     |
-| 403 / 405   | Origin mismatch or wrong method            | Check the site origin, proxy and POST route                                             |
-| 413         | Body exceeds 32 KiB                        | Ask for a shorter submission                                                            |
-| 422         | Invalid answers                            | Use the `fields` array to highlight inputs and show a form-level message if it is empty |
-| 429         | Rate limit reached                         | Wait for the number of seconds in `Retry-After`                                         |
-| 503         | Service unavailable                        | Check the server environment, migrations and database connection                        |
+| HTTP status | Meaning                                              | Client action                                                                    |
+| ----------- | ---------------------------------------------------- | -------------------------------------------------------------------------------- |
+| 202         | `{"accepted":true}`                                  | Show a confirmation                                                              |
+| 303         | Local redirect unless `Accept` is `application/json` | Let the browser follow the redirect                                              |
+| 400 / 415   | Malformed body or unsupported content type           | Check the encoding and content type                                              |
+| 403 / 405   | Origin mismatch or wrong method                      | Check the site origin, proxy and POST route                                      |
+| 413         | Body exceeds 32 KiB                                  | Ask for a shorter submission                                                     |
+| 422         | Invalid answers                                      | Read `fieldErrors` for codes keyed by field name or `fields` for the names alone |
+| 429         | Rate limit reached                                   | Wait for the number of seconds in `Retry-After`                                  |
+| 503         | Service unavailable                                  | Check the server environment, migrations and database connection                 |
 
 ### Spam Controls and Retention
 
 - A filled `_website` field gets a success response without creating an entry. Identical normalized submissions to one form are collapsed for one minute across visitors.
-- PostgreSQL limits all forms together to 60 attempts per minute. A trusted client address enables an additional limit of five attempts per minute. On Vercel the package uses the platform address header. Elsewhere, pass `clientAddress(request)` only when your infrastructure supplies a verified address. The default ignores generic forwarding headers. Rate limits return HTTP 429 with `Retry-After`.
+- By default PostgreSQL limits all forms together to 60 attempts per minute. A trusted client address enables an additional limit of five attempts per minute. On Vercel the package uses the platform address header. Elsewhere, pass `clientAddress(request)` only when your infrastructure supplies a verified address. The default ignores generic forwarding headers. Rate limits return HTTP 429 with `Retry-After`.
 - The limiter stores keyed hashes for client addresses and duplicates. Expired counters are cleaned up on later traffic. Stored submissions remain until deleted. Set an appropriate retention process for the data your site collects.
+
+### Customize Submission Limits
+
+Set either limit in the existing server configuration. Both values are positive whole numbers. Keep `authorizeAdmin` and `pool` in the same options object when sharing CMS access.
+
+```ts
+import { createCrm } from "@7ovr/crm";
+import { forms } from "@/lib/forms";
+
+export const crm = createCrm(forms, {
+  rateLimit: { sitePerMinute: 120, clientPerMinute: 8 },
+});
+```
+
+The limits apply across forms and server instances using the same tables. Invalid answers, duplicates and spam traps consume attempts. Requests blocked by the client limit do not use up the site allowance. These settings leave admin login limits unchanged. If you have no trusted address source, only the site limit applies.

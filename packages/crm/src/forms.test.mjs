@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defineForms } from "@7ovr/crm/forms";
+import { createSubmitter, defineForms } from "@7ovr/crm/forms";
 import { createCrm } from "@7ovr/crm";
 
 const forms = defineForms({
@@ -48,4 +48,63 @@ test("wrong origin, method and missing infrastructure fail closed", async () => 
   assert.equal(response.status, 503);
   assert.equal(await response.text(), '{"error":"unavailable"}');
   await crm.close();
+});
+
+test("limits must be bounded positive integers and submission paths must stay local", () => {
+  for (const value of [0, -5, 1.2, NaN, null, 2147483648, "10"]) {
+    assert.throws(() => createCrm(forms, { rateLimit: { sitePerMinute: value } }));
+    assert.throws(() => createCrm(forms, { rateLimit: { clientPerMinute: value } }));
+  }
+  assert.throws(() => createCrm(forms, { rateLimit: { perMinute: 1 } }));
+  for (const path of ["https://other.example", "//example.com", "/\\x", "/\tx"])
+    assert.throws(() => createSubmitter(forms.contact, path));
+});
+
+test("browser submits JSON and only returns validated errors for configured fields", async (t) => {
+  const submit = createSubmitter(forms.contact, "/api/contact");
+  const values = { name: "Alice" };
+  let response;
+  t.mock.method(globalThis, "fetch", async (path, init) => {
+    assert.equal(path, "/api/contact");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.mode, "same-origin");
+    assert.equal(init.credentials, "omit");
+    assert.equal(init.method, "POST");
+    assert.equal(init.headers.accept, "application/json");
+    assert.equal(init.headers["content-type"], "application/json");
+    assert.deepEqual(JSON.parse(init.body), values);
+    if (!response) throw new Error("Offline");
+    return response;
+  });
+  assert.deepEqual(await submit(values), { ok: false, error: "unavailable" });
+  response = Response.json({ accepted: true }, { status: 202 });
+  assert.deepEqual(await submit(values), { ok: true });
+  for (const body of [{ accepted: false }, { success: true }, null]) {
+    response = Response.json(body, { status: 202 });
+    assert.deepEqual(await submit(values), { ok: false, error: "unavailable" });
+  }
+  response = Response.json(
+    { error: "invalid_submission", fieldErrors: { name: "required", other: "invalid" } },
+    { status: 422 },
+  );
+  assert.deepEqual(await submit(values), {
+    ok: false,
+    error: "invalid_submission",
+    fieldErrors: { name: "required" },
+  });
+  response = Response.json(
+    { error: "invalid_submission", fieldErrors: { name: "unexpected" } },
+    { status: 422 },
+  );
+  assert.deepEqual(await submit(values), { ok: false, error: "unavailable" });
+  response = new Response(null, { status: 429, headers: { "retry-after": "19" } });
+  assert.deepEqual(await submit(values), { ok: false, error: "rate_limited", retryAfter: 19 });
+  for (const [status, error] of [
+    [413, "body_too_large"],
+    [403, "request_denied"],
+    [503, "unavailable"],
+  ]) {
+    response = new Response(null, { status });
+    assert.deepEqual(await submit(values), { ok: false, error });
+  }
 });
