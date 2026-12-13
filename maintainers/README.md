@@ -10,6 +10,12 @@ Run `pnpm lint`, `pnpm format:check`, `pnpm typecheck` and `pnpm test` from the 
 
 Read the [Security and Architecture Review](security-review.md) before deploying the integrated inbox.
 
+## Package Documentation
+
+Keep each package README focused on the product, requirements and one quick start. Link to `docs/README.md` for the guide index and group detailed guides by task under `docs/`. Use relative Markdown links between pages in the same package and the published HTML paths for links across packages.
+
+Each package runs the shared documentation builder during `npm pack`. The archive contains the Markdown sources and the corresponding HTML in `dist/docs`. The package README becomes `quick-start.html` and the index becomes `README.html`. The combined fixture checks documentation links against all four installed archives.
+
 ## Test a Product
 
 Set `CMS_TEST_DATABASE_URL` for both products. Use a disposable PostgreSQL database. The test scripts rebuild the selected product and expect its shared dependencies to be built.

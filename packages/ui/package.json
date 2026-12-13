@@ -10,6 +10,7 @@
   },
   "files": [
     "dist",
+    "docs",
     "fonts",
     "THIRD_PARTY_NOTICES"
   ],
@@ -28,7 +29,7 @@
     "build": "pnpm run clean && tsc && tsc-alias --resolve-full-paths && pnpm run build:css",
     "test": "pnpm build && node --test \"src/**/*.test.mjs\"",
     "typecheck": "tsc --noEmit",
-    "prepack": "pnpm run build",
+    "prepack": "pnpm run build && node ../../scripts/build-docs.mjs",
     "build:css": "tailwindcss --input src/styles.css --output dist/admin/styles.css --minify",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },

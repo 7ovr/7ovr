@@ -69,7 +69,7 @@ export default async function Page({ params }: Props) {
 }
 ```
 
-The route returns 404 until a translation is published. For redirects, a sitemap, and the editor, follow the [Next.js integration guide](https://unpkg.com/@7ovr/cms/dist/docs/routing/next-integration.html). English then serves at `/` and Polish at `/pl`.
+The route returns 404 until a translation is published. For redirects, a sitemap, and the editor, follow the [Next.js Integration Guide](https://unpkg.com/@7ovr/cms/dist/docs/routing/next-integration.html). English then serves at `/` and Polish at `/pl`.
 
 ## License
 

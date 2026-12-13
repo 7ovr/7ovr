@@ -1,0 +1,15 @@
+# 7Ovr CRM Documentation
+
+Start with [Next.js Integration](routing/next-integration.md) to take a visitor from a contact form to the first unread message in your inbox. For another React app, see [React Without Next.js](routing/react-integration.md).
+
+## Build a Form
+
+- [Define Typed Fields](routing/next-integration.md#define-the-forms) and [Accept Contact Messages](routing/next-integration.md#accept-contact-messages).
+- [Show Errors Beside the Fields](forms/submissions.md#show-errors-beside-the-fields) and [Handle Response Codes](forms/submissions.md#response-codes).
+- [Collect Newsletter Consent](forms/newsletter-consent.md) with an explicit opt-in.
+
+## Set Up the Inbox
+
+- [Choose Who Signs In](routing/next-integration.md#choose-who-signs-in), [Mount the Inbox](routing/next-integration.md#mount-the-inbox) and [Verify the Setup](routing/next-integration.md#verify-the-setup).
+- [Share CMS Access](auth/share-cms-access.md) and optionally [Reuse a Connection Pool](auth/share-cms-access.md#reuse-a-connection-pool).
+- Review [Spam Controls and Retention](forms/submissions.md#spam-controls-and-retention) and [Customize Submission Limits](forms/submissions.md#customize-submission-limits).
