@@ -247,7 +247,7 @@ test(
       createCrm(forms, { ...config, clientAddress: () => ip }).submit(form);
     assert.equal((await handle("192.0.2.1")(post(payload))).status, 202);
     assert.equal(
-      (await handle("192.0.2.1", "newsletter")(post({ email, consent: true }))).status,
+      (await handle("::ffff:192.0.2.1", "newsletter")(post({ email, consent: true }))).status,
       429,
     );
     const requests = await Promise.all(
@@ -259,5 +259,32 @@ test(
     assert.equal(invalid.status, 422);
     assert.equal((await handle("192.0.2.1")(post(payload))).status, 429);
     assert.equal((await handle(undefined)(post(payload))).status, 202);
+  },
+);
+
+test(
+  "client and duplicate limits expire independently of site cleanup",
+  { skip: !database },
+  async (t) => {
+    const options = await isolated(t, true);
+    const { pool } = options;
+    const send = (address) =>
+      createCrm(forms, {
+        ...options,
+        clientAddress: () => address,
+        rateLimit: { clientPerMinute: 1 },
+      }).submit("contact")(post(payload));
+    assert.equal((await send("2001:db8::1")).status, 202);
+    assert.equal((await send("2001:0DB8:0:0:0:0:0:1")).status, 429);
+    await pool.query("UPDATE crm_limits SET expires_at=now() WHERE key<>'site'");
+    await pool.query("INSERT INTO crm_limits VALUES('stale',1,now())");
+    const results = await Promise.all([send("2001:db8::1"), send("2001:db8::1")]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [202, 429]);
+    assert.equal((await pool.query("SELECT id FROM crm_submissions")).rowCount, 2);
+    assert.equal((await pool.query("SELECT key FROM crm_limits WHERE key='stale'")).rowCount, 1);
+    await pool.query("UPDATE crm_limits SET expires_at=now() WHERE key='site'");
+    assert.equal((await send("2001:db8::2")).status, 202);
+    assert.equal((await pool.query("SELECT key FROM crm_limits WHERE key='stale'")).rowCount, 0);
+    assert.equal((await send("2001:db8::1")).status, 429);
   },
 );

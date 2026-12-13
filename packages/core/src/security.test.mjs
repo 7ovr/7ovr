@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AccessError, BodyTooLargeError, createOriginGuard, readBody } from "@7ovr/core/security";
+import {
+  AccessError,
+  BodyTooLargeError,
+  createOriginGuard,
+  normalizeClientAddress,
+  readBody,
+} from "@7ovr/core/security";
 
 const origin = "https://admin.example.test";
 
@@ -59,4 +65,13 @@ test("the byte limit also applies to streamed bodies with an understated size", 
   assert.equal(cancelled, true);
   assert.equal(body.locked, false);
   await assert.rejects(readBody(new Request(origin), NaN), RangeError);
+});
+
+test("client counters use one address for equivalent IP representations", () => {
+  for (const address of ["192.0.2.1", "::ffff:192.0.2.1", "::FFFF:c000:201"])
+    assert.equal(normalizeClientAddress(address), "192.0.2.1");
+  assert.equal(normalizeClientAddress("2001:0DB8:0:0:0:0:0:1"), "2001:db8::1");
+  assert.equal(normalizeClientAddress("2001:db8::1"), "2001:db8::1");
+  for (const value of [undefined, "", "unknown", "192.0.2.1, 192.0.2.2"])
+    assert.equal(normalizeClientAddress(value), undefined);
 });

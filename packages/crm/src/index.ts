@@ -1,8 +1,13 @@
-import { isIP } from "node:net";
 import { z } from "zod";
 import { createAdminAuth } from "@7ovr/core/auth";
 import { openDatabase, type Pool } from "@7ovr/core/postgres";
-import { AccessError, BodyTooLargeError, createOriginGuard, readBody } from "@7ovr/core/security";
+import {
+  AccessError,
+  BodyTooLargeError,
+  createOriginGuard,
+  normalizeClientAddress,
+  readBody,
+} from "@7ovr/core/security";
 import { defineForms, localPath, type Forms } from "@/forms";
 import { folder, command } from "@/contract";
 import {
@@ -55,9 +60,9 @@ function address(request: Request, options: CrmOptions) {
   const value = options.clientAddress
     ? options.clientAddress(request)
     : process.env.VERCEL === "1"
-      ? request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim()
+      ? request.headers.get("x-vercel-forwarded-for")?.split(",", 1)[0]?.trim()
       : undefined;
-  return value && isIP(value) ? value : undefined;
+  return normalizeClientAddress(value);
 }
 
 const cursorSchema = z.tuple([z.iso.datetime(), z.uuid()]);

@@ -196,6 +196,10 @@ test(
 
     const files = new Map();
     const server = createServer(async (req, res) => {
+      if (req.method !== "PUT" || req.headers.authorization !== "Bearer " + options.blobToken) {
+        res.writeHead(403).end();
+        return;
+      }
       const pathname = new URL(req.url, "http://localhost").searchParams.get("pathname");
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);

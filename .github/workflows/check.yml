@@ -89,6 +89,7 @@ jobs:
           npm install --ignore-scripts --no-audit --no-fund "$CRM_ARCHIVE" "$CORE_ARCHIVE" "$UI_ARCHIVE" @types/react@19 @types/react-dom@19
           test ! -e node_modules/@7ovr/cms
           test ! -e node_modules/next
+          npm audit --omit=dev --audit-level=high
           test -s node_modules/@7ovr/crm/dist/admin/admin.css
           test -f node_modules/@7ovr/crm/fonts/license.txt
           test -f node_modules/@7ovr/crm/fonts/geist.woff2
@@ -122,6 +123,7 @@ jobs:
           cd "$consumer"
           npm init -y
           npm install --ignore-scripts --no-audit --no-fund "$CMS_ARCHIVE" "$CORE_ARCHIVE" "$UI_ARCHIVE"
+          npm audit --omit=dev --audit-level=high
           test ! -e node_modules/@7ovr/crm
           test -f node_modules/@7ovr/cms/LICENSE
           test -f node_modules/@7ovr/cms/THIRD_PARTY_NOTICES

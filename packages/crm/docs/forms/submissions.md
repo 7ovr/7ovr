@@ -55,7 +55,7 @@ Show the message in a status region. Connect each input to its error with `aria-
 
 - A filled `_website` field gets a success response without creating an entry. Identical normalized submissions to one form are collapsed for one minute across visitors.
 - By default PostgreSQL limits all forms together to 60 attempts per minute. A trusted client address enables an additional limit of five attempts per minute. On Vercel the package uses the platform address header. Elsewhere, pass `clientAddress(request)` only when your infrastructure supplies a verified address. The default ignores generic forwarding headers. Rate limits return HTTP 429 with `Retry-After`.
-- The limiter stores keyed hashes for client addresses and duplicates. Expired counters are cleaned up on later traffic. Stored submissions remain until deleted. Set an appropriate retention process for the data your site collects.
+- The limiter stores keyed hashes for client addresses and duplicates. Each counter resets on its own expiry. The first accepted attempt of a new site window clears expired counters. Equivalent IPv6 spellings and IPv4-mapped addresses share their respective client limits. Stored submissions remain until deleted. Set an appropriate retention process for the data your site collects.
 
 ## Customize Submission Limits
 

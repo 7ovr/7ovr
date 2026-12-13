@@ -1,3 +1,14 @@
+import { isIP, SocketAddress } from "node:net";
+
+export function normalizeClientAddress(value: string | undefined) {
+  if (!value) return undefined;
+  const family = isIP(value);
+  if (family === 4) return value;
+  if (family !== 6) return undefined;
+  const { address } = new SocketAddress({ address: value, family: "ipv6" });
+  return address.replace(/^::ffff:(?=\d+\.)/, "");
+}
+
 export class AccessError extends Error {
   constructor(readonly status: 401 | 403 | 405) {
     super("Editor request denied");

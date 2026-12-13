@@ -1,49 +1,62 @@
-# 7Ovr
+<p align="center"><img src="https://7ovr.com/apple-icon.png" alt="" width="56" height="56" /></p>
+<h1 align="center">7Ovr</h1>
+<p align="center"><strong>A content editor and form inbox for the websites you hand over to clients.</strong></p>
+<p align="center"><a href="packages/cms/docs/README.md">CMS Guides</a> / <a href="packages/crm/docs/README.md">CRM Guides</a> / <a href="packages/crm/docs/auth/share-cms-access.md">Shared Login</a> / <a href="fixtures/next-site">Example Site</a></p>
 
-Build a Next.js site, then give your client a place to publish content, read form submissions, or do both. You own the routes, layouts and TypeScript definitions. Your client works in the admin interface.
+You build the routes, layouts and forms. Your client signs in at `/admin` to publish a page, translate a post or read a new enquiry. Use either package on its own or give the client one login for both.
 
-| Your client needs to                            | Start with    | Set up                                                         |
-| ----------------------------------------------- | ------------- | -------------------------------------------------------------- |
-| Edit and publish pages or posts                 | `@7ovr/cms`   | [CMS Quick Start](packages/cms/README.md#quick-start)          |
-| Read messages and collect newsletter consent    | `@7ovr/crm`   | [CRM Quick Start](packages/crm/README.md#quick-start)          |
-| Switch between content and inbox with one login | Both packages | [Share CMS Access](packages/crm/docs/auth/share-cms-access.md) |
+## Choose a Starting Point
 
-Each product works independently. A combined site can share one PostgreSQL database and one admin session. Each product owns its tables and migrations.
+| Your client wants to                                                          | Package     | Start here                                                     |
+| ----------------------------------------------------------------------------- | ----------- | -------------------------------------------------------------- |
+| Edit pages, preview drafts and publish each language independently            | `@7ovr/cms` | [CMS Quick Start](packages/cms/README.md#quick-start)          |
+| Read contact messages and record newsletter consent without an email provider | `@7ovr/crm` | [CRM Quick Start](packages/crm/README.md#quick-start)          |
+| Switch between editing and the inbox in one admin                             | Both        | [Share CMS Access](packages/crm/docs/auth/share-cms-access.md) |
 
-## CMS
+> [!NOTE]
+> These guides follow `develop`. The CRM and shared packages are in development. For the published CMS, see the [npm README](https://www.npmjs.com/package/@7ovr/cms).
 
-Define content models in TypeScript and give clients an admin interface to edit, translate, preview and publish their content. Install the CMS directly in your Next.js project.
+## From Contact Form to Inbox
 
-```sh
-npm i @7ovr/cms
+With both packages installed, [Set Up Shared Access](packages/crm/docs/auth/share-cms-access.md) and define the contact form in `src/lib/crm.ts`. Passing `cms.authorizeAdmin` lets the inbox use the client's existing CMS login.
+
+```ts
+import { createCrm } from "@7ovr/crm";
+import { cms } from "@/lib/cms";
+
+export const crm = createCrm(
+  {
+    contact: {
+      label: "Contact",
+      fields: {
+        email: { type: "email", label: "Email", required: true },
+        message: { type: "textarea", label: "Message", required: true },
+      },
+    },
+  },
+  { authorizeAdmin: cms.authorizeAdmin },
+);
 ```
 
-[Quick Start](packages/cms/README.md) / [Documentation](packages/cms/docs/README.md) / [Next.js Integration](packages/cms/docs/routing/next-integration.md)
+In `src/app/api/contact/route.ts`, connect the form to a route on your site.
 
-## CRM
+```ts
+import { crm } from "@/lib/crm";
 
-Post a contact form to a route on your site. The client can read, archive and delete submissions in `/admin/inbox` without an email provider. Newsletter forms record consent. Sending campaigns is outside the package.
-
-```sh
-npm i @7ovr/crm
+export const POST = crm.submit("contact");
 ```
 
-[Quick Start](packages/crm/README.md) / [Documentation](packages/crm/docs/README.md) / [Next.js Integration](packages/crm/docs/routing/next-integration.md)
+When a visitor posts `email` and `message` to `/api/contact`, the CRM validates the fields and saves the message in PostgreSQL. Your client can read, search and archive it in `/admin/inbox`.
 
-## Core
+[Mount the Inbox](packages/crm/docs/routing/next-integration.md#mount-the-inbox) / [Share CMS Access](packages/crm/docs/auth/share-cms-access.md) / [React Without Next.js](packages/crm/docs/routing/react-integration.md)
 
-Use Core to share a PostgreSQL pool across products or add single-admin authentication and request guards to a custom tool.
+## How the Packages Fit Together
 
-[Quick Start](packages/core/README.md) / [Documentation](packages/core/docs/README.md) / [Admin Access](packages/core/docs/auth/admin-access.md)
+The CMS runs in a Next.js app. The CRM uses standard Web requests and responses with a React admin. They can share a PostgreSQL connection pool and a session. Each owns its tables and migrations.
 
-## Shared UI
-
-Build a custom React admin with the same controls, layout and theme as the CMS and CRM. Both products include the UI through their existing admin imports.
-
-[Quick Start](packages/ui/README.md) / [Documentation](packages/ui/docs/README.md) / [Workspace Layout](packages/ui/docs/layout/workspace.md)
+- [Core](packages/core/docs/README.md) provides admin authentication, request guards, connection pooling and migrations.
+- [UI](packages/ui/docs/README.md) provides the React components, layout, language and theme used by both products.
 
 ## Contributing
 
-This repository uses a private pnpm workspace. Each package owns its source, build, documentation and npm manifest. The fixtures install packed releases outside the workspace to exercise the same imports as client sites.
-
-[Contributor Setup](maintainers/README.md) / [Repository Conventions](CLAUDE.md) / [Releases](maintainers/npm-release.md)
+[Set Up the Workspace](maintainers/README.md) / [Run the Product Checks](maintainers/README.md#test-a-product) / [Security Review](maintainers/security-review.md) / [MIT License](LICENSE)
