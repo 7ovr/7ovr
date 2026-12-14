@@ -2,7 +2,7 @@
 import { ConfirmDeleteDialog } from "@7ovr/ui/confirm-delete";
 import { TableToolbar } from "@7ovr/ui/table-toolbar";
 import { WorkspaceContent } from "@7ovr/ui/workspace";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -116,9 +116,14 @@ export function CollectionTable({
   const target = unpublishing?.row.liveTranslations.find(({ code }) => code === unpublishing.code);
   const search = list.q;
   const setSearch = (q: string) => onChange({ ...list, q, page: 1 }, true);
-  const sorting = list.sort
-    ? [{ id: list.sort.replace(/^-/, ""), desc: list.sort.startsWith("-") }]
-    : [];
+  const sorting = useMemo(
+    () => (list.sort ? [{ id: list.sort.replace(/^-/, ""), desc: list.sort.startsWith("-") }] : []),
+    [list.sort],
+  );
+  const pagination = useMemo(
+    () => ({ pageIndex: list.page - 1, pageSize: list.pageSize }),
+    [list.page, list.pageSize],
+  );
   const table = useReactTable({
     data,
     columns: kind === "pages" ? pageColumns : postColumns,
@@ -126,7 +131,7 @@ export function CollectionTable({
     state: {
       globalFilter: search.trim(),
       sorting,
-      pagination: { pageIndex: list.page - 1, pageSize: list.pageSize },
+      pagination,
     },
     autoResetPageIndex: false,
     onSortingChange: (update) => {

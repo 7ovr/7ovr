@@ -1,6 +1,14 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 
 export type AdminLanguage = "en" | "pl";
 
@@ -15,12 +23,15 @@ export function useAdminPreferences(namespace: "cms" | "crm", defaultLanguage: A
       setLanguage(defaultLanguage);
     }
   }, [key, defaultLanguage]);
-  function changeLanguage(value: AdminLanguage) {
-    setLanguage(value);
-    try {
-      localStorage.setItem(key, value);
-    } catch {}
-  }
+  const changeLanguage = useCallback(
+    (value: AdminLanguage) => {
+      setLanguage(value);
+      try {
+        localStorage.setItem(key, value);
+      } catch {}
+    },
+    [key],
+  );
   return { language, changeLanguage, themeKey: "7ovr-" + namespace + "-theme" };
 }
 
@@ -56,17 +67,20 @@ export function AdminProvider({
       setTheme(saved === "light" || saved === "dark" ? saved : "system");
     } catch {}
   }, [storageKey]);
-  function changeTheme(value: Theme) {
-    setTheme(value);
-    try {
-      localStorage.setItem(storageKey, value);
-    } catch {}
-  }
-  return (
-    <AdminContext.Provider value={{ lang, labels, theme, changeTheme }}>
-      {children}
-    </AdminContext.Provider>
+  const changeTheme = useCallback(
+    (value: Theme) => {
+      setTheme(value);
+      try {
+        localStorage.setItem(storageKey, value);
+      } catch {}
+    },
+    [storageKey],
   );
+  const value = useMemo(
+    () => ({ lang, labels, theme, changeTheme }),
+    [lang, labels, theme, changeTheme],
+  );
+  return <AdminContext.Provider value={value}>{children}</AdminContext.Provider>;
 }
 
 export function useAdminUI() {
