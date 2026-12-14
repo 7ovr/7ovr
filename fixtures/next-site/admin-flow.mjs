@@ -218,7 +218,17 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       const second = page.getByRole("button", { name: right, exact: true });
       await first.waitFor();
       await second.waitFor();
-      const [a, b] = await Promise.all([first.boundingBox(), second.boundingBox()]);
+      // Wait for the resized layout, then sample both controls in the same frame.
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const [a, b] = await first.evaluate(
+        async (button, sibling) => {
+          await new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          );
+          return [button, sibling].map((element) => element.getBoundingClientRect().toJSON());
+        },
+        await second.elementHandle(),
+      );
       assert.ok(a && b && a.height >= 44 && b.height >= 44);
       assert.ok(Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < 2);
       assert.ok(a.x >= 0 && a.x + a.width <= b.x && b.x + b.width <= page.viewportSize().width);
