@@ -6,6 +6,7 @@ import {
   MailIcon,
   MailOpenIcon,
 } from "lucide-react";
+import { memo } from "react";
 import { useAdminUI } from "@7ovr/ui/provider";
 import { Badge } from "@7ovr/ui/badge";
 import { type Listing } from "@/contract";
@@ -20,16 +21,31 @@ export function Count({ value }: { value: number }) {
   return <>{value.toLocaleString(lang)}</>;
 }
 
-export function FormBadge({ label }: { label: string }) {
+export const FormBadge = memo(function FormBadge({ label }: { label: string }) {
   return (
     <Badge variant="secondary" className="h-auto min-h-5 max-w-full gap-1.5 whitespace-normal">
       <ClipboardListIcon className="shrink-0 text-muted-foreground" aria-hidden="true" />
       <span className="min-w-0 wrap-anywhere">{label}</span>
     </Badge>
   );
+});
+
+const timestampOptions = { dateStyle: "medium", timeStyle: "short" } as const;
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function timestamp(lang: string, date: string) {
+  let formatter = formatters.get(lang);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(lang, timestampOptions);
+    if (lang === "en" || lang === "pl") formatters.set(lang, formatter);
+  }
+  const value = new Date(date);
+  return Number.isNaN(value.getTime())
+    ? value.toLocaleString(lang, timestampOptions)
+    : formatter.format(value);
 }
 
-export function Timestamp({ date }: { date: string }) {
+export const Timestamp = memo(function Timestamp({ date }: { date: string }) {
   const { lang } = useAdminUI();
   return (
     <Badge
@@ -37,12 +53,10 @@ export function Timestamp({ date }: { date: string }) {
       className="h-auto min-h-5 max-w-full gap-1.5 font-normal whitespace-normal"
     >
       <CalendarDaysIcon aria-hidden="true" className="text-muted-foreground" />
-      <time dateTime={date}>
-        {new Date(date).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })}
-      </time>
+      <time dateTime={date}>{timestamp(lang, date)}</time>
     </Badge>
   );
-}
+});
 
 export type Entry = Listing["items"][number];
 export function senderLabel(entry: Entry) {

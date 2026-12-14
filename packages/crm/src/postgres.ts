@@ -1,12 +1,6 @@
 import { createHmac } from "node:crypto";
 import { adminMigration } from "@7ovr/core/auth";
-import {
-  openDatabase,
-  runMigrations,
-  transaction,
-  consumeAttempts,
-  type Pool,
-} from "@7ovr/core/postgres";
+import { openDatabase, runMigrations, consumeAttempts, type Pool } from "@7ovr/core/postgres";
 import type { Answer, Folder, Mutation, PageSize, DeleteContact, Sort } from "@/contract";
 
 const initial = {
@@ -120,7 +114,7 @@ export function acceptAttempt(
   );
 }
 
-export function saveSubmission(
+export async function saveSubmission(
   pool: Pool,
   secret: string,
   form: string,
@@ -128,20 +122,15 @@ export function saveSubmission(
   answers: Answer[],
 ) {
   const key = "duplicate:" + digest(secret, JSON.stringify([form, answers]));
-  return transaction(pool, async (client) => {
-    const inserted = await client.query(
-      `INSERT INTO crm_limits(key,attempts,expires_at) VALUES ($1,1,now()+interval '1 minute')
+  await pool.query(
+    `WITH accepted AS (
+      INSERT INTO crm_limits(key,attempts,expires_at) VALUES ($1,1,now()+interval '1 minute')
       ON CONFLICT(key) DO UPDATE SET expires_at=excluded.expires_at
-       WHERE crm_limits.expires_at<=now()`,
-      [key],
-    );
-    if (inserted.rowCount)
-      await client.query("INSERT INTO crm_submissions(form,label,answers) VALUES ($1,$2,$3)", [
-        form,
-        label,
-        JSON.stringify(answers),
-      ]);
-  });
+      WHERE crm_limits.expires_at<=now() RETURNING key
+    )
+    INSERT INTO crm_submissions(form,label,answers) SELECT $2,$3,$4::jsonb FROM accepted`,
+    [key, form, label, JSON.stringify(answers)],
+  );
 }
 
 const columns = `id,form,label,left(answers->0->>'value',140) AS preview,created_at AS "createdAt",is_read AS read,archived`;
@@ -304,12 +293,16 @@ async function recentContacts(
   fields: Record<string, string[]>,
   pageSize: number,
   offset: number,
+  form: string | undefined,
+  status: Exclude<Folder, "contacts">,
 ) {
   const email = contactEmail("$1");
   const { rows } = await pool.query<Row & { submissions: number; complete: boolean }>(
     `
     WITH recent AS MATERIALIZED (
       SELECT id,form,created_at,label,is_read,archived,email_candidates FROM crm_submissions
+      WHERE ($4::text IS NULL OR form=$4)
+        AND ($5::boolean IS NULL OR archived=$5) AND ($6::boolean IS NULL OR is_read=$6)
       ORDER BY created_at DESC,id DESC LIMIT 512
     ), latest AS (
       SELECT DISTINCT ON (address) * FROM (SELECT *,${email} AS address FROM recent) candidates
@@ -327,7 +320,7 @@ async function recentContacts(
         AND ${email}=p.address
       ORDER BY sender_name IS NULL,created_at DESC,id DESC LIMIT 1
     ) stats ORDER BY p.created_at DESC,p.id DESC`,
-    [JSON.stringify(fields), pageSize + 1, offset],
+    [JSON.stringify(fields), pageSize + 1, offset, form, ...statusFlags(status)],
   );
   if (rows.length <= pageSize && !rows[0]?.complete) return null;
   return rows.map(({ complete, ...row }) => {
@@ -353,16 +346,14 @@ export async function listContacts(
   let knownUnread: number | undefined;
   if (
     !contact &&
-    !form &&
     !cursor &&
     !search &&
-    status === "all" &&
     sort.column === "received" &&
     sort.direction === "desc" &&
     offset + pageSize < 512
   ) {
     const [rows, unread] = await Promise.all([
-      recentContacts(pool, emailFields, pageSize, offset),
+      recentContacts(pool, emailFields, pageSize, offset, form, status),
       countUnread(pool),
     ]);
     if (rows) return paginate(rows, unread, pageSize);
@@ -385,11 +376,12 @@ export async function listContacts(
         WHERE email_candidates <> '[]'::jsonb AND ($2::uuid IS NULL OR
           email_candidates @> jsonb_build_array(jsonb_build_object('value',(SELECT email FROM target))))
       ), contacts AS (
-        SELECT *, count(*) OVER (PARTITION BY email)::int AS submissions,
-          first_value(sender) OVER (PARTITION BY email ORDER BY sender IS NULL,created_at DESC,id DESC) AS contact_name
+        SELECT *, count(*) OVER history::int AS submissions, first_value(sender) OVER history AS contact_name
         FROM addresses
         WHERE email IS NOT NULL AND ($2::uuid IS NULL OR email=(SELECT email FROM target))
-      ), ranked AS (
+        WINDOW history AS (PARTITION BY email ORDER BY sender IS NULL,created_at DESC,id DESC
+          ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+      ), ranked AS ${cursor ? "" : "NOT MATERIALIZED"} (
         SELECT *, row_number() OVER (PARTITION BY email ORDER BY created_at DESC,id DESC) AS rank
         FROM contacts WHERE ($3::text IS NULL OR form=$3)
           AND ($8::boolean IS NULL OR archived=$8) AND ($9::boolean IS NULL OR is_read=$9)

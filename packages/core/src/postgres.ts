@@ -117,23 +117,29 @@ export async function consumeAttempts(
   if (clientLimit) limits.push(clientLimit);
   if (limits.some(({ limit }) => !Number.isSafeInteger(limit) || limit < 1 || limit > 2147483647))
     throw new RangeError("Invalid attempt limit");
+  if (clientLimit && (!clientLimit.key || clientLimit.key === "site"))
+    throw new RangeError("Invalid client key");
+  const increment = (source: string, limit: string) => `
+    INSERT INTO ${table} AS counter(key,attempts,expires_at) ${source}
+    ON CONFLICT(key) DO UPDATE SET
+      attempts=CASE WHEN counter.expires_at<=now() THEN 1 ELSE counter.attempts+1 END,
+      expires_at=CASE WHEN counter.expires_at<=now() THEN excluded.expires_at ELSE counter.expires_at END
+    WHERE counter.expires_at<=now() OR counter.attempts<${limit}
+    RETURNING attempts`;
+  const sql = `WITH site AS (
+    ${increment("VALUES ('site',1,now()+interval '1 minute')", "$1")}
+  ), visitor AS (
+    ${increment("SELECT $2::text,1,now()+interval '1 minute' FROM site WHERE $2 IS NOT NULL", "$3")}
+  ), cleanup AS (
+    DELETE FROM ${table} WHERE expires_at<=now() AND key<>'site' AND key IS DISTINCT FROM $2
+      AND EXISTS (SELECT 1 FROM site WHERE attempts=1)
+  )
+  SELECT 1 FROM site WHERE $2 IS NULL OR EXISTS (SELECT 1 FROM visitor)`;
+  const params = [siteLimit, clientLimit?.key, clientLimit?.limit];
+  if (!clientLimit) return (await pool.query(sql, params)).rowCount === 1;
   try {
     return await transaction(pool, async (client) => {
-      for (const { key, limit } of limits) {
-        const result = await client.query<{ attempts: number }>(
-          `INSERT INTO ${table} AS counter(key,attempts,expires_at) VALUES($1,1,now()+interval '1 minute')
- ON CONFLICT(key) DO UPDATE SET
- attempts=CASE WHEN counter.expires_at<=now() THEN 1 ELSE counter.attempts+1 END,
- expires_at=CASE WHEN counter.expires_at<=now() THEN excluded.expires_at ELSE counter.expires_at END
- WHERE counter.expires_at<=now() OR counter.attempts<$2
- RETURNING attempts`,
-          [key, limit],
-        );
-        const counter = result.rows[0];
-        if (!counter) throw new LimitReached();
-        if (key === "site" && counter.attempts === 1)
-          await client.query(`DELETE FROM ${table} WHERE expires_at<=now()`);
-      }
+      if (!(await client.query(sql, params)).rowCount) throw new LimitReached();
       return true;
     });
   } catch (error) {

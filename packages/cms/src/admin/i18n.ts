@@ -17,7 +17,9 @@ void translations.init({
   },
 });
 
+const translators = { en: translations.getFixedT("en"), pl: translations.getFixedT("pl") };
+
 export function useAdminLanguage() {
   const uiLanguage: AdminLanguage = useAdminUI().lang === "pl" ? "pl" : "en";
-  return { uiLanguage, t: translations.getFixedT(uiLanguage) };
+  return { uiLanguage, t: translators[uiLanguage] };
 }

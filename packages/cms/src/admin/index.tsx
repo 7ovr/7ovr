@@ -325,6 +325,89 @@ function Workspace({
   }
 
   const collections = useMemo(() => indexCollections(catalog?.entries ?? []), [catalog?.entries]);
+  const collection = collections[kind];
+  const entry = entryId ? (collection.get(entryId)?.row ?? null) : null;
+  const listing = useMemo(() => {
+    if (!catalog) return null;
+    const site = catalog.site;
+    const collator = new Intl.Collator(uiLanguage, { numeric: true, sensitivity: "base" });
+    function display(row: Row, nameLocale: string = uiLanguage) {
+      const document = collections[row.kind].get(row.id)!;
+      const translated = document.scopes.get(locale)?.title;
+      const fallback = document.fallbackTitle;
+      const path =
+        document.scopes.get(site.defaultLocale)?.path || document.scopes.get(locale)?.path;
+      let pageName;
+      if (row.kind === "pages") {
+        if (typeof pageNames === "function")
+          pageName = pageNames({
+            model: row.model,
+            ...(path != null && { path }),
+            locale: nameLocale,
+          });
+        if (!pageName) {
+          if (site.hostPages?.includes(row.model)) pageName = label(row.model);
+          else if (path === "/") pageName = t("Home");
+          else if (pageNames === "path" && path) pageName = pathLabel(path);
+        }
+      }
+      return {
+        pageName,
+        text:
+          pageName ||
+          translated ||
+          fallback ||
+          t("Untitled {{model}}", { model: label(row.model).toLowerCase() }),
+        translated: Boolean(translated),
+      };
+    }
+
+    if (entry) {
+      const linkTargets = Object.values(collections)
+        .flatMap((collection) =>
+          Array.from(collection.values()).flatMap(({ row, scopes }) => {
+            const path = scopes.get(locale)?.publicPath;
+            return path ? [{ id: row.id, title: display(row, locale).text, path }] : [];
+          }),
+        )
+        .sort((a, b) => collator.compare(a.title, b.title));
+      return { linkTargets, selected: display(entry, locale), documentRows: [] };
+    }
+    const names = new Map(site.locales.map((code) => [code, languageLabel(code, uiLanguage)]));
+    const documentRows = Array.from(collection.values(), ({ row, scopes }) => {
+      const title = display(row);
+      const languages = site.locales.filter((code) => scopes.get(code)?.revision);
+      const publication = publicationSummary(scopes, languages);
+      const path = scopes.get(locale)?.path;
+      return {
+        id: row.id,
+        title: title.text,
+        translated: title.translated,
+        path:
+          path && !(row.kind === "pages" && site.hostPages?.includes(row.model))
+            ? publicUrl(site, locale, path, "")
+            : "",
+        model: label(row.model),
+        liveTranslations: languages.flatMap((code) => {
+          const scope = scopes.get(code);
+          return scope?.liveRevision && scope.revision !== null
+            ? [{ code, name: names.get(code)!, revision: scope.revision }]
+            : [];
+        }),
+        languages: languages.map((code) => ({
+          code,
+          name: names.get(code)!,
+        })),
+        publicationStatus: publication.label,
+        publication: t(publication.label, {
+          live: publication.live,
+          total: publication.total,
+        }),
+      };
+    }).sort((a, b) => collator.compare(a.title, b.title));
+    return { linkTargets: [], selected: null, documentRows };
+  }, [catalog, collection, collections, entry, locale, pageNames, t, uiLanguage]);
+
   const signIn = (
     <SignIn
       passwordId="cms-password"
@@ -344,7 +427,7 @@ function Workspace({
     />
   );
   if (login && !catalog) return signIn;
-  if (!catalog)
+  if (!catalog || !listing)
     return (
       <WorkspaceStatus
         className="cms-root"
@@ -356,43 +439,8 @@ function Workspace({
     );
 
   const site = catalog.site;
-  const collection = collections[kind];
-  const documents = Array.from(collection.values(), (document) => document.row);
-  const collator = new Intl.Collator(uiLanguage, { numeric: true, sensitivity: "base" });
-  const compareRows = (a: Row, b: Row) => collator.compare(display(a).text, display(b).text);
-  documents.sort(compareRows);
   const postModels = Object.keys(site.posts ?? {});
   const [firstModel] = postModels;
-  const entry = entryId ? (collection.get(entryId)?.row ?? null) : null;
-  function display(row: Row, nameLocale: string = uiLanguage) {
-    const document = collections[row.kind].get(row.id)!;
-    const translated = document.scopes.get(locale)?.title;
-    const fallback = document.fallbackTitle;
-    const path = document.scopes.get(site.defaultLocale)?.path || document.scopes.get(locale)?.path;
-    let pageName;
-    if (row.kind === "pages") {
-      if (typeof pageNames === "function")
-        pageName = pageNames({
-          model: row.model,
-          ...(path != null && { path }),
-          locale: nameLocale,
-        });
-      if (!pageName) {
-        if (site.hostPages?.includes(row.model)) pageName = label(row.model);
-        else if (path === "/") pageName = t("Home");
-        else if (pageNames === "path" && path) pageName = pathLabel(path);
-      }
-    }
-    return {
-      pageName,
-      text:
-        pageName ||
-        translated ||
-        fallback ||
-        t("Untitled {{model}}", { model: label(row.model).toLowerCase() }),
-      translated: Boolean(translated),
-    };
-  }
   return (
     <>
       {login && signIn}
@@ -427,7 +475,7 @@ function Workspace({
                 label={t("Breadcrumb")}
                 disabled={busy}
                 parents={[{ label: t(label(kind)), onClick: () => openCollection(kind) }]}
-                current={display(entry, locale).text}
+                current={listing.selected!.text}
               />
             )}
             <AccountMenu
@@ -485,18 +533,11 @@ function Workspace({
           )}
           {entry ? (
             <DocumentEditor
-              linkTargets={Object.values(collections)
-                .flatMap((collection) =>
-                  Array.from(collection.values()).flatMap(({ row, scopes }) => {
-                    const path = scopes.get(locale)?.publicPath;
-                    return path ? [{ id: row.id, title: display(row, locale).text, path }] : [];
-                  }),
-                )
-                .sort((a, b) => collator.compare(a.title, b.title))}
+              linkTargets={listing.linkTargets}
               fieldTranslations={fieldTranslations?.[uiLanguage]}
               view={view}
               setView={(tab) => navigate(kind, entry.id, locale, tab)}
-              pageName={display(entry, locale).pageName}
+              pageName={listing.selected?.pageName}
               key={entry.id}
               session={session}
               previewPath={preview}
@@ -549,38 +590,7 @@ function Workspace({
               onChange={changeList}
               kind={kind}
               locale={locale}
-              data={documents.map((row) => {
-                const title = display(row);
-                const scopes = collection.get(row.id)!.scopes;
-                const languages = site.locales.filter((code) => scopes.get(code)?.revision);
-                const publication = publicationSummary(scopes, languages);
-                const path = scopes.get(locale)?.path;
-                return {
-                  id: row.id,
-                  title: title.text,
-                  translated: title.translated,
-                  path:
-                    path && !(row.kind === "pages" && site.hostPages?.includes(row.model))
-                      ? publicUrl(site, locale, path, "")
-                      : "",
-                  model: label(row.model),
-                  liveTranslations: languages.flatMap((code) => {
-                    const scope = scopes.get(code);
-                    return scope?.liveRevision && scope.revision !== null
-                      ? [{ code, name: languageLabel(code, uiLanguage), revision: scope.revision }]
-                      : [];
-                  }),
-                  languages: languages.map((code) => ({
-                    code,
-                    name: languageLabel(code, uiLanguage),
-                  })),
-                  publicationStatus: publication.label,
-                  publication: t(publication.label, {
-                    live: publication.live,
-                    total: publication.total,
-                  }),
-                };
-              })}
+              data={listing.documentRows}
               onOpen={(id, view) => {
                 navigate(kind, id, locale, view);
               }}

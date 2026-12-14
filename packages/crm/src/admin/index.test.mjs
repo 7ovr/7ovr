@@ -4,6 +4,22 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { entries, initial, readLocation, pageUrl } from "../../dist/admin/client.js";
 import { Admin } from "@7ovr/crm/admin";
+import { AdminProvider } from "@7ovr/ui/provider";
+import { Timestamp } from "../../dist/admin/presentation.js";
+
+test("submission dates use the active admin language across renders", () => {
+  const date = "2026-03-19T14:37:00.000Z";
+  for (const lang of ["en", "pl", "en"]) {
+    const markup = renderToStaticMarkup(
+      createElement(AdminProvider, { lang }, createElement(Timestamp, { date })),
+    );
+    const expected = new Date(date).toLocaleString(lang, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+    assert.ok(markup.includes(">" + expected + "</time>"));
+  }
+});
 
 test("the inbox opens with a branded, localized workspace loading state", () => {
   const brand = { name: "Tall Order", logoSrc: "/logo.svg" };
