@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { responses } from "../../dist/admin/responses.js";
+import { api, label, pathLabel } from "../../dist/admin/client.js";
+
+test("labels keep numbered content slots readable", () => {
+  assert.equal(label("project12Title"), "Project 12 title");
+  assert.equal(label("contactEmail"), "Contact email");
+  assert.equal(label("seoTitle"), "SEO title");
+  assert.equal(label("constructor"), "Constructor");
+});
+
+test("page names preserve acronyms in path segments", () => {
+  assert.equal(pathLabel("/services/ai-search"), "Services / AI search");
+  assert.equal(pathLabel("/services/seo"), "Services / SEO");
+  assert.equal(pathLabel("/training"), "Training");
+});
+
+test("only the known editor setup error is explained on service failures", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch");
+  fetch.mock.mockImplementation(async () =>
+    Response.json({ error: "editor_not_configured" }, { status: 503 }),
+  );
+  await assert.rejects(
+    api(responses.catalog, "/api/cms/edit"),
+    /cms-credentials.*CMS_ADMIN_PASSWORD_HASH.*BETTER_AUTH_SECRET/,
+  );
+  fetch.mock.mockImplementation(async () =>
+    Response.json({ error: "private details" }, { status: 503 }),
+  );
+  await assert.rejects(api(responses.catalog, "/api/cms/edit"), /temporarily unavailable/);
+});
+
+test("invalid successes cannot become empty drafts or successful saves", async (t) => {
+  const fetch = t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response("<html>sign in</html>"),
+  );
+  const read = (schema) => api(schema, "/api/cms/edit");
+  await assert.rejects(read(responses.draft), /invalid response/);
+  fetch.mock.mockImplementation(async () => Response.json(null));
+  assert.equal(await read(responses.draft), null);
+  await assert.rejects(read(responses.revision), /invalid response/);
+  fetch.mock.mockImplementation(async () =>
+    Response.json({ revision: "1", content: {}, path: null }),
+  );
+  await assert.rejects(read(responses.draft), /invalid response/);
+  const draft = {
+    revision: 1,
+    content: { cards: [{ id: "first", headline: "Hello" }] },
+    path: null,
+  };
+  fetch.mock.mockImplementation(async () => Response.json(draft));
+  assert.deepEqual(await read(responses.draft), draft);
+  const options = fetch.mock.calls.at(-1).arguments[1];
+  assert.equal(options.redirect, "error");
+  assert.equal(options.referrerPolicy, "no-referrer");
+});

@@ -1,0 +1,110 @@
+@import "../../../ui/src/styles.css";
+
+@source "./";
+
+@layer base {
+  @media (min-width: 80rem) {
+    .cms-workspace [data-field-layout="local"] {
+      display: grid;
+      min-height: 0;
+      grid-template-rows: minmax(0, 1fr);
+      flex: 1;
+    }
+    .cms-workspace [data-field-pane="local"] {
+      overflow-y: auto;
+      overscroll-behavior-y: contain;
+      scrollbar-width: none;
+      padding: 1.5rem 2rem;
+    }
+    .cms-workspace [data-field-layout="local"] > nav,
+    .cms-workspace aside[aria-label] {
+      max-height: 100%;
+      overflow-y: auto;
+      scrollbar-width: none;
+    }
+  }
+}
+
+@keyframes cms-loading-status {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.cms-root .cms-markdown-body {
+  height: 15rem;
+  overflow: auto;
+  padding: 0.625rem;
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+@media (pointer: coarse) {
+  .cms-root .cms-markdown-body {
+    font-size: max(1rem, 16px);
+  }
+}
+.cms-markdown-body > * + * {
+  margin-top: 0.75em;
+}
+.cms-markdown-body :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
+  line-height: 1.3;
+}
+.cms-markdown-body h1 {
+  font-size: 1.5em;
+}
+.cms-markdown-body h2 {
+  font-size: 1.3em;
+}
+.cms-markdown-body h3 {
+  font-size: 1.15em;
+}
+.cms-markdown-body ul {
+  list-style: disc;
+  padding-inline-start: 1.5em;
+}
+.cms-markdown-body ol {
+  list-style: decimal;
+  padding-inline-start: 1.5em;
+}
+.cms-markdown-body strong {
+  font-weight: 700;
+}
+.cms-markdown-body em {
+  font-style: italic;
+}
+.cms-markdown-body a {
+  text-decoration: underline;
+}
+.cms-markdown-body blockquote {
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 1em;
+}
+.cms-markdown-body table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.cms-markdown-body :is(th, td) {
+  min-width: 4rem;
+  border: 1px solid var(--border);
+  padding: 0.375rem 0.625rem;
+  text-align: start;
+}
+.cms-markdown-body th {
+  background: var(--muted);
+  font-weight: 600;
+}
+.cms-markdown-body pre {
+  white-space: pre-wrap;
+  background: var(--muted);
+  padding: 0.5em;
+}
+
+.cms-root .cms-save-status[data-loading] {
+  animation: cms-loading-status 0s 180ms backwards;
+}

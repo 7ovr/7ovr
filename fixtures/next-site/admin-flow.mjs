@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 export async function checkAdmin(origin, password, publishWithRefreshFailure) {
@@ -7,11 +8,19 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     const context = await browser.newContext();
     context.setDefaultTimeout(15000);
     const page = await context.newPage();
+    await page.goto(origin + "/contact");
+    const message = "<strong>Can we book a consultation?</strong>";
+    await page.getByLabel("Email").fill("reader@example.test");
+    await page.getByLabel("Message").fill(message);
+    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("heading", { name: "Thanks" }).waitFor();
+    assert.equal((await context.request.get(origin + "/api/crm/inbox")).status(), 401);
     await page.goto(origin + "/admin");
     const passwordRequests = [];
     page.on("request", (request) => {
       if (request.url().endsWith("/api/cms/auth/password")) passwordRequests.push(request.method());
     });
+    assert.equal(await page.getByLabel("Password").getAttribute("maxlength"), "1024");
     await page.getByRole("button", { name: "Sign in" }).click();
     await page.getByText("Password is required.", { exact: true }).waitFor();
     assert.equal(
@@ -23,7 +32,19 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByRole("heading", { name: "Zaloguj się" }).waitFor();
     await page.getByText("Hasło jest wymagane.", { exact: true }).waitFor();
     await page.getByRole("combobox", { name: "Język panelu" }).click();
-    await page.getByRole("option", { name: "Angielski" }).click();
+    const english = page.getByRole("option", { name: "Angielski" });
+    await english.waitFor();
+    assert.equal(await english.evaluate((el) => el.closest("[lang]")?.lang), "pl");
+    await english.click();
+    await page.getByRole("combobox", { name: "Theme" }).click();
+    await page.getByRole("option", { name: "Dark" }).click();
+    await page.reload();
+    await page.locator('main.ovr-root[data-ovr-theme="dark"]').waitFor();
+    await page.getByRole("combobox", { name: "Theme" }).click();
+    const system = page.getByRole("option", { name: "System" });
+    await system.waitFor();
+    assert.equal(await system.evaluate((el) => getComputedStyle(el).colorScheme), "dark");
+    await system.click();
     await page.getByLabel("Password").fill(password);
     const signInForm = page.locator("form").filter({ has: page.getByLabel("Password") });
     await signInForm.getByRole("alert").waitFor({ state: "hidden" });
@@ -31,6 +52,154 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     assert.deepEqual(passwordRequests, []);
     await page.getByRole("button", { name: "Sign in" }).click();
     await page.getByRole("heading", { name: "Pages", exact: true }).waitFor();
+    await page.waitForURL(origin + "/admin/pages");
+    await page.waitForFunction(() => document.title === "Pages - 7Ovr");
+    assert.equal(await page.locator("aside nav [aria-expanded], aside nav ul").count(), 0);
+    async function checkLargeTextToolbar() {
+      const root = page.locator("html");
+      const original = await root.evaluate((el) => el.style.fontSize);
+      try {
+        await root.evaluate((el) => {
+          el.style.fontSize = "200%";
+        });
+        const toolbar = page.locator(".ovr-table-toolbar").first();
+        assert.ok(
+          await toolbar.evaluate((el) => {
+            const bounds = el.getBoundingClientRect();
+            const buttons = Array.from(el.querySelectorAll("button")).filter((b) => b.offsetWidth);
+            return (
+              buttons.length > 0 &&
+              buttons.every((button) => {
+                const rect = button.getBoundingClientRect();
+                return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
+              })
+            );
+          }),
+        );
+      } finally {
+        await root.evaluate((el, size) => {
+          el.style.fontSize = size;
+        }, original);
+      }
+    }
+    async function checkCards(labels) {
+      const row = page.locator("tbody tr:not([data-empty])").first();
+      await row.waitFor();
+      assert.deepEqual(await row.locator('[data-slot="cell-label"]').allTextContents(), labels);
+      assert.ok(
+        await row.locator("td").evaluateAll((cells) =>
+          cells.every((cell) => {
+            const [label, value] = cell.children;
+            return (
+              label.clientWidth > 0 &&
+              label.getBoundingClientRect().right <= value.getBoundingClientRect().left &&
+              cell.scrollWidth <= cell.clientWidth + 1
+            );
+          }),
+        ),
+      );
+      await page.getByRole("combobox", { name: "Sort by" }).waitFor();
+    }
+    await page.setViewportSize({ width: 320, height: 740 });
+    await checkCards(["Title", "Path", "Languages", "Actions"]);
+    const menuButton = page.getByRole("button", { name: "Open menu" });
+    await menuButton.click();
+    const sheet = page.getByRole("dialog", { name: "Navigation" });
+    await sheet.getByRole("link", { name: "Inbox" }).waitFor();
+    await sheet.getByRole("link", { name: "Pages" }).click();
+    await sheet.waitFor({ state: "hidden" });
+    await menuButton.click();
+    await sheet.waitFor();
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({ state: "hidden" });
+    assert.equal(await menuButton.evaluate((el) => el === document.activeElement), true);
+    await page.setViewportSize({ width: 390, height: 394 });
+    const rowCount = page.getByRole("combobox", { name: "Rows per page" });
+    await rowCount.evaluate((el) => el.scrollIntoView({ block: "end" }));
+    await rowCount.click();
+    const options = page.locator('[data-slot="select-content"][data-open]');
+    await options.waitFor();
+    assert.ok(await options.evaluate((el) => el.clientHeight >= 88));
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.locator("tbody td[data-actions] button").first().click();
+    await page.getByRole("menuitem", { name: "Edit page" }).waitFor();
+    await page.getByRole("menuitem", { name: "Preview" }).waitFor();
+    assert.equal(await page.getByRole("menuitem", { name: "Delete" }).count(), 0);
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const inbox = page.getByRole("link", { name: /Inbox/ });
+    await inbox.getByText("1", { exact: true }).waitFor();
+    await inbox.click();
+    await page.getByRole("heading", { name: "Inbox" }).waitFor();
+    const search = page.getByRole("searchbox");
+    // A bookmarked detail must persist the same read state as a row click.
+    const getInbox = async () => (await context.request.get(origin + "/api/crm/inbox")).json();
+    const beforeLink = await getInbox();
+    assert.equal(beforeLink.unread, 1);
+    const bookmark = await context.newPage();
+    try {
+      const link = "?submission=" + beforeLink.items[0].id;
+      await bookmark.goto(origin + "/admin/contacts" + link);
+      await bookmark.getByRole("heading", { name: "Contacts", exact: true }).waitFor();
+      assert.equal((await getInbox()).unread, 1);
+      await bookmark.goto(origin + "/admin/inbox" + link);
+      await bookmark.getByRole("heading", { name: "Submission details" }).waitFor();
+      await bookmark.getByText("Read", { exact: true }).waitFor();
+      const afterLink = await getInbox();
+      assert.equal(afterLink.unread, 0);
+      assert.equal(afterLink.items[0].read, true);
+      await bookmark.getByRole("button", { name: "Mark unread", exact: true }).click();
+      await bookmark.getByRole("heading", { name: "Inbox", exact: true }).waitFor();
+      assert.equal((await getInbox()).unread, 1);
+    } finally {
+      await bookmark.close();
+    }
+    await search.fill("CONSULTATION");
+    await page.getByText("No matching submissions").waitFor();
+    await search.fill("READER");
+    await page.getByRole("button", { name: "reader@example.test", exact: true }).waitFor();
+    assert.equal(page.url(), origin + "/admin/inbox");
+    await page.getByRole("link", { name: "Contacts", exact: true }).click();
+    await page.waitForURL(origin + "/admin/contacts");
+    await page.reload();
+    await page.getByRole("heading", { name: "Contacts", exact: true }).waitFor();
+    await page.goBack();
+    await page.getByRole("button", { name: "reader@example.test", exact: true }).waitFor();
+    assert.equal(await search.inputValue(), "");
+    await Promise.all([
+      page.waitForResponse(
+        (r) => r.request().method() === "POST" && r.url().includes("/api/crm/inbox"),
+      ),
+      search.fill("READER"),
+    ]);
+    assert.equal(page.url(), origin + "/admin/inbox");
+    await page.getByRole("button", { name: "reader@example.test", exact: true }).click();
+    await page.getByText(message, { exact: true }).waitFor();
+    assert.equal(await page.locator("dd strong").count(), 0);
+    assert.equal((await getInbox()).unread, 0);
+    await page.getByRole("button", { name: "Archive", exact: true }).click();
+    await page.getByText("No matching submissions").waitFor();
+    await page.getByRole("button", { name: "Clear filters", exact: true }).click();
+    await page.getByText("No submissions yet").waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("combobox", { name: "Status" }).click();
+    await page.getByRole("option", { name: "Archived", exact: true }).click();
+    await checkCards(["Form", "Submission", "Received", "Status", "Actions"]);
+    await checkLargeTextToolbar();
+    await page.getByRole("button", { name: "reader@example.test", exact: true }).click();
+    await page.getByText(message, { exact: true }).waitFor();
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      true,
+    );
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await page.getByRole("button", { name: "Delete submission", exact: true }).click();
+    await page.getByText("No archived submissions").waitFor();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByRole("link", { name: "Pages", exact: true }).click();
+    await page.getByRole("heading", { name: "Pages", exact: true }).waitFor();
+    assert.deepEqual(passwordRequests, ["POST"]);
     const collections = page.getByRole("navigation", { name: "Collections" });
     const shellWidth = () =>
       page.locator("main.cms-root:visible").evaluate((el) => el.getBoundingClientRect().width);
@@ -44,6 +213,55 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.route("**/api/cms/edit?view=draft&**", (route) => route.fulfill({ status: 503 }), {
       times: 1,
     });
+    async function checkMobileActions(left, right) {
+      const first = page.getByRole("button", { name: left, exact: true });
+      const second = page.getByRole("button", { name: right, exact: true });
+      await first.waitFor();
+      await second.waitFor();
+      // Wait for the resized layout, then sample both controls in the same frame.
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const [a, b] = await first.evaluate(
+        async (button, sibling) => {
+          await new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          );
+          return [button, sibling].map((element) => element.getBoundingClientRect().toJSON());
+        },
+        await second.elementHandle(),
+      );
+      assert.ok(a && b && a.height >= 44 && b.height >= 44);
+      assert.ok(Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < 2);
+      assert.ok(a.x >= 0 && a.x + a.width <= b.x && b.x + b.width <= page.viewportSize().width);
+    }
+    await page.setViewportSize({ width: 320, height: 740 });
+    await checkMobileActions("Trash", "Create Post");
+    await checkLargeTextToolbar();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    // Exercise both the library width and its paginated footer with CRM styles loaded last.
+    await page.route(
+      "**/api/cms/edit?view=trash&**",
+      (route) =>
+        route.fulfill({ json: { items: [{ id: "sample", title: "Deleted post" }], more: true } }),
+      { times: 1 },
+    );
+    await page.getByRole("button", { name: "Trash", exact: true }).click();
+    const trash = page.getByRole("dialog", { name: "Trash" });
+    await trash.getByRole("button", { name: "Next", exact: true }).waitFor();
+    const crmStyles = await page.addStyleTag({
+      path: fileURLToPath(import.meta.resolve("@7ovr/crm/admin.css")),
+    });
+    assert.deepEqual(
+      await trash.evaluate((el) => [el.offsetWidth, el.scrollWidth - el.clientWidth]),
+      [512, 0],
+    );
+    await crmStyles.evaluate((el) => document.head.prepend(el));
+    assert.deepEqual(
+      await trash.evaluate((el) => [el.offsetWidth, el.scrollWidth - el.clientWidth]),
+      [512, 0],
+    );
+    await crmStyles.evaluate((el) => el.remove());
+    await page.keyboard.press("Escape");
+    await trash.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Create Post" }).click();
     const failure = page.getByRole("alert").filter({ hasText: "Could not load this draft" });
     await failure.getByRole("button", { name: "Retry" }).click();
@@ -64,6 +282,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     const sections = page.getByRole("navigation", { name: "Content sections" });
     await sections.getByRole("button", { name: "Story", exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
+    await checkMobileActions("Save", "Publish");
     const picker = page.getByRole("combobox", { name: "Section", exact: true });
     await picker.click();
     await page.getByRole("option", { name: "Story", exact: true }).click();
@@ -90,7 +309,19 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
         mimeType: "image/png",
         buffer: Buffer.from(base64, "base64"),
       });
-      assert.equal((await response).status(), 200);
+      const uploaded = await response;
+      assert.equal(uploaded.status(), 200);
+      assert.equal(new URL(uploaded.url()).searchParams.has("filename"), false);
+      const media = new URL((await uploaded.json()).url, origin);
+      assert.equal(media.origin, origin);
+      const draft = await context.request.get(media.href);
+      assert.equal(draft.status(), 200);
+      assert.match(draft.headers()["cache-control"], /no-store/);
+      assert.equal((await fetch(media)).status, 404);
+      const optimizer = new URL("/_next/image", origin);
+      optimizer.search = new URLSearchParams({ url: media.pathname, w: "640", q: "75" }).toString();
+      assert.equal((await context.request.get(optimizer.href)).status(), 400);
+      assert.equal((await fetch(optimizer)).status, 400);
     }
     await uploadImage(
       "cover.png",
@@ -98,10 +329,16 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     );
     await page.getByLabel("Alt text", { exact: true }).fill("First cover");
     await page.getByRole("checkbox", { name: "Decorative image" }).check();
-    await uploadImage(
-      "replacement.png",
-      "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEElEQVQImWNgYPiPAw0pCQCpcD/B+Cvn4QAAAABJRU5ErkJggg==",
-    );
+    const replacement = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1200;
+      canvas.height = 600;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "blue";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL().split(",")[1];
+    });
+    await uploadImage("replacement.png", replacement);
     assert.equal(await page.getByRole("checkbox", { name: "Decorative image" }).isChecked(), true);
     assert.equal(await page.getByRole("textbox", { name: "Title", exact: true }).count(), 0);
     await page.getByRole("button", { name: "Publish", exact: true }).click();
@@ -185,6 +422,8 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await retry.waitFor();
     const editorUrl = page.url();
     await page.goto(origin + "/admin?collection=posts");
+    await page.waitForURL(origin + "/admin/posts");
+    await page.waitForFunction(() => document.title === "Posts - 7Ovr");
     await page.reload();
     await retry.click();
     await retry.waitFor({ state: "hidden" });
@@ -208,6 +447,27 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await second.close();
     const published = await (await fetch(origin + "/from-admin")).text();
     assert.ok(published.includes("From the editor"));
+    const mobile = await browser.newPage({ viewport: { width: 375, height: 812 } });
+    try {
+      await mobile.goto(origin + "/from-admin");
+      const cover = mobile.locator("article img");
+      await cover.scrollIntoViewIfNeeded();
+      const src = await cover.evaluate(async (img) => {
+        await img.decode();
+        return img.currentSrc;
+      });
+      assert.equal(new URL(src).searchParams.get("w"), "480");
+      const first = await fetch(src);
+      assert.equal(first.status, 200);
+      const etag = first.headers.get("etag");
+      assert.ok(etag);
+      await first.arrayBuffer();
+      const again = await fetch(src, { headers: { "If-None-Match": etag } });
+      assert.equal(again.status, 304);
+      assert.equal(again.body, null);
+    } finally {
+      await mobile.close();
+    }
     assert.ok(published.includes("<title>Editor news</title>"));
     assert.ok(published.includes('name="description" content="Fresh from the admin"'));
     await page.getByRole("textbox", { name: "Title", exact: true }).fill("From the editor123");
@@ -320,9 +580,25 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     );
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByText("Draft saved", { exact: true }).waitFor();
+    await page.goto(origin + "/admin/pages?q=sample");
+    await page.getByRole("searchbox").waitFor();
+    assert.equal(new URL(page.url()).searchParams.has("q"), false);
+    await page.getByRole("searchbox").fill("private-search");
+    await page.getByText("No matching documents").waitFor();
+    assert.equal(new URL(page.url()).searchParams.has("q"), false);
     await page.getByRole("button", { name: "Account settings" }).click();
     await page.getByRole("button", { name: "Sign out" }).click();
     await page.getByLabel("Password").waitFor();
+    assert.equal(new URL(page.url()).searchParams.has("q"), false);
+    await page.goto(origin + "/admin/inbox");
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByText("No submissions yet").waitFor();
+    assert.equal((await context.request.get(origin + "/api/cms/edit")).status(), 200);
+    await page.getByRole("button", { name: "Account settings" }).click();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByLabel("Password").waitFor();
+    assert.equal((await context.request.get(origin + "/api/cms/edit")).status(), 401);
   } finally {
     await browser.close();
   }

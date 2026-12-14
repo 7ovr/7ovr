@@ -1,0 +1,218 @@
+import { workspacePath, type WorkspaceBase } from "@7ovr/ui/workspace-path";
+import { z } from "zod";
+import {
+  contactSort,
+  historySort,
+  submissionSort,
+  inboxStatus,
+  direction,
+  pageSizes,
+  search,
+  detail,
+  listing,
+  unreadCount,
+  type Search,
+  type Sort,
+  type Folder,
+  type PageSize,
+  type Detail,
+  type Mutation,
+  type DeleteContact,
+} from "@/contract";
+
+export type Contact = Awaited<ReturnType<typeof resolveContact>>;
+
+export interface Page {
+  folder: "inbox" | "contacts";
+  sort: Sort;
+  status: Exclude<Folder, "contacts">;
+  contact?: Contact | undefined;
+  pageSize: PageSize;
+  form: string;
+  search: string;
+  number: number;
+  before?: string | undefined;
+}
+
+export const firstPage = { number: 1, before: undefined };
+export const initial: Page = {
+  ...firstPage,
+  sort: { column: "received", direction: "desc" },
+  folder: "inbox",
+  status: "inbox",
+  pageSize: 10,
+  form: "",
+  search: "",
+};
+
+export function defaultStatus(folder: Page["folder"]) {
+  return folder === "contacts" ? "all" : "inbox";
+}
+
+export function readLocation(url: URL, basePath?: WorkspaceBase) {
+  const params = url.searchParams;
+  const contacts =
+    basePath && url.pathname.replace(/\/$/, "") === workspacePath(basePath, "contacts");
+  const folder = contacts || params.get("folder") === "contacts" ? "contacts" : "inbox";
+  const contact =
+    folder === "contacts" ? z.uuid().safeParse(params.get("contact")).data : undefined;
+  const columns = contact ? historySort : folder === "contacts" ? contactSort : submissionSort;
+  const status = params.get("status");
+  const page: Page = {
+    ...firstPage,
+    folder,
+    status:
+      inboxStatus.safeParse(status === "active" ? "inbox" : status).data ?? defaultStatus(folder),
+    search: search.shape.query.safeParse(params.get("q")).data ?? "",
+    form:
+      z
+        .string()
+        .regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/)
+        .safeParse(params.get("type")).data ?? "",
+    pageSize:
+      z.literal(pageSizes).safeParse(Number(params.get("pageSize"))).data ?? initial.pageSize,
+    number:
+      z
+        .int()
+        .min(1)
+        .max(1000000)
+        .safeParse(Number(params.get("page"))).data ?? 1,
+    sort: {
+      column: columns.safeParse(params.get("sort")).data ?? initial.sort.column,
+      direction: direction.safeParse(params.get("direction")).data ?? initial.sort.direction,
+    },
+  };
+  return { page, contact, submission: z.uuid().safeParse(params.get("submission")).data };
+}
+
+export function pageUrl(
+  current: URL,
+  page: Omit<Page, "contact"> & { contact?: Pick<Contact, "id"> | undefined },
+  submission?: string,
+  basePath?: WorkspaceBase,
+) {
+  const url = new URL(current);
+  if (basePath) url.pathname = workspacePath(basePath, page.folder);
+  const fields = {
+    folder: !basePath && page.folder === "contacts" ? page.folder : "",
+    contact: page.contact?.id,
+    submission,
+    q: page.search,
+    type: page.form,
+    status:
+      page.status === defaultStatus(page.folder)
+        ? ""
+        : page.status === "inbox"
+          ? "active"
+          : page.status,
+    sort: page.sort.column === initial.sort.column ? "" : page.sort.column,
+    direction: page.sort.direction === initial.sort.direction ? "" : page.sort.direction,
+    pageSize: page.pageSize === initial.pageSize ? "" : String(page.pageSize),
+    page: page.number === 1 ? "" : String(page.number),
+  };
+  for (const [key, value] of Object.entries(fields)) {
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+  }
+  return url;
+}
+
+export async function resolveContact(id: string) {
+  const profile = z.object({
+    email: z.string(),
+    name: z.string().nullable(),
+    company: z.string().nullable(),
+    phone: z.string().nullable(),
+    lastSubmission: z.iso.datetime(),
+    submissions: z.number().int().positive(),
+  });
+  return {
+    id,
+    ...profile.parse(await request(endpoint + "?view=contact&id=" + encodeURIComponent(id))),
+  };
+}
+
+const endpoint = "/api/crm/inbox";
+export class RequestError extends Error {
+  constructor(
+    readonly status: number,
+    readonly auth: "crm" | "cms",
+  ) {
+    super("Inbox request failed");
+  }
+}
+
+async function request(
+  url: string,
+  body?: Mutation | DeleteContact | Search | { password: string } | Record<string, never>,
+): Promise<unknown> {
+  const response = await fetch(url, {
+    cache: "no-store",
+    referrerPolicy: "no-referrer",
+    redirect: "error",
+    ...(body
+      ? {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }
+      : {}),
+  });
+  const result: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const cms =
+      typeof result === "object" && result !== null && "auth" in result && result.auth === "cms";
+    throw new RequestError(response.status, cms ? "cms" : "crm");
+  }
+  return result;
+}
+
+export async function entries(page: Page) {
+  const params = new URLSearchParams({
+    folder: page.folder === "contacts" ? "contacts" : page.status,
+    pageSize: String(page.pageSize),
+    sort: page.sort.column,
+    direction: page.sort.direction,
+  });
+  if (page.contact) {
+    params.set("contact", page.contact.id);
+  }
+  if (page.folder === "contacts") params.set("status", page.status);
+  if (page.form) params.set("form", page.form);
+  // A non-date cursor depends on a record that can disappear from the active filter.
+  // Match Previous and deep links by using numbered pages for those sorts.
+  if (page.before && page.sort.column === "received") params.set("before", page.before);
+  else if (page.number > 1) params.set("page", String(page.number));
+  return listing.parse(
+    await request(
+      endpoint + "?" + params,
+      page.search ? { action: "search", query: page.search } : undefined,
+    ),
+  );
+}
+
+export async function fetchUnread() {
+  return unreadCount.parse(await request(endpoint + "?view=unread")).unread;
+}
+
+export function change(command: Mutation | DeleteContact) {
+  return request(endpoint, command);
+}
+
+export async function readSubmission(id: string) {
+  return detail.parse(await request(endpoint + "?id=" + encodeURIComponent(id)));
+}
+
+export async function markSubmissionRead(record: Detail): Promise<Detail> {
+  if (record.read) return record;
+  await change({ id: record.id, action: "read" });
+  return { ...record, read: true };
+}
+
+export function signIn(auth: "crm" | "cms", password: string) {
+  return request("/api/" + auth + "/auth/password", { password });
+}
+
+export function signOut(auth: "crm" | "cms") {
+  return request("/api/" + auth + "/auth/sign-out", {});
+}

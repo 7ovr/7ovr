@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { entries, initial, readLocation, pageUrl } from "../../dist/admin/client.js";
+import { Admin } from "@7ovr/crm/admin";
+
+test("the inbox opens with a branded, localized workspace loading state", () => {
+  const brand = { name: "Tall Order", logoSrc: "/logo.svg" };
+  const markup = renderToStaticMarkup(createElement(Admin, { brand }));
+  assert.match(markup, /role="status"/);
+  assert.match(markup, /alt="Tall Order"/);
+  assert.match(markup, /Loading workspace/);
+  assert.match(markup, /inbox and contacts/);
+  assert.match(markup, /data-slot="spinner"/);
+
+  const polish = renderToStaticMarkup(createElement(Admin, { defaultLanguage: "pl" }));
+  assert.match(polish, /Wczytywanie panelu/);
+  assert.match(polish, /skrzynkę oraz kontakty/);
+  assert.match(polish, /aria-label="7Ovr"/);
+});
+
+test("CRM URLs round-trip filters and pagination without persisting personal data from records", () => {
+  const base = new URL("https://example.test/admin/inbox?site=demo#list");
+  const inbox = {
+    ...initial,
+    search: "123",
+    form: "enquiry",
+    status: "read",
+    sort: { column: "submission", direction: "asc" },
+    number: 2,
+    pageSize: 25,
+  };
+  const link = pageUrl(base, inbox);
+  assert.match(link.search, /q=123&type=enquiry&status=read/);
+  assert.equal(pageUrl(base, readLocation(link).page).href, link.href);
+  assert.equal(pageUrl(link, initial).href, base.href);
+  const contacts = {
+    ...initial,
+    folder: "contacts",
+    status: "all",
+    search: "Zoë + Reed & Co",
+    sort: { column: "name", direction: "asc" },
+  };
+  assert.equal(readLocation(pageUrl(base, contacts)).page.search, contacts.search);
+  const contact = {
+    id: "33cfd0c0-5490-44bb-b7d7-ae28804d7859",
+    name: "Maya Reed",
+    email: "maya@example.test",
+  };
+  const id = "40ac202a-90ae-4258-af10-acd229b2cbab";
+  const history = pageUrl(
+    base,
+    {
+      ...inbox,
+      folder: "contacts",
+      status: "inbox",
+      sort: { column: "message", direction: "asc" },
+      contact,
+    },
+    id,
+  );
+  assert.doesNotMatch(history.href, /maya|example\.test%/i);
+  assert.match(history.search, /status=active/);
+  assert.deepEqual(readLocation(history), {
+    page: {
+      ...inbox,
+      folder: "contacts",
+      status: "inbox",
+      sort: { column: "message", direction: "asc" },
+      before: undefined,
+    },
+    contact: contact.id,
+    submission: id,
+  });
+});
+test("malformed CRM URLs fall back to valid defaults for each list", () => {
+  const bad = new URL(
+    "https://example.test/admin/inbox?q=%00&type=../&status=bad&page=-5&pageSize=4&sort=name&direction=up&submission=123&contact=1",
+  );
+  const state = readLocation(bad);
+  assert.equal(state.contact, undefined);
+  assert.equal(state.submission, undefined);
+  assert.equal(pageUrl(bad, state.page).search, "");
+  bad.search = "?folder=contacts&sort=submission";
+  assert.deepEqual(readLocation(bad).page.sort, initial.sort);
+  assert.equal(readLocation(bad).page.status, "all");
+});
+
+test("CRM folder routes upgrade inbox bookmarks and restore filters on refresh", () => {
+  const old = new URL(
+    "https://site.test/admin/inbox?folder=contacts&q=maya&type=enquiry&status=read",
+  );
+  const { page } = readLocation(old, "/admin");
+  const url = pageUrl(old, page, undefined, "/admin");
+  assert.equal(url.href, "https://site.test/admin/contacts?q=maya&type=enquiry&status=read");
+  assert.deepEqual(readLocation(url, "/admin").page, page);
+  assert.equal(pageUrl(url, initial, undefined, "/admin").href, "https://site.test/admin/inbox");
+  assert.equal(
+    readLocation(new URL("https://site.test/team/contacts/"), "/team/").page.folder,
+    "contacts",
+  );
+});
+
+test("date sorting uses the stable cursor and other sorts survive a missing anchor", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({}, { status: 503 }));
+  for (const column of ["received", "submission", "form", "status"]) {
+    await assert.rejects(
+      entries({ ...initial, number: 2, before: "cursor", sort: { column, direction: "asc" } }),
+      /Inbox request failed/,
+    );
+    const params = new URL(fetch.mock.calls.at(-1).arguments[0], "https://example.test")
+      .searchParams;
+    assert.equal(params.get("before"), column === "received" ? "cursor" : null);
+    assert.equal(params.get("page"), column === "received" ? null : "2");
+  }
+});

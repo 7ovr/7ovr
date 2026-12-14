@@ -13,6 +13,11 @@ export async function Document({ page }) {
       {image && (
         <img
           src={image.url}
+          srcSet={image.srcSet}
+          sizes="100vw"
+          style={{ maxWidth: "100%", height: "auto" }}
+          loading="lazy"
+          decoding="async"
           alt={content.cover.decorative ? "" : content.cover.alt}
           width={image.width}
           height={image.height}

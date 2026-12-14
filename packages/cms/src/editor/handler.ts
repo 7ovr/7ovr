@@ -1,0 +1,237 @@
+import type { AuthorizeAdmin } from "@7ovr/core/auth";
+import {
+  BodyTimeoutError,
+  BodyTooLargeError,
+  readBody,
+  privateJson as json,
+} from "@7ovr/core/security";
+import { z } from "zod";
+import { randomUUID } from "node:crypto";
+import { RevisionConflict, type openStore } from "@/postgres/index";
+import type { Fields, SiteConfig } from "@/schema";
+import type { Scope, Snapshot } from "@/postgres/index";
+import { EditorAccessError, type EditorOptions } from "@/editor/options";
+
+const scope = z.object({ entryId: z.uuid(), locale: z.string().min(1).nullable() });
+const revision = z.number().int().nonnegative();
+const operation = z.discriminatedUnion("operation", [
+  z.object({
+    operation: z.literal("searchImages"),
+    query: z.string().max(255),
+    offset: z.int().min(0).max(2147483647),
+  }),
+  z.object({ operation: z.literal("deletePage"), entryId: z.uuid() }),
+  z.object({ operation: z.literal("deletePost"), entryId: z.uuid() }),
+  z.object({ operation: z.literal("recoverPost"), entryId: z.uuid() }),
+  z.object({
+    operation: z.literal("create"),
+    kind: z.enum(["pages", "posts"]),
+    model: z.string(),
+  }),
+  z.object({
+    operation: z.literal("save"),
+    scope,
+    revision,
+    snapshot: z.object({ path: z.string().nullable(), content: z.record(z.string(), z.unknown()) }),
+  }),
+  z.object({ operation: z.literal("publish"), scope, revision }),
+  z.object({ operation: z.literal("unpublish"), scope, revision }),
+  z.object({ operation: z.literal("refresh"), scope }),
+  z.object({ operation: z.literal("restore"), scope, revision, publication: revision }),
+]);
+
+function definitions(group: SiteConfig["pages"]) {
+  return Object.fromEntries(
+    Object.entries(group ?? {}).map(([name, fields]) => [name, fieldDefinitions(fields)]),
+  );
+}
+function fieldDefinitions(fields: Fields): Fields {
+  return Object.fromEntries(
+    Object.entries(fields).map(([key, field]) => {
+      const { type, localized, required, section, label, help, multiline } = field;
+      const common = { localized, required, section, label, help, multiline };
+      if (type === "text") return [key, { ...common, type, format: field.format }];
+      if (type === "select") return [key, { ...common, type, options: field.options }];
+      if (type === "group" || type === "array") {
+        const nested = {
+          ...common,
+          fields: fieldDefinitions(field.fields),
+          rowLabel: field.rowLabel,
+        };
+        return [
+          key,
+          type === "array"
+            ? { ...nested, type, minRows: field.minRows, maxRows: field.maxRows }
+            : { ...nested, type },
+        ];
+      }
+      return [key, { ...common, type }];
+    }),
+  );
+}
+
+export async function unpublishPost(
+  store: ReturnType<typeof openStore>,
+  scope: Scope,
+  revision: number,
+  refreshToken?: string,
+) {
+  if ((await store.readPublishedDocument(scope))?.kind !== "posts")
+    throw new EditorAccessError(403);
+  return store.unpublish(scope, revision, refreshToken);
+}
+
+export function createAdminHandler(
+  config: SiteConfig,
+  store: ReturnType<typeof openStore>,
+  authorize: AuthorizeAdmin,
+  upload: (request: Request) => Promise<unknown>,
+  onPublished?: EditorOptions["onPublished"],
+) {
+  async function refresh(scope: Scope, token?: string) {
+    try {
+      if (token && !onPublished) return false;
+      await onPublished?.(scope);
+      if (token) await store.completeRefresh(scope, token);
+      return true;
+    } catch {
+      console.error("CMS publication cache refresh failed", {
+        entryId: scope.entryId,
+        locale: scope.locale,
+      });
+      return false;
+    }
+  }
+  return async function handler(request: Request): Promise<Response> {
+    try {
+      if (request.method !== "GET" && request.method !== "POST")
+        return json({ error: "Method not allowed" }, 405);
+      await authorize(request, request.method);
+      const query = new URL(request.url).searchParams;
+      if (request.method === "GET") {
+        const view = query.get("view") ?? "entries";
+        if (view === "images" && query.has("search"))
+          return json({ error: "Use POST for image searches." }, 400);
+        if (view === "trash" || view === "images") {
+          const offset = z.coerce
+            .number()
+            .int()
+            .min(0)
+            .max(2147483647)
+            .parse(query.get("offset") ?? 0);
+          const items =
+            view === "images"
+              ? await store.listMedia(offset)
+              : await store.listTrashedPosts(query.get("locale") ?? config.defaultLocale, offset);
+          return json({ items: items.slice(0, 24), more: items.length > 24 });
+        }
+        if (view === "media") {
+          const media = await store.readMedia(z.uuid().parse(query.get("id")));
+          return media ? json(media) : json({ error: "Image unavailable." }, 404);
+        }
+        if (view === "entries") {
+          const [entries, pendingRefreshes] = await Promise.all([
+            store.listEntries(),
+            store.listPendingRefreshes(),
+          ]);
+          return json({
+            entries,
+            pendingRefreshes,
+            site: {
+              locales: config.locales,
+              defaultLocale: config.defaultLocale,
+              prefixDefaultLocale: config.prefixDefaultLocale ?? false,
+              pages: definitions(config.pages),
+              posts: definitions(config.posts),
+              hostPages: config.hostPages ?? [],
+            },
+          });
+        }
+        const target = scope.parse({
+          entryId: query.get("entryId"),
+          locale: query.get("locale") || null,
+        });
+        if (view === "draft") return json(await store.readDraft(target));
+        if (view === "preview") return json(await store.readPreview(target));
+        if (view === "history") return json(await store.history(target));
+        return json({ error: "Unknown view" }, 400);
+      }
+      if (query.get("operation") === "upload") return json(await upload(request));
+      const body = await readBody(request, 4 * 1024 * 1024);
+      const input = operation.parse(JSON.parse(body.toString("utf8")));
+      if (
+        input.operation === "deletePage" ||
+        (input.operation === "create" && input.kind === "pages")
+      )
+        throw new EditorAccessError(403);
+      if (input.operation === "searchImages") {
+        const items = await store.listMedia(input.offset, input.query);
+        return json({ items: items.slice(0, 24), more: items.length > 24 });
+      }
+      if (input.operation === "deletePost") {
+        const token = onPublished && randomUUID();
+        await store.trashPost(input.entryId, token);
+        return json({
+          refreshPending: !(await refresh({ entryId: input.entryId, locale: null }, token)),
+        });
+      }
+      if (input.operation === "recoverPost") {
+        await store.recoverPost(input.entryId);
+        return json(null);
+      }
+      if (input.operation === "create")
+        return json(await store.createEntry(input.kind, input.model));
+      if (input.operation === "restore")
+        return json(
+          await store.restoreDraft(input.scope, input.revision, input.publication, {
+            lockPagePath: true,
+          }),
+        );
+      if (input.operation === "save")
+        return json(
+          await store.saveDraft(input.scope, input.revision, input.snapshot as Snapshot, {
+            lockPagePath: true,
+          }),
+        );
+      if (input.operation === "refresh") {
+        return (await refresh(input.scope, await store.pendingRefreshToken(input.scope)))
+          ? json(null)
+          : json({ error: "The site cache could not be refreshed. Try again." }, 503);
+      }
+      const token = onPublished && randomUUID();
+      const published =
+        input.operation === "unpublish"
+          ? await unpublishPost(store, input.scope, input.revision, token)
+          : await store.publish(input.scope, input.revision, token);
+      return (await refresh(input.scope, token))
+        ? json(published)
+        : json({ revision: published, refreshPending: true });
+    } catch (error) {
+      if (error instanceof EditorAccessError)
+        return json(
+          { error: error.status === 401 ? "Sign in to continue." : "Request denied." },
+          error.status,
+        );
+      if (error instanceof BodyTimeoutError) return json({ error: "Request timed out." }, 408);
+      if (error instanceof BodyTooLargeError)
+        return json({ error: "Editor request exceeds 4 MiB." }, 413);
+      if (error instanceof RevisionConflict)
+        return json(
+          { error: "Another editor changed this draft. Reload before saving again." },
+          409,
+        );
+      if (error instanceof z.ZodError || error instanceof SyntaxError)
+        return json({ error: "Invalid editor request." }, 400);
+      if (error instanceof Error && "code" in error && error.code === "23505")
+        return json({ error: "This URL is already published." }, 409);
+      if (
+        error instanceof Error &&
+        /^(Missing |Unknown |Invalid |Wrong scope|Shared fields|Choose a translation|Published paths differ|Expected |Reserved |Path collides|Public path collision|Image exceeds|Image storage is unavailable|Input buffer)/.test(
+          error.message,
+        )
+      )
+        return json({ error: error.message }, 422);
+      return json({ error: "The operation could not be completed." }, 500);
+    }
+  };
+}

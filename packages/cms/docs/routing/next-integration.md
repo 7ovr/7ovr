@@ -1,0 +1,237 @@
+# Next.js Integration
+
+This guide takes a Next.js site from install to a published, bilingual homepage with a working editor.
+
+Use a Next.js 16 App Router site with React 19, a Node.js host, and PostgreSQL. The seed script runs on Node.js 22.18 or later. For image uploads, configure [image storage](../media/local-development.md). See the [full requirements](../../README.md#requirements).
+
+Examples assume `@/*` maps to `./src/*` in `tsconfig.json`. If your app lives at the project root, omit `src/` from the file paths and use your site's import alias.
+
+## 1. Install and Migrate
+
+Install the package with `npm i @7ovr/cms`. [Check the Blob Dependency](../operations/upgrade.md#check-the-blob-dependency) in the site lockfile.
+
+Set these variables in an untracked `.env.local` or the deployment environment:
+
+| Variable       | Value                                                        |
+| -------------- | ------------------------------------------------------------ |
+| `DATABASE_URL` | The site's PostgreSQL connection string                      |
+| `SITE_URL`     | The site's canonical origin, such as `http://localhost:3000` |
+
+Set `SITE_URL` before running `next build`, even locally. Use a [PostgreSQL connection string](https://unpkg.com/@7ovr/core/dist/docs/postgres/pools-and-migrations.html#private-database-access) with verified TLS, or loopback for local development. Use a direct connection for migrations.
+
+Run `npx cms-migrate` from the site to create the CMS tables. A successful run prints `CMS database is up to date.`
+
+The CMS lazily opens a single connection pool for public reads, editing, authentication and uploads. If the site already manages a pool created by `connect()` from `@7ovr/core/postgres`, pass it with `createCms(config, { pool })`. The caller owns that pool. The migration and route commands still read `DATABASE_URL`.
+
+## 2. Define Content
+
+Create `src/lib/cms.ts`. This server module defines the editable fields and provides public reads and editor handlers.
+
+```ts
+import { createCms } from "@7ovr/cms/next";
+
+export const cms = createCms({
+  locales: ["en", "pl"],
+  defaultLocale: "en",
+  pages: {
+    home: {
+      title: { type: "text", localized: true, required: true },
+      seoTitle: { type: "text", localized: true },
+      seoDescription: { type: "text", localized: true },
+    },
+  },
+});
+```
+
+Next.js files import this module as `@/lib/cms`. Node scripts, including the seed script below and `cms-routes`, load it directly. Keep the module on the server and use Node-compatible imports. For other site files, use relative paths ending in `.ts` and enable `allowImportingTsExtensions` in `tsconfig.json`.
+
+## 3. Render Published Pages
+
+Create `src/app/[[...cmsPath]]/page.tsx`. Move the layout and content of `src/app/page.tsx` into this route, then delete that file so the catch-all serves `/`. Next.js generates the `PageProps` type during `next dev`, `next build`, or `next typegen`.
+
+```tsx
+import { cms } from "@/lib/cms";
+
+type Props = PageProps<"/[[...cmsPath]]">;
+
+export const generateStaticParams = cms.staticParams;
+
+export async function generateMetadata({ params }: Props) {
+  const { content, alternates } = await cms.read(params, "pages", "home");
+  return {
+    title: content.seoTitle || content.title,
+    description: content.seoDescription,
+    alternates,
+  };
+}
+
+export default async function Page({ params }: Props) {
+  const { content } = await cms.read(params, "pages", "home");
+  return <h1>{content.title}</h1>;
+}
+```
+
+`cms.read` accepts route params or a literal pathname. Reads for the same path and model share work within a server render. Missing translations and model mismatches return 404. To serve several models from one route, use `cms.resolve(params)` and switch on `kind` and `model`. List posts with `cms.paths("posts")`.
+
+For [Optional Content and Links](../publishing/read-by-path.md#reuse-content-from-another-page), use `cms.readPage("home", locale)` and `cms.pathFor("home", locale)`. An unpublished translation leaves the current page available.
+
+If you set `openGraph` in `generateMetadata`, include `openGraph.images` for the sharing image you want. [Next.js replaces the layout's Open Graph settings](https://nextjs.org/docs/app/api-reference/functions/generate-metadata#merging) when a page defines its own.
+
+Enable published redirects in `src/proxy.ts`, or call `cms.proxy` from your existing proxy. Exclude your site's static asset prefixes from the matcher.
+
+```ts
+import { cms } from "@/lib/cms";
+
+export const proxy = cms.proxy;
+export const config = {
+  matcher: ["/((?!api/|admin(?:/|$)|_next/|sitemap\\.xml$|robots\\.txt$|favicon\\.ico$).*)"],
+};
+```
+
+For a CMS-only sitemap, create `src/app/sitemap.ts`:
+
+```ts
+import { cms } from "@/lib/cms";
+
+export default cms.sitemap;
+```
+
+[Public Path Uniqueness](public-urls.md#public-path-uniqueness) / [Renamed Slugs](public-urls.md#renamed-slugs)
+
+## 4. Mount the Editor
+
+Run `npx cms-credentials` once. Save the generated password in a password manager, and set `CMS_ADMIN_PASSWORD_HASH` and `BETTER_AUTH_SECRET` from its output in `.env.local` or the hosting secret store. Open the editor using the exact scheme, hostname, and port in `SITE_URL`, such as `http://localhost:3000/admin`. With a separate editor origin, set `CMS_ORIGIN` and use that address for the editor and its API routes.
+
+Create the editor page and its two route handlers. Editor JSON requests can be up to 4 MiB. Image uploads have their own 3 MiB limit.
+
+`src/app/admin/page.tsx`
+
+```tsx
+import { Admin } from "@7ovr/cms/admin";
+import "@7ovr/cms/admin.css";
+
+export const metadata = { robots: { index: false, follow: false } };
+
+export default function AdminPage() {
+  return <Admin />;
+}
+```
+
+### Give each collection its own URL
+
+The single-page setup above works at `/admin`. To use `/admin/pages` and `/admin/posts`, set `<Admin basePath="/admin" />` in the same page and add these two files. Both reuse the same editor and credentials.
+
+`src/app/admin/pages/page.tsx` and `src/app/admin/posts/page.tsx`
+
+```tsx
+export { default, metadata } from "../page";
+```
+
+Keep `/admin` as the entry point. After sign-in the editor selects the first configured collection. Existing links such as `/admin?collection=posts` open the matching path and keep the search, language, document and tab. A custom mount such as `/studio` needs the matching `basePath` and child routes. Leave the prop unset if the host serves only one page. The tab title combines the localized collection name and `brand.name`, for example `Pages - Tall Order`.
+
+### Register the editor handlers
+
+`src/app/api/cms/auth/[...path]/route.ts`
+
+```ts
+import { cms } from "@/lib/cms";
+
+export const GET = cms.authHandler;
+export const POST = cms.authHandler;
+```
+
+`src/app/api/cms/edit/route.ts`
+
+```ts
+import { cms } from "@/lib/cms";
+
+export const GET = cms.adminHandler;
+export const POST = cms.adminHandler;
+```
+
+Image uploads need storage: a local directory during development or a private Vercel Blob store when hosted. Both require the [image route](../media/local-development.md)
+
+## 5. Publish the First Translation
+
+On a fresh database, create the fixed homepage and its paths with `scripts/seed.mjs`. The script imports the site module by its relative file path with the `.ts` extension, because Node resolves neither `@/` nor extensionless imports.
+
+```js
+import { openStore } from "@7ovr/cms/postgres";
+import { cms } from "../src/lib/cms.ts";
+
+const store = openStore(cms.config, process.env.DATABASE_URL);
+try {
+  const entryId = await store.createEntry("pages", "home");
+  for (const [locale, title] of [
+    ["en", "Home"],
+    ["pl", "Strona główna"],
+  ]) {
+    await store.saveDraft({ entryId, locale }, 0, { path: "/", content: { title } });
+  }
+} finally {
+  await store.close();
+}
+```
+
+Run it once with `node --env-file=.env.local scripts/seed.mjs`, or with `node scripts/seed.mjs` when `DATABASE_URL` is already set. If the site's `package.json` has no `"type": "module"`, Node warns that it reparsed `cms.ts` as an ES module. The warning is harmless.
+
+Start the site with `npm run dev`. Sign in at `/admin`, open the homepage, and confirm **Publish** in each language. English goes live at `/` and Polish at `/pl`. Open both URLs in a signed-out window and check that `/sitemap.xml` lists both.
+
+Editors use **Save** for drafts. To show drafts in the real layout, wire up the preview route. [Page Preview](../publishing/page-preview.md)
+
+### Seed Shared Fields
+
+For a new `posts.article` with a shared `topic` and localized `title`, add this inside the seed script's `try` block. Fields are shared unless you set `localized: true`. Save them once with `locale: null` and `path: null`. Publish required shared fields before publishing the first translation.
+
+```js
+const articleId = await store.createEntry("posts", "article");
+const shared = { entryId: articleId, locale: null };
+const revision = await store.saveDraft(shared, 0, {
+  content: { topic: "Design" },
+  path: null,
+});
+await store.publish(shared, revision);
+
+const english = { entryId: articleId, locale: "en" };
+const draft = await store.saveDraft(english, 0, {
+  content: { title: "Design systems" },
+  path: "/blog/design-systems",
+});
+await store.publish(english, draft);
+```
+
+Each translation has its own revision. Use `0` only for a new draft. Publishing a shared edit updates every live translation.
+
+## Set the Document Language
+
+If your site uses a single `app/layout.tsx` with a fixed language, give CMS pages their own root layout. Move the catch-all page into `src/app/(site)/[[...cmsPath]]/` and the existing root layout into `src/app/(other)/layout.tsx`. Place other HTML pages, including `admin`, under `(other)` so they keep their layout. The group names leave URLs unchanged. [Next.js Root Layouts](https://nextjs.org/docs/app/api-reference/file-conventions/layout#root-layout)
+
+In `src/app/(site)/[[...cmsPath]]/layout.tsx`, use the locale prefix when present. Keep the styles, wrappers, and providers your public pages rely on.
+
+```tsx
+import { cms } from "@/lib/cms";
+
+export default async function Layout({ children, params }: LayoutProps<"/[[...cmsPath]]">) {
+  const { cmsPath } = await params;
+  const locale = cms.config.locales.find((code) => code === cmsPath?.[0]);
+  return (
+    <html lang={locale ?? cms.config.defaultLocale}>
+      <body>{children}</body>
+    </html>
+  );
+}
+```
+
+## Add a Form Inbox
+
+If your client also needs contact messages, [Set Up the CRM](https://unpkg.com/@7ovr/crm/dist/docs/auth/share-cms-access.html) on the same origin. Keep the existing CMS credentials and auth routes. Pass `cms.authorizeAdmin` to the CRM and run `npx crm-migrate --shared-auth` alongside `npx cms-migrate`. Signing out of either admin ends the shared session.
+
+With both products mounted under `/admin`, import `{ FolderLinks }` from `@7ovr/crm/admin` and add `navigation={<FolderLinks />}` to the CMS `<Admin />`. This adds Inbox and Contacts with a live unread count. On the CRM side, import `{ CollectionLinks }` from `@7ovr/cms/admin` and pass `navigation={<CollectionLinks />}`. For a single-page CRM install, use `navigation={<InboxLink />}` from `@7ovr/crm/admin` instead. If Next.js owns a separate `/contact` page, add `contact(?:/|$)|` immediately after `(?!` in the proxy matcher above. A form embedded in a CMS page can keep the existing matcher.
+
+## Name Pages in the Editor
+
+The editor labels pages by title. Use `<Admin pageNames="path" />` to label them by path instead, such as **Work / Ferrow** for `/work/ferrow`. For custom names, a client component can pass `pageNames({ model, path, locale })` and return `undefined` to keep the default. The collection uses the interface language and the document uses its editing language. Posts always use their article titles.
+
+## Search privacy
+
+Admin searches stay in memory and clear on reload. Image search uses an authenticated POST body. Other list filters still appear in the URL. You can explicitly use `<Admin searchInUrl />` for shareable document searches. The resulting `q` value can appear in history, logs and analytics. Avoid this setting on sites that handle sensitive information. Set `Referrer-Policy: no-referrer` on all admin pages and exclude them from analytics.

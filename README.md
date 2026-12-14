@@ -1,76 +1,64 @@
 <p align="center"><img src="https://7ovr.com/apple-icon.png" alt="" width="56" height="56" /></p>
-<h1 align="center">7Ovr CMS</h1>
-<p align="center">A headless CMS for Next.js sites you build and hand over to clients.</p>
-<p align="center"><a href="#how-it-works">How It Works</a> / <a href="#requirements">Requirements</a> / <a href="#quick-start">Quick Start</a> / <a href="https://unpkg.com/@7ovr/cms/dist/docs/routing/next-integration.html">Next.js Guide</a> / <a href="https://unpkg.com/@7ovr/cms/dist/docs/README.html">Documentation</a> / <a href="https://unpkg.com/@7ovr/cms/LICENSE">MIT</a></p>
+<h1 align="center">7Ovr</h1>
+<p align="center"><strong>A content editor and form inbox for the websites you hand over to clients.</strong></p>
+<p align="center"><a href="packages/cms/docs/README.md">CMS Guides</a> / <a href="packages/crm/docs/README.md">CRM Guides</a> / <a href="packages/crm/docs/auth/share-cms-access.md">Shared Login</a> / <a href="fixtures/next-site">Example Site</a></p>
 
-## How It Works
+You build the routes, layouts and forms. Your client signs in at `/admin` to publish a page, translate a post or read a new enquiry. Use either package on its own or give the client one login for both.
 
-**The developer owns the structure.** Build the page layouts in Next.js and define the editable fields in TypeScript. On a services page, for example, you can give the client a heading, description, and image to edit while keeping the route and layout fixed.
+## Choose a Starting Point
 
-**The client owns the content.** In `/admin`, edit those fields, save a draft, preview it on the site, and publish each language when it’s ready. If the site has a blog, the client can also create, edit, unpublish, and trash posts.
+| Your client wants to                                                          | Package     | Start here                                                     |
+| ----------------------------------------------------------------------------- | ----------- | -------------------------------------------------------------- |
+| Edit pages, preview drafts and publish each language independently            | `@7ovr/cms` | [CMS Quick Start](packages/cms/README.md#quick-start)          |
+| Read contact messages and record newsletter consent without an email provider | `@7ovr/crm` | [CRM Quick Start](packages/crm/README.md#quick-start)          |
+| Switch between editing and the inbox in one admin                             | Both        | [Share CMS Access](packages/crm/docs/auth/share-cms-access.md) |
 
-## Requirements
+> [!NOTE]
+> These guides follow `develop`. The CRM and shared packages are in development. For the published CMS, see the [npm README](https://www.npmjs.com/package/@7ovr/cms).
 
-| What you need                          | What it does                                                                                                                                         |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Next.js 16 App Router and React 19** | Run the site, editor, and API routes together on a Node.js host. Use HTTPS in production.                                                            |
-| **Node.js 22.18 or later**             | Run the TypeScript setup and seed scripts directly.                                                                                                  |
-| **PostgreSQL**                         | Store content, translations, publication history, and editor sessions. Set `DATABASE_URL` to your database connection string.                        |
-| **Image storage** (only for uploads)   | Use a public Vercel Blob store with `BLOB_READ_WRITE_TOKEN` on a hosted site. On localhost, use `CMS_LOCAL_MEDIA_DIRECTORY` to store images on disk. |
+## From Contact Form to Inbox
 
-## Quick Start
-
-Install the CMS in your Next.js site. The examples use `@/lib/cms` for your site's CMS module and assume `@/*` maps to `./src/*`. Use your project's alias and layout.
-
-```sh
-npm i @7ovr/cms
-```
-
-In your site's `.env.local`, set `DATABASE_URL` to your PostgreSQL connection string and `SITE_URL` to your site's origin. Run `npx cms-migrate` to create the CMS tables.
-
-### Configure Content
-
-Define the fields clients can edit in `src/lib/cms.ts`. This homepage has a required heading and an optional search title in English and Polish.
+With both packages installed, [Set Up Shared Access](packages/crm/docs/auth/share-cms-access.md) and define the contact form in `src/lib/crm.ts`. Passing `cms.authorizeAdmin` lets the inbox use the client's existing CMS login.
 
 ```ts
-import { createCms } from "@7ovr/cms/next";
-
-export const cms = createCms({
-  locales: ["en", "pl"],
-  defaultLocale: "en",
-  pages: {
-    home: {
-      title: { type: "text", localized: true, required: true },
-      seoTitle: { type: "text", localized: true },
-    },
-  },
-});
-```
-
-### Render a Published Page
-
-Serve public pages from `src/app/[[...cmsPath]]/page.tsx`. If the site has `src/app/page.tsx`, move its UI into this route and delete it so only one route handles `/`.
-
-```tsx
+import { createCrm } from "@7ovr/crm";
 import { cms } from "@/lib/cms";
 
-type Props = PageProps<"/[[...cmsPath]]">;
-
-export const generateStaticParams = cms.staticParams;
-
-export async function generateMetadata({ params }: Props) {
-  const { content, alternates } = await cms.read(params, "pages", "home");
-  return { title: content.seoTitle || content.title, alternates };
-}
-
-export default async function Page({ params }: Props) {
-  const { content } = await cms.read(params, "pages", "home");
-  return <h1>{content.title}</h1>;
-}
+export const crm = createCrm(
+  {
+    contact: {
+      label: "Contact",
+      fields: {
+        email: { type: "email", label: "Email", required: true },
+        message: { type: "textarea", label: "Message", required: true },
+      },
+    },
+  },
+  { authorizeAdmin: cms.authorizeAdmin },
+);
 ```
 
-The route returns 404 until a translation is published. For redirects, a sitemap, and the editor, follow the [Next.js integration guide](https://unpkg.com/@7ovr/cms/dist/docs/routing/next-integration.html). English then serves at `/` and Polish at `/pl`.
+In `src/app/api/contact/route.ts`, connect the form to a route on your site.
 
-## License
+```ts
+import { crm } from "@/lib/crm";
 
-[MIT](https://unpkg.com/@7ovr/cms/LICENSE). Made by [7Ovr](https://7ovr.com/).
+export const POST = crm.submit("contact");
+```
+
+When a visitor posts `email` and `message` to `/api/contact`, the CRM validates the fields and saves the message in PostgreSQL. Your client can read, search and archive it in `/admin/inbox`.
+
+[Mount the Inbox](packages/crm/docs/routing/next-integration.md#mount-the-inbox) / [Share CMS Access](packages/crm/docs/auth/share-cms-access.md) / [React Without Next.js](packages/crm/docs/routing/react-integration.md)
+
+## How the Packages Fit Together
+
+The CMS runs in a Next.js app. The CRM uses standard Web requests and responses with a React admin. They can share a PostgreSQL connection pool and a session. Each owns its tables and migrations.
+
+Use one [PostgreSQL database per site](packages/core/docs/postgres/pools-and-migrations.md#private-database-access) and [private image storage](packages/cms/docs/media/local-development.md). Upgrading an existing site? Review [online database upgrades](packages/core/docs/postgres/pools-and-migrations.md#online-upgrades) and [moving public uploads to private storage](packages/cms/docs/media/migrate-to-private.md) before deploying.
+
+- [Core](packages/core/docs/README.md) provides admin authentication, request guards, connection pooling and migrations.
+- [UI](packages/ui/docs/README.md) provides the React components, layout, language and theme used by both products.
+
+## Contributing
+
+[Set Up the Workspace](maintainers/README.md) / [Run the Product Checks](maintainers/README.md#test-a-product) / [Security Review](maintainers/security-review.md) / [MIT License](LICENSE)

@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "paths": {
+      "@/*": ["./src/*", "./src/*.js"],
+      "next/navigation": ["./node_modules/next/navigation.d.ts"],
+      "next/headers": ["./node_modules/next/headers.d.ts"]
+    },
+    "target": "ES2022",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "skipLibCheck": true,
+    "declaration": true,
+    "noEmitOnError": true,
+    "verbatimModuleSyntax": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  "exclude": ["src/**/*.test.*"]
+}

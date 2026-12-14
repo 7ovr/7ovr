@@ -1,4 +1,6 @@
 export default {
+  // The optimizer must never cache a session-dependent media response.
+  images: { localPatterns: [{ pathname: "/public-images/**" }] },
   serverExternalPackages: ["better-auth", "pg", "sharp"],
   async rewrites() {
     return [

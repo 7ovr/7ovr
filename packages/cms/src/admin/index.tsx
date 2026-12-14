@@ -1,0 +1,636 @@
+"use client";
+import { responses } from "@/admin/responses";
+import { TableToolbarActions } from "@7ovr/ui/table-toolbar";
+import { maxPasswordLength } from "@7ovr/core/limits";
+import { useAdminLanguage, type AdminLanguage } from "@/admin/i18n";
+import {
+  useSearchPrivacy,
+  useWorkspaceTitle,
+  WorkspaceBrand,
+  WorkspaceNavigation,
+  WorkspaceHeader,
+  WorkspacePane,
+  WorkspaceStatus,
+  WorkspaceBreadcrumbs,
+  WorkspaceError,
+} from "@7ovr/ui/workspace";
+import { workspacePath, type WorkspaceBase } from "@7ovr/ui/workspace-path";
+import { AdminProvider, useAdminUI, useAdminPreferences } from "@7ovr/ui/provider";
+import { WorkspaceRoot } from "@7ovr/ui/shell";
+import type { AdminBrand } from "@7ovr/ui/brand";
+import { SignIn, AccountMenu } from "@7ovr/ui/account";
+import { languageLabel } from "@/admin/language-select";
+import { indexCollections, publicationSummary } from "@/admin/collection-index";
+import { publicUrl, seoFields } from "@/admin/seo";
+import { DocumentEditor, type DocumentView } from "@/admin/document-editor";
+import { WarningAlert } from "@7ovr/ui/alert";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronDownIcon, FileTextIcon, NewspaperIcon, PlusIcon } from "lucide-react";
+
+import { CollectionTable } from "@/admin/collection-table";
+import { LibraryDialog } from "@/admin/library-dialog";
+import {
+  defaultList,
+  readList,
+  writeList,
+  readCollection,
+  writeCollection,
+  type ListLocation,
+} from "@/admin/collection-location";
+import { Button } from "@7ovr/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@7ovr/ui/dropdown-menu";
+import { Spinner } from "@7ovr/ui/spinner";
+import {
+  api,
+  endpoint,
+  label,
+  pathLabel,
+  languageName,
+  message,
+  post,
+  RequestError,
+  type Catalog,
+  type Kind,
+  type Row,
+} from "@/admin/client";
+import { DiscardDialog } from "@/admin/discard-dialog";
+import { previewPathname } from "@/admin/preview";
+
+function historyPosition() {
+  const browser = window as Window & { navigation?: { currentEntry?: { index: number } } };
+  return browser.navigation?.currentEntry?.index ?? window.history.state?.cmsPosition ?? 0;
+}
+
+const kinds = ["pages", "posts"] as const;
+
+const kindIcons = { pages: FileTextIcon, posts: NewspaperIcon };
+
+export function CollectionLinks({
+  basePath = "/admin",
+  collections = kinds,
+}: { basePath?: WorkspaceBase; collections?: readonly Kind[] } = {}) {
+  const { lang } = useAdminUI();
+  const pl = lang === "pl";
+  return (
+    <WorkspaceNavigation
+      label={pl ? "Kolekcje" : "Collections"}
+      groups={collections.map((key) => ({
+        key,
+        label: pl ? (key === "pages" ? "Strony" : "Wpisy") : label(key),
+        icon: kindIcons[key],
+        href: workspacePath(basePath, key),
+      }))}
+    />
+  );
+}
+
+export interface AdminProps {
+  searchInUrl?: boolean;
+  basePath?: WorkspaceBase;
+  pageNames?:
+    | "title"
+    | "path"
+    | ((page: { model: string; path?: string; locale: string }) => string | undefined);
+  defaultLanguage?: AdminLanguage;
+  fieldTranslations?: Partial<Record<AdminLanguage, Readonly<Record<string, string>>>>;
+  brand?: AdminBrand;
+  previewPath?: string;
+  navigation?: ReactNode;
+}
+
+export type { AdminLanguage } from "@/admin/i18n";
+export function Admin({ defaultLanguage = "en", ...props }: AdminProps = {}) {
+  const { language, themeKey, changeLanguage } = useAdminPreferences("cms", defaultLanguage);
+  return (
+    <AdminProvider lang={language} storageKey={themeKey}>
+      <Workspace {...props} changeInterfaceLanguage={changeLanguage} />
+    </AdminProvider>
+  );
+}
+function Workspace({
+  fieldTranslations,
+  brand,
+  searchInUrl = false,
+  basePath,
+  pageNames = "title",
+  previewPath,
+  navigation,
+  changeInterfaceLanguage,
+}: AdminProps & { changeInterfaceLanguage: (value: AdminLanguage) => void }) {
+  useSearchPrivacy(searchInUrl);
+  const { t, uiLanguage } = useAdminLanguage();
+  const preview = useMemo(() => previewPathname(previewPath), [previewPath]);
+  const [catalog, setCatalog] = useState<Catalog | null>(null),
+    [login, setLogin] = useState(false),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const [kind, setKind] = useState<Kind>("pages"),
+    [entryId, setEntryId] = useState<string | null>(null),
+    [locale, setLocale] = useState("");
+
+  const [session, setSession] = useState(0);
+  const [dirty, setDirty] = useState(false),
+    [leaving, setLeaving] = useState<(() => void) | null>(null);
+
+  const [view, setView] = useState<DocumentView>("content");
+  const [list, setList] = useState(defaultList);
+  const content = useRef<HTMLElement>(null);
+  useEffect(() => {
+    content.current?.scrollTo(0, 0);
+  }, [kind, entryId, list.page, list.pageSize]);
+  const position = useRef(0);
+  const replay = useRef(false);
+  useWorkspaceTitle(login ? t("Sign in") : catalog ? t(label(kind)) : null, brand);
+
+  function restoreLocation(data: Catalog) {
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get("entry");
+    const row = id ? data.entries.find((item) => item.id === id) : undefined;
+    const collection = readCollection(url, basePath);
+    const available = kinds.filter((key) => Object.keys(data.site[key] ?? {}).length);
+    const language = url.searchParams.get("locale");
+    const tab = url.searchParams.get("tab");
+    const nextView =
+      row &&
+      (tab === "preview" ||
+        tab === "history" ||
+        (tab === "seo" && seoFields(data.site[row.kind]?.[row.model] ?? {}).length))
+        ? tab
+        : "content";
+    setView(nextView);
+    const nextKind =
+      row?.kind ?? available.find((key) => key === collection) ?? available[0] ?? "pages";
+    setKind(nextKind);
+    setList(readList(url.searchParams, nextKind));
+    setEntryId(row?.id ?? null);
+    setLocale(
+      language && data.site.locales.includes(language) ? language : data.site.defaultLocale,
+    );
+    if (!row) url.searchParams.delete("entry");
+    if (nextView === "content") url.searchParams.delete("tab");
+    if (basePath) writeCollection(url, nextKind, basePath);
+    writeLocation(url, true);
+  }
+
+  function writeLocation(url: URL, replace: boolean) {
+    if (url.href === window.location.href) return;
+    if (!replace) position.current++;
+    window.history[replace ? "replaceState" : "pushState"](
+      { ...window.history.state, cmsPosition: position.current },
+      "",
+      url,
+    );
+  }
+
+  function changeList(next: ListLocation, replace = false) {
+    const url = new URL(window.location.href);
+    writeList(url.searchParams, searchInUrl ? next : { ...next, q: "" });
+    writeLocation(url, replace);
+    setList(next);
+  }
+
+  function routeUrl(
+    nextKind: Kind,
+    id: string | null,
+    language: string,
+    nextView: DocumentView = "content",
+  ) {
+    const url = new URL(window.location.href);
+    if (nextView === "content") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", nextView);
+    writeCollection(url, nextKind, basePath);
+    if (id) url.searchParams.set("entry", id);
+    else url.searchParams.delete("entry");
+    if (language && language !== catalog?.site.defaultLocale)
+      url.searchParams.set("locale", language);
+    else url.searchParams.delete("locale");
+    if (kind !== nextKind) writeList(url.searchParams, defaultList);
+    return url;
+  }
+
+  function navigate(
+    nextKind: Kind,
+    id: string | null,
+    language: string,
+    nextView: DocumentView = "content",
+    replace = false,
+  ) {
+    writeLocation(routeUrl(nextKind, id, language, nextView), replace);
+    if (kind !== nextKind) setList(defaultList);
+    setView(nextView);
+    setKind(nextKind);
+    setEntryId(id);
+    setLocale(language);
+    setError("");
+  }
+
+  useEffect(() => {
+    position.current = historyPosition();
+    window.history.replaceState({ ...window.history.state, cmsPosition: position.current }, "");
+  }, []);
+  useEffect(() => {
+    if (!catalog) return;
+    function onPop() {
+      const next = historyPosition();
+      const delta = next - position.current;
+      if (!delta && !replay.current) return;
+      const params = new URLSearchParams(window.location.search);
+      const sameDraft =
+        entryId !== null &&
+        entryId === params.get("entry") &&
+        locale === (params.get("locale") ?? catalog!.site.defaultLocale);
+      if (!sameDraft && (dirty || busy) && !replay.current) {
+        window.history.go(-delta);
+        if (!busy)
+          setLeaving(() => () => {
+            replay.current = true;
+            window.history.go(delta);
+          });
+        return;
+      }
+      replay.current = false;
+      position.current = next;
+      if (!sameDraft) setDirty(false);
+      setError("");
+      restoreLocation(catalog!);
+    }
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [catalog, dirty, busy, entryId, locale]);
+
+  function report(e: unknown) {
+    if (e instanceof RequestError && e.status === 401) {
+      setLogin(true);
+      setError(
+        catalog && !login ? t("Your session expired. Sign in to continue editing.") : t(message(e)),
+      );
+      return;
+    }
+    setError(t(message(e)));
+  }
+  async function refresh(restoreRoute = true) {
+    const data = await api(responses.catalog, endpoint);
+    setCatalog(data);
+    if (restoreRoute) restoreLocation(data);
+    return data;
+  }
+  useEffect(() => {
+    refresh().catch((e) => {
+      report(e);
+      if (e instanceof RequestError && e.status === 401) setError("");
+    });
+  }, []);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  function guard(action: () => void) {
+    if (dirty) setLeaving(() => action);
+    else action();
+  }
+  function openCollection(next: Kind) {
+    if (next === kind && !entryId) return;
+    guard(() => {
+      setDirty(false);
+      navigate(next, null, locale);
+    });
+  }
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (e) {
+      report(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function create(model: string) {
+    void run(async () => {
+      const id = await post(responses.created, { operation: "create", kind, model });
+      await refresh();
+      navigate(kind, id, locale);
+    });
+  }
+
+  const collections = useMemo(() => indexCollections(catalog?.entries ?? []), [catalog?.entries]);
+  const signIn = (
+    <SignIn
+      passwordId="cms-password"
+      maxLength={maxPasswordLength}
+      changeInterfaceLanguage={changeInterfaceLanguage}
+      brand={brand}
+      error={error}
+      busy={busy}
+      onSubmit={(password) =>
+        void run(async () => {
+          await post(responses.signedIn, { password }, "/api/cms/auth/password");
+          await refresh();
+          setLogin(false);
+          setSession((value) => value + 1);
+        })
+      }
+    />
+  );
+  if (login && !catalog) return signIn;
+  if (!catalog)
+    return (
+      <WorkspaceStatus
+        className="cms-root"
+        brand={brand}
+        error={error}
+        description={t("Preparing your workspace and loading the pages and posts you can edit.")}
+        onRetry={() => void run(async () => void (await refresh()))}
+      />
+    );
+
+  const site = catalog.site;
+  const collection = collections[kind];
+  const documents = Array.from(collection.values(), (document) => document.row);
+  const collator = new Intl.Collator(uiLanguage, { numeric: true, sensitivity: "base" });
+  const compareRows = (a: Row, b: Row) => collator.compare(display(a).text, display(b).text);
+  documents.sort(compareRows);
+  const postModels = Object.keys(site.posts ?? {});
+  const [firstModel] = postModels;
+  const entry = entryId ? (collection.get(entryId)?.row ?? null) : null;
+  function display(row: Row, nameLocale: string = uiLanguage) {
+    const document = collections[row.kind].get(row.id)!;
+    const translated = document.scopes.get(locale)?.title;
+    const fallback = document.fallbackTitle;
+    const path = document.scopes.get(site.defaultLocale)?.path || document.scopes.get(locale)?.path;
+    let pageName;
+    if (row.kind === "pages") {
+      if (typeof pageNames === "function")
+        pageName = pageNames({
+          model: row.model,
+          ...(path != null && { path }),
+          locale: nameLocale,
+        });
+      if (!pageName) {
+        if (site.hostPages?.includes(row.model)) pageName = label(row.model);
+        else if (path === "/") pageName = t("Home");
+        else if (pageNames === "path" && path) pageName = pathLabel(path);
+      }
+    }
+    return {
+      pageName,
+      text:
+        pageName ||
+        translated ||
+        fallback ||
+        t("Untitled {{model}}", { model: label(row.model).toLowerCase() }),
+      translated: Boolean(translated),
+    };
+  }
+  return (
+    <>
+      {login && signIn}
+      <WorkspaceRoot
+        hidden={login}
+        className="cms-root cms-workspace"
+        sidebar={
+          <>
+            <WorkspaceBrand brand={brand} />
+            <WorkspaceNavigation
+              label={t("Collections")}
+              current={kind}
+              busy={busy}
+              onSelect={openCollection}
+              groups={kinds
+                .filter((k) => Object.keys(site[k] ?? {}).length)
+                .map((k) => ({
+                  key: k,
+                  label: t(label(k)),
+                  icon: kindIcons[k],
+                  href: routeUrl(k, null, locale).href,
+                }))}
+            />
+            {navigation}
+          </>
+        }
+      >
+        <WorkspacePane ref={content} aria-label={t(label(kind))}>
+          <WorkspaceHeader>
+            {entry && (
+              <WorkspaceBreadcrumbs
+                label={t("Breadcrumb")}
+                disabled={busy}
+                parents={[{ label: t(label(kind)), onClick: () => openCollection(kind) }]}
+                current={display(entry, locale).text}
+              />
+            )}
+            <AccountMenu
+              changeInterfaceLanguage={changeInterfaceLanguage}
+              busy={busy}
+              onSignOut={() =>
+                guard(
+                  () =>
+                    void run(async () => {
+                      await post(responses.signedOut, {}, "/api/cms/auth/sign-out");
+                      changeList(defaultList, true);
+                      setCatalog(null);
+                      setLogin(true);
+                      navigate(kind, null, locale, "content", true);
+                      setDirty(false);
+                    }),
+                )
+              }
+            />
+          </WorkspaceHeader>
+          {catalog.pendingRefreshes?.length > 0 && (
+            <WarningAlert
+              title={t("Publication updated. Site refresh pending.")}
+              description={t("The public site may still show its previous version.")}
+            >
+              <div className="flex max-h-32 flex-wrap gap-2 overflow-y-auto">
+                {catalog.pendingRefreshes.map(({ entryId, locale, title }) => (
+                  <Button
+                    key={entryId + "/" + (locale ?? "")}
+                    size="sm"
+                    disabled={busy || login}
+                    onClick={() =>
+                      void run(async () => {
+                        await post(responses.done, {
+                          operation: "refresh",
+                          scope: { entryId, locale },
+                        });
+                        await refresh(false);
+                      })
+                    }
+                  >
+                    {t("Retry {{scope}} refresh", {
+                      scope:
+                        title +
+                        " / " +
+                        (locale ? languageName(locale, uiLanguage) : t("All languages")),
+                    })}
+                  </Button>
+                ))}
+              </div>
+            </WarningAlert>
+          )}
+          {error && (
+            <WorkspaceError message={error} dismiss={t("Dismiss")} onDismiss={() => setError("")} />
+          )}
+          {entry ? (
+            <DocumentEditor
+              linkTargets={Object.values(collections)
+                .flatMap((collection) =>
+                  Array.from(collection.values()).flatMap(({ row, scopes }) => {
+                    const path = scopes.get(locale)?.publicPath;
+                    return path ? [{ id: row.id, title: display(row, locale).text, path }] : [];
+                  }),
+                )
+                .sort((a, b) => collator.compare(a.title, b.title))}
+              fieldTranslations={fieldTranslations?.[uiLanguage]}
+              view={view}
+              setView={(tab) => navigate(kind, entry.id, locale, tab)}
+              pageName={display(entry, locale).pageName}
+              key={entry.id}
+              session={session}
+              previewPath={preview}
+              row={entry}
+              scopes={collection.get(entry.id)!.scopes}
+              site={site}
+              locale={locale}
+              busy={busy || login}
+              leaving={leaving !== null}
+              setBusy={setBusy}
+              setDirty={setDirty}
+              changeLocale={(next) =>
+                guard(() => {
+                  setDirty(false);
+                  navigate(kind, entry.id, next, view);
+                })
+              }
+              guard={guard}
+              report={report}
+              clearError={() => setError("")}
+              refresh={() => refresh(false)}
+            />
+          ) : (
+            <CollectionTable
+              key={kind}
+              busy={busy}
+              onUnpublish={(entryId, locale, revision) =>
+                void run(async () => {
+                  try {
+                    await post(responses.published, {
+                      operation: "unpublish",
+                      scope: { entryId, locale },
+                      revision,
+                    });
+                  } finally {
+                    await refresh();
+                  }
+                })
+              }
+              onDelete={(id) =>
+                void run(async () => {
+                  await post(responses.deleted, {
+                    operation: "deletePost",
+                    entryId: id,
+                  });
+                  await refresh();
+                })
+              }
+              list={list}
+              onChange={changeList}
+              kind={kind}
+              locale={locale}
+              data={documents.map((row) => {
+                const title = display(row);
+                const scopes = collection.get(row.id)!.scopes;
+                const languages = site.locales.filter((code) => scopes.get(code)?.revision);
+                const publication = publicationSummary(scopes, languages);
+                const path = scopes.get(locale)?.path;
+                return {
+                  id: row.id,
+                  title: title.text,
+                  translated: title.translated,
+                  path:
+                    path && !(row.kind === "pages" && site.hostPages?.includes(row.model))
+                      ? publicUrl(site, locale, path, "")
+                      : "",
+                  model: label(row.model),
+                  liveTranslations: languages.flatMap((code) => {
+                    const scope = scopes.get(code);
+                    return scope?.liveRevision && scope.revision !== null
+                      ? [{ code, name: languageLabel(code, uiLanguage), revision: scope.revision }]
+                      : [];
+                  }),
+                  languages: languages.map((code) => ({
+                    code,
+                    name: languageLabel(code, uiLanguage),
+                  })),
+                  publicationStatus: publication.label,
+                  publication: t(publication.label, {
+                    live: publication.live,
+                    total: publication.total,
+                  }),
+                };
+              })}
+              onOpen={(id, view) => {
+                navigate(kind, id, locale, view);
+              }}
+            >
+              {kind === "posts" && (
+                <TableToolbarActions>
+                  <LibraryDialog view="trash" locale={locale} refresh={refresh} disabled={busy} />
+                  {postModels.length > 1 ? (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger render={<Button data-grow="" disabled={busy} />}>
+                        <PlusIcon />
+                        {t("Create Post")}
+                        <ChevronDownIcon />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuGroup>
+                          <DropdownMenuLabel>{t("Post type")}</DropdownMenuLabel>
+                          {postModels.map((model) => (
+                            <DropdownMenuItem key={model} onClick={() => create(model)}>
+                              {label(model)}
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuGroup>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : (
+                    <Button
+                      data-grow=""
+                      disabled={busy || !firstModel}
+                      onClick={() => firstModel && create(firstModel)}
+                    >
+                      {busy ? <Spinner /> : <PlusIcon />}
+                      {t("Create Post")}
+                    </Button>
+                  )}
+                </TableToolbarActions>
+              )}
+            </CollectionTable>
+          )}
+        </WorkspacePane>
+        <DiscardDialog
+          open={leaving !== null}
+          onKeepEditing={() => setLeaving(null)}
+          onDiscard={() => {
+            const action = leaving;
+            setLeaving(null);
+            action?.();
+          }}
+        />
+      </WorkspaceRoot>
+    </>
+  );
+}

@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { Client } from "pg";
 import { hashEditorPassword, openEditor } from "@7ovr/cms/editor";
 import { migrate, openStore } from "@7ovr/cms/postgres";
+import { migrate as migrateCrm } from "@7ovr/crm";
 import { site } from "./site.mjs";
 import { checkAdmin } from "./admin-flow.mjs";
 
@@ -36,6 +37,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
   });
   database.searchParams.set("options", "-c search_path=" + schema);
   await migrate(database.href);
+  await migrateCrm(database.href, { sharedAuth: true });
   const store = openStore(site, database.href);
   const entryId = await store.createEntry("pages", "home");
   const articleId = await store.createEntry("posts", "article");
@@ -126,6 +128,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
     assert.equal((await post("/api/cms/edit", save, cookie)).status, 409);
     assert.equal((await fetch(origin + "/api/cms/edit")).status, 401);
     await heading("/", "pl", "Witamy");
+    assert.ok((await markup("/blog")).includes('<a href="/">Witamy</a>'));
     const published = await post(
       "/api/cms/edit",
       { operation: "publish", scope, revision: await saved.json() },
@@ -133,6 +136,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
     );
     assert.equal(published.status, 200);
     await heading("/", "pl", "Nowa oferta");
+    assert.ok((await markup("/blog")).includes('<a href="/">Nowa oferta</a>'));
     await heading("/en", "en", "Welcome");
     async function markup(path) {
       const response = await fetch(origin + path);

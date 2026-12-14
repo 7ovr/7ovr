@@ -1,0 +1,314 @@
+import { z } from "zod";
+import { createAdminAuth, type AuthorizeAdmin } from "@7ovr/core/auth";
+import { openDatabase, type Pool } from "@7ovr/core/postgres";
+import {
+  AccessError,
+  BodyTooLargeError,
+  BodyTimeoutError,
+  createOriginGuard,
+  rateLimitAddress,
+  type ClientAddress,
+  type TrafficPolicy,
+  createRequestGate,
+  privateJson as json,
+  readBody,
+} from "@7ovr/core/security";
+import { defineForms, localPath, type Forms } from "@/forms";
+import {
+  folder,
+  command,
+  pageSizes,
+  inboxStatus,
+  submissionSort,
+  contactSort,
+  historySort,
+  direction,
+} from "@/contract";
+import {
+  acceptAttempt,
+  change,
+  countUnread,
+  contactProfile,
+  get,
+  list,
+  listContacts,
+  removeContact,
+  purgeArchived,
+  type ArchiveCleanup,
+  saveSubmission,
+  type RateLimit,
+} from "@/postgres";
+import { InvalidInput, parseAnswers, readInput } from "@/submission";
+
+export { defineForms, type FormValues, type Form, type Field, type Forms } from "@/forms";
+export { migrate } from "@/postgres";
+
+const attempts = z.number().int().positive().max(2147483647);
+const rateLimits = z.strictObject({
+  sitePerMinute: attempts.default(60),
+  clientPerMinute: attempts.default(5),
+});
+export type CrmOptions = {
+  rateLimit?: Partial<RateLimit>;
+  origin?: string;
+  secret?: string;
+  clientAddress?: ClientAddress;
+  traffic?: TrafficPolicy;
+} & ({ pool: Pool; databaseUrl?: never } | { pool?: never; databaseUrl?: string }) &
+  (
+    | {
+        authorizeAdmin: AuthorizeAdmin;
+        passwordHash?: never;
+      }
+    | { authorizeAdmin?: never; passwordHash?: string }
+  );
+
+function required(value: string | undefined, name: string) {
+  if (!value) throw new Error("Missing " + name);
+  return value;
+}
+
+const cursorSchema = z.tuple([z.iso.datetime(), z.uuid()]);
+
+export function createCrm<const F extends Forms>(definitions: F, options: CrmOptions = {}) {
+  const forms = defineForms(definitions);
+  const admit = createRequestGate("submission", options.traffic);
+  const rateLimit = rateLimits.parse(options.rateLimit === undefined ? {} : options.rateLimit);
+  if (options.pool !== undefined && options.databaseUrl !== undefined)
+    throw new Error("Provide either a database URL or a pool");
+  if (options.authorizeAdmin && options.passwordHash !== undefined)
+    throw new Error("Choose one admin authentication mode");
+  if (Object.hasOwn(options, "authorizeAdmin") && typeof options.authorizeAdmin !== "function")
+    throw new Error("Expected the CMS authorizeAdmin function");
+  const emailFields = Object.fromEntries(
+    Object.entries(forms).map(([name, form]) => [
+      name,
+      Object.entries(form.fields)
+        .filter(([, field]) => field.type === "email")
+        .map(([key]) => key),
+    ]),
+  );
+  const messageFields = Object.fromEntries(
+    Object.entries(forms).map(([name, form]) => {
+      const fields = Object.entries(form.fields);
+      const message =
+        fields.find(
+          ([key, field]) =>
+            key.toLowerCase() === "message" && (field.type === "text" || field.type === "textarea"),
+        ) ?? fields.find(([, field]) => field.type === "textarea");
+      return [name, message?.[0] ?? null];
+    }),
+  );
+  const mode = options.authorizeAdmin ? "cms" : "crm";
+  let database: ReturnType<typeof openDatabase> | undefined;
+  function pool() {
+    database ??= openDatabase(
+      options.pool ?? required(options.databaseUrl ?? process.env.DATABASE_URL, "DATABASE_URL"),
+    );
+    return database.pool;
+  }
+  function origin() {
+    // Shared installs follow the CMS public origin, never an incoming Host header.
+    const production = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    const fallback =
+      mode === "cms" ? (production ? "https://" + production : process.env.CMS_ORIGIN) : undefined;
+    return required(options.origin ?? process.env.SITE_URL ?? fallback, "SITE_URL");
+  }
+  function secret() {
+    const value = required(options.secret ?? process.env.BETTER_AUTH_SECRET, "BETTER_AUTH_SECRET");
+    if (value.length < 32) throw new Error("Expected a secret of at least 32 characters");
+    return value;
+  }
+  let standalone: ReturnType<typeof createAdminAuth> | undefined;
+  function auth() {
+    return (standalone ??= createAdminAuth(pool(), {
+      namespace: "crm",
+      ...(options.traffic && { traffic: options.traffic }),
+      ...(options.clientAddress && { clientAddress: options.clientAddress }),
+      origin: origin(),
+      secret: secret(),
+      passwordHash: required(
+        options.passwordHash ?? process.env.CRM_ADMIN_PASSWORD_HASH,
+        "CRM_ADMIN_PASSWORD_HASH",
+      ),
+    }));
+  }
+
+  function submit(name: keyof F & string, settings: { successPath?: `/${string}` } = {}) {
+    const form = forms[name];
+    if (!Object.hasOwn(forms, name) || !form) throw new Error("Unknown form");
+    const path = settings.successPath;
+    if (path !== undefined) localPath(path);
+    return async function handler(request: Request): Promise<Response> {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      try {
+        const site = origin();
+        createOriginGuard(site)(request);
+        return await admit(request, async () => {
+          if (
+            !(await acceptAttempt(
+              pool(),
+              secret(),
+              rateLimitAddress(request, options.clientAddress),
+              rateLimit,
+            ))
+          )
+            return json({ error: "rate_limited" }, 429);
+          const input = await readInput(request);
+          if (!input.values.get("_website")) {
+            const answers = parseAnswers(form, input);
+            await saveSubmission(pool(), secret(), name, form.label, answers);
+          }
+          if (path && request.headers.get("accept") !== "application/json")
+            return new Response(null, {
+              status: 303,
+              headers: { location: new URL(path, site).href, "cache-control": "no-store" },
+            });
+          return json({ accepted: true }, 202);
+        });
+      } catch (error) {
+        if (error instanceof AccessError) return json({ error: "request_denied" }, error.status);
+        if (error instanceof BodyTimeoutError) return json({ error: "request_timeout" }, 408);
+        if (error instanceof BodyTooLargeError) return json({ error: "body_too_large" }, 413);
+        if (error instanceof InvalidInput)
+          return json(
+            {
+              error: "invalid_submission",
+              fields: Object.keys(error.fieldErrors),
+              fieldErrors: error.fieldErrors,
+            },
+            error.status,
+          );
+        return json({ error: "unavailable" }, 503);
+      }
+    };
+  }
+
+  async function adminHandler(request: Request): Promise<Response> {
+    if (request.method !== "GET" && request.method !== "POST")
+      return json({ error: "method_not_allowed" }, 405);
+    try {
+      createOriginGuard(origin())(request);
+      const authorize = options.authorizeAdmin ?? auth().authorize;
+      if ((await authorize(request, request.method)) !== undefined) throw new AccessError(403);
+      let search: string | undefined;
+      if (request.method === "POST") {
+        if (
+          request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !==
+          "application/json"
+        )
+          return json({ error: "expected_json" }, 415);
+        const body = await readBody(request, 1024);
+        const input = command.parse(JSON.parse(body.toString("utf8")));
+        if (input.action === "deleteContact") {
+          const removed = await removeContact(pool(), emailFields, input);
+          return removed ? json({ ok: true }) : json({ error: "contact_changed" }, 409);
+        }
+        if (input.action === "search") search = input.query;
+        else
+          return (await change(pool(), input))
+            ? json({ ok: true })
+            : json({ error: "not_found" }, 404);
+      }
+      const query = new URL(request.url).searchParams;
+      if (query.get("view") === "contact" && !search) {
+        const profile = await contactProfile(pool(), emailFields, z.uuid().parse(query.get("id")));
+        return profile ? json(profile) : json({ error: "not_found" }, 404);
+      }
+      if (query.has("view")) {
+        if (search || query.get("view") !== "unread")
+          return json({ error: "invalid_request" }, 400);
+        return json({ unread: await countUnread(pool()) });
+      }
+      const id = query.get("id");
+      if (id !== null) {
+        if (search) return json({ error: "invalid_request" }, 400);
+        const item = await get(pool(), z.uuid().parse(id), emailFields);
+        return item ? json(item) : json({ error: "not_found" }, 404);
+      }
+      const selected = query.get("form") ?? undefined;
+      if (selected !== undefined && !Object.hasOwn(forms, selected))
+        return json({ error: "unknown_form" }, 400);
+      const cursor = query.get("before");
+      const [time, key] = cursor === null ? [] : cursorSchema.parse(cursor.split("_"));
+      const selectedFolder = folder.parse(query.get("folder") ?? "inbox");
+      const pageSize = z.literal(pageSizes).parse(Number(query.get("pageSize") ?? 25));
+      const pageNumber = z
+        .int()
+        .min(1)
+        .max(1000000)
+        .parse(Number(query.get("page") ?? 1));
+      if (cursor && pageNumber !== 1) return json({ error: "invalid_request" }, 400);
+      const offset = (pageNumber - 1) * pageSize;
+      const before = time && key ? { time, id: key } : undefined;
+      const contact = query.has("contact") ? z.uuid().parse(query.get("contact")) : undefined;
+      if (contact && selectedFolder !== "contacts") return json({ error: "invalid_request" }, 400);
+      if (query.has("status") && selectedFolder !== "contacts")
+        return json({ error: "invalid_request" }, 400);
+      const columns = contact
+        ? historySort
+        : selectedFolder === "contacts"
+          ? contactSort
+          : submissionSort;
+      const sort = {
+        column: columns.parse(query.get("sort") ?? "received"),
+        direction: direction.parse(query.get("direction") ?? "desc"),
+      };
+      const page =
+        selectedFolder === "contacts"
+          ? await listContacts(
+              pool(),
+              emailFields,
+              messageFields,
+              contact,
+              selected,
+              before,
+              search,
+              pageSize,
+              inboxStatus.parse(query.get("status") ?? "all"),
+              sort,
+              offset,
+            )
+          : await list(
+              pool(),
+              selectedFolder,
+              selected,
+              before,
+              search,
+              pageSize,
+              sort,
+              emailFields,
+              offset,
+            );
+      return json({
+        ...page,
+        auth: mode,
+        forms: Object.entries(forms).map(([name, config]) => ({ name, label: config.label })),
+      });
+    } catch (error) {
+      if (error instanceof AccessError)
+        return json({ error: "request_denied", auth: mode }, error.status);
+      if (error instanceof BodyTimeoutError) return json({ error: "request_timeout" }, 408);
+      if (error instanceof BodyTooLargeError) return json({ error: "body_too_large" }, 413);
+      if (error instanceof SyntaxError || error instanceof z.ZodError)
+        return json({ error: "invalid_request" }, 400);
+      return json({ error: "unavailable" }, 503);
+    }
+  }
+  return {
+    submit,
+    purgeArchived: (policy: ArchiveCleanup) => purgeArchived(pool(), policy),
+    adminHandler,
+    async authHandler(request: Request) {
+      if (options.authorizeAdmin) return json({ error: "not_found" }, 404);
+      try {
+        return await auth().handler(request);
+      } catch {
+        return json({ error: "unavailable" }, 503);
+      }
+    },
+    async close() {
+      await database?.close();
+    },
+  };
+}
