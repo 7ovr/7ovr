@@ -1,4 +1,10 @@
-import { BodyTooLargeError, readBody } from "@7ovr/core/security";
+import type { AuthorizeAdmin } from "@7ovr/core/auth";
+import {
+  BodyTimeoutError,
+  BodyTooLargeError,
+  readBody,
+  privateJson as json,
+} from "@7ovr/core/security";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { RevisionConflict, type openStore } from "@/postgres/index";
@@ -9,6 +15,11 @@ import { EditorAccessError, type EditorOptions } from "@/editor/options";
 const scope = z.object({ entryId: z.uuid(), locale: z.string().min(1).nullable() });
 const revision = z.number().int().nonnegative();
 const operation = z.discriminatedUnion("operation", [
+  z.object({
+    operation: z.literal("searchImages"),
+    query: z.string().max(255),
+    offset: z.int().min(0).max(2147483647),
+  }),
   z.object({ operation: z.literal("deletePage"), entryId: z.uuid() }),
   z.object({ operation: z.literal("deletePost"), entryId: z.uuid() }),
   z.object({ operation: z.literal("recoverPost"), entryId: z.uuid() }),
@@ -29,9 +40,6 @@ const operation = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("restore"), scope, revision, publication: revision }),
 ]);
 
-function json(data: unknown, status = 200) {
-  return Response.json(data, { status, headers: { "cache-control": "private, no-store" } });
-}
 function definitions(group: SiteConfig["pages"]) {
   return Object.fromEntries(
     Object.entries(group ?? {}).map(([name, fields]) => [name, fieldDefinitions(fields)]),
@@ -76,7 +84,7 @@ export async function unpublishPost(
 export function createAdminHandler(
   config: SiteConfig,
   store: ReturnType<typeof openStore>,
-  authorize: (request: Request, method: "GET" | "POST") => Promise<void>,
+  authorize: AuthorizeAdmin,
   upload: (request: Request) => Promise<unknown>,
   onPublished?: EditorOptions["onPublished"],
 ) {
@@ -102,6 +110,8 @@ export function createAdminHandler(
       const query = new URL(request.url).searchParams;
       if (request.method === "GET") {
         const view = query.get("view") ?? "entries";
+        if (view === "images" && query.has("search"))
+          return json({ error: "Use POST for image searches." }, 400);
         if (view === "trash" || view === "images") {
           const offset = z.coerce
             .number()
@@ -111,7 +121,7 @@ export function createAdminHandler(
             .parse(query.get("offset") ?? 0);
           const items =
             view === "images"
-              ? await store.listMedia(offset, query.get("search") ?? "")
+              ? await store.listMedia(offset)
               : await store.listTrashedPosts(query.get("locale") ?? config.defaultLocale, offset);
           return json({ items: items.slice(0, 24), more: items.length > 24 });
         }
@@ -154,6 +164,10 @@ export function createAdminHandler(
         (input.operation === "create" && input.kind === "pages")
       )
         throw new EditorAccessError(403);
+      if (input.operation === "searchImages") {
+        const items = await store.listMedia(input.offset, input.query);
+        return json({ items: items.slice(0, 24), more: items.length > 24 });
+      }
       if (input.operation === "deletePost") {
         const token = onPublished && randomUUID();
         await store.trashPost(input.entryId, token);
@@ -198,6 +212,7 @@ export function createAdminHandler(
           { error: error.status === 401 ? "Sign in to continue." : "Request denied." },
           error.status,
         );
+      if (error instanceof BodyTimeoutError) return json({ error: "Request timed out." }, 408);
       if (error instanceof BodyTooLargeError)
         return json({ error: "Editor request exceeds 4 MiB." }, 413);
       if (error instanceof RevisionConflict)

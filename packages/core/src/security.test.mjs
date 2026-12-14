@@ -3,12 +3,30 @@ import { test } from "node:test";
 import {
   AccessError,
   BodyTooLargeError,
+  BodyTimeoutError,
   createOriginGuard,
+  createRequestGate,
   normalizeClientAddress,
+  rateLimitAddress,
+  privateJson,
+  vercelClientAddress,
   readBody,
 } from "@7ovr/core/security";
 
 const origin = "https://admin.example.test";
+
+test("rate limit buckets respect trusted IPv4 addresses and IPv6 network boundaries", () => {
+  const request = new Request(origin);
+  const key = (address) => rateLimitAddress(request, () => address);
+  assert.equal(key("::ffff:192.0.2.1"), "192.0.2.1");
+  assert.notEqual(key("192.0.2.1"), key("192.0.2.2"));
+  assert.equal(key("2001:db8::1"), "2001:db8:0:0::/64");
+  assert.equal(key("2001:db8::1"), key("2001:db8:0:0:abcd:ef12:3456:7890"));
+  assert.equal(key("::1"), key("::192.0.2.1"));
+  assert.notEqual(key("2001:db8::1"), key("2001:db8:0:1::1"));
+  assert.throws(() => key("invalid"), /trusted client/);
+  assert.equal(key(undefined), undefined);
+});
 
 test("admin origins require canonical HTTPS or loopback HTTP", () => {
   for (const url of [origin, "http://localhost:3000", "http://[::1]", "http://127.0.0.1"]) {
@@ -74,4 +92,83 @@ test("client counters use one address for equivalent IP representations", () => 
   assert.equal(normalizeClientAddress("2001:db8::1"), "2001:db8::1");
   for (const value of [undefined, "", "unknown", "192.0.2.1, 192.0.2.2"])
     assert.equal(normalizeClientAddress(value), undefined);
+});
+
+test("client address fallback only uses the Vercel header on Vercel", () => {
+  const prev = process.env.VERCEL;
+  try {
+    const headers = new Headers({
+      "x-vercel-forwarded-for": " ::ffff:192.0.2.1, 198.51.100.1",
+      "x-forwarded-for": "192.0.2.33",
+    });
+    delete process.env.VERCEL;
+    assert.equal(vercelClientAddress(headers), undefined);
+    process.env.VERCEL = "1";
+    assert.equal(vercelClientAddress(headers), "192.0.2.1");
+    headers.delete("x-vercel-forwarded-for");
+    assert.equal(vercelClientAddress(headers), undefined);
+  } finally {
+    if (prev === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prev;
+  }
+});
+test("private JSON never caches responses and only throttled responses carry retry timing", async () => {
+  for (const status of [200, 401, 409, 429]) {
+    const response = privateJson({ status }, status);
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    assert.equal(response.headers.get("retry-after"), status === 429 ? "60" : null);
+    assert.deepEqual(await response.json(), { status });
+  }
+});
+
+test("host admission fails closed and in-flight work is bounded and released", async () => {
+  const request = new Request(origin);
+  const denied = () => assert.fail("should not start");
+  assert.throws(() => createRequestGate("login", { concurrentLogins: 0 }));
+  for (const allow of [() => false, () => undefined, () => 1]) {
+    const response = await createRequestGate("login", { allow })(request, denied);
+    assert.equal(response.status, 429);
+    assert.equal(response.headers.get("retry-after"), "60");
+  }
+  const unavailable = await createRequestGate("login", {
+    allow() {
+      throw Error("offline");
+    },
+  })(request, denied);
+  assert.equal(unavailable.status, 503);
+  const gate = createRequestGate("submission", { concurrentSubmissions: 1 });
+  let release;
+  const first = gate(
+    request,
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+  );
+  assert.equal((await gate(request, denied)).status, 429);
+  release(new Response(null));
+  await first;
+  await assert.rejects(
+    gate(request, async () => {
+      throw new Error("failed");
+    }),
+  );
+  assert.equal((await gate(request, async () => new Response(null))).status, 200);
+});
+
+test("stalled streams are cancelled and never accepted as partial bodies", async () => {
+  let cancelled = false;
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array([1]));
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const request = new Request(origin, { method: "POST", body, duplex: "half" });
+  await assert.rejects(readBody(request, 128, 20), BodyTimeoutError);
+  assert.ok(cancelled);
+  assert.equal(body.locked, false);
 });

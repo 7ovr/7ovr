@@ -3,7 +3,10 @@ import { openDatabase, runMigrations, type Pool } from "@7ovr/core/postgres";
 
 const migrations = ["001-initial.sql", "002-trash-media.sql", "003-pending-refreshes.sql"];
 
-export async function migrate(source: string | Pool): Promise<void> {
+export async function migrate(
+  source: string | Pool,
+  progress?: (message: string) => void,
+): Promise<void> {
   const { pool, close } = openDatabase(source);
   try {
     const files = await Promise.all(
@@ -13,6 +16,36 @@ export async function migrate(source: string | Pool): Promise<void> {
       })),
     );
     await runMigrations(pool, "cms", files);
+    // Keep additive indexes out of the legacy CMS ledger so rollback still works.
+    await runMigrations(
+      pool,
+      "cms_media",
+      [
+        {
+          name: "001-live-images.sql",
+          sql: "",
+          online: {
+            previousDigest: "c11539e72444f70d2fbe9d8e44b676b82f76f3f0f1f73549c5df62a2e7bd1136",
+            indexes: [
+              `CREATE INDEX cms_history_image_ids ON cms_history USING gin
+        ((lower(jsonb_path_query_array(content, 'lax $.**.id')::text)::jsonb) jsonb_path_ops)`,
+            ],
+          },
+        },
+        {
+          name: "002-private-transfers.sql",
+          sql: `CREATE TABLE cms_media_transfers(
+        id uuid PRIMARY KEY REFERENCES cms_media(id), digest text NOT NULL, source_etag text NOT NULL,
+        source_host text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+      )`,
+        },
+        {
+          name: "003-responsive-images.sql",
+          sql: "ALTER TABLE cms_media ADD COLUMN variant_widths smallint[] NOT NULL DEFAULT '{}'",
+        },
+      ],
+      progress,
+    );
   } finally {
     await close();
   }

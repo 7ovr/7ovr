@@ -1,7 +1,13 @@
 import { createHmac } from "node:crypto";
 import { adminMigration } from "@7ovr/core/auth";
-import { openDatabase, runMigrations, transaction, type Pool } from "@7ovr/core/postgres";
-import type { Answer, Folder, Mutation } from "@/contract";
+import {
+  openDatabase,
+  runMigrations,
+  transaction,
+  consumeAttempts,
+  type Pool,
+} from "@7ovr/core/postgres";
+import type { Answer, Folder, Mutation, PageSize, DeleteContact, Sort } from "@/contract";
 
 const initial = {
   name: "001-inbox.sql",
@@ -23,10 +29,65 @@ const initial = {
   );`,
 };
 
-export async function migrate(source: string | Pool, options: { sharedAuth?: boolean } = {}) {
+// Store derived search data without tying historical records to a particular form schema.
+const directory = {
+  name: "002-directory.sql",
+  sql: `CREATE FUNCTION crm_sender_name(answers jsonb) RETURNS text
+    LANGUAGE sql IMMUTABLE STRICT AS $fn$ SELECT (SELECT coalesce(
+             max(value) FILTER (WHERE key IN ('name','fullname')),
+             nullif(concat_ws(' ',max(value) FILTER (WHERE key IN ('firstname','givenname')),
+                                   max(value) FILTER (WHERE key IN ('lastname','familyname','surname'))),'')
+           ) FROM (
+             SELECT lower(translate(answer->>'name','_-','')) AS key, nullif(trim(answer->>'value'),'') AS value
+             FROM jsonb_array_elements(answers) answer
+             WHERE jsonb_typeof(answer->'value')='string'
+           ) fields) $fn$;
+  CREATE FUNCTION crm_email_candidates(answers jsonb) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE STRICT AS $fn$
+    SELECT coalesce(jsonb_agg(jsonb_build_object('name',answer->>'name','value',lower(answer->>'value')) ORDER BY position),'[]'::jsonb)
+    FROM jsonb_array_elements(answers) WITH ORDINALITY AS a(answer,position)
+    WHERE jsonb_typeof(answer->'value')='string' AND length(answer->>'value')<=254
+      AND strpos(answer->>'value','@')>0
+    $fn$;
+  ALTER TABLE crm_submissions ADD COLUMN sender_name text, ADD COLUMN email_candidates jsonb,
+    ADD COLUMN archived_at timestamptz;
+  CREATE FUNCTION crm_sync_fields() RETURNS trigger LANGUAGE plpgsql AS $fn$
+  BEGIN
+    IF TG_OP='INSERT' OR OLD.answers IS DISTINCT FROM NEW.answers THEN
+      NEW.sender_name:=crm_sender_name(NEW.answers);
+      NEW.email_candidates:=crm_email_candidates(NEW.answers);
+    END IF;
+    NEW.archived_at:=CASE WHEN NEW.archived THEN coalesce(NEW.archived_at,clock_timestamp()) END;
+    RETURN NEW;
+  END $fn$;
+  CREATE TRIGGER crm_sync_fields BEFORE INSERT OR UPDATE OF answers,archived ON crm_submissions
+    FOR EACH ROW EXECUTE FUNCTION crm_sync_fields();`,
+  online: {
+    previousDigest: "ba9af89884734349d587ff287921f74513e927cf1d4f7f83e6772658bcf2f7bc",
+    batch: `WITH batch AS MATERIALIZED (
+      SELECT id FROM crm_submissions WHERE ($1::uuid IS NULL OR id>$1) AND email_candidates IS NULL
+      ORDER BY id LIMIT 500
+    ), updated AS (
+      UPDATE crm_submissions s SET sender_name=crm_sender_name(answers),email_candidates=crm_email_candidates(answers),
+        archived_at=CASE WHEN archived THEN coalesce(archived_at,clock_timestamp()) END
+      FROM batch WHERE s.id=batch.id AND s.email_candidates IS NULL
+    ) SELECT id FROM batch ORDER BY id DESC LIMIT 1`,
+    indexes: [
+      "CREATE INDEX crm_email_lookup ON crm_submissions USING gin(email_candidates jsonb_path_ops)",
+      "CREATE INDEX crm_unread_order ON crm_submissions(created_at DESC,id DESC) WHERE NOT archived AND NOT is_read",
+      "CREATE INDEX crm_received_order ON crm_submissions(created_at DESC,id DESC)",
+      "CREATE INDEX crm_archive_age ON crm_submissions(archived_at,id) WHERE archived",
+    ],
+  },
+};
+
+export async function migrate(
+  source: string | Pool,
+  options: { sharedAuth?: boolean; progress?: (message: string) => void } = {},
+) {
   const { pool, close } = openDatabase(source);
   try {
-    await runMigrations(pool, "crm", [initial]);
+    await runMigrations(pool, "crm", [initial, directory], options.progress);
     if (!options.sharedAuth) await runMigrations(pool, "crm_auth", [adminMigration("crm")]);
   } finally {
     await close();
@@ -36,8 +97,6 @@ export async function migrate(source: string | Pool, options: { sharedAuth?: boo
 function digest(secret: string, value: string) {
   return createHmac("sha256", secret).update(value).digest("hex");
 }
-
-class LimitReached extends Error {}
 
 export interface RateLimit {
   sitePerMinute: number;
@@ -50,29 +109,15 @@ export function acceptAttempt(
   address: string | undefined,
   rateLimit: RateLimit,
 ) {
-  return transaction(pool, async (client) => {
-    const limits: [string, number][] = [["site", rateLimit.sitePerMinute]];
-    if (address) limits.push(["client:" + digest(secret, address), rateLimit.clientPerMinute]);
-    for (const [key, limit] of limits) {
-      const result = await client.query<{ attempts: number }>(
-        `INSERT INTO crm_limits AS counter(key,attempts,expires_at) VALUES($1,1,now()+interval '1 minute')
-        ON CONFLICT(key) DO UPDATE SET
-          attempts=CASE WHEN counter.expires_at<=now() THEN 1 ELSE counter.attempts+1 END,
-          expires_at=CASE WHEN counter.expires_at<=now() THEN excluded.expires_at ELSE counter.expires_at END
-        WHERE counter.expires_at<=now() OR counter.attempts<$2
-        RETURNING attempts`,
-        [key, limit],
-      );
-      const counter = result.rows[0];
-      if (!counter) throw new LimitReached();
-      if (key === "site" && counter.attempts === 1)
-        await client.query("DELETE FROM crm_limits WHERE expires_at<=now()");
-    }
-    return true;
-  }).catch((error: unknown) => {
-    if (error instanceof LimitReached) return false;
-    throw error;
-  });
+  return consumeAttempts(
+    pool,
+    "crm",
+    "submission",
+    rateLimit.sitePerMinute,
+    address
+      ? { key: "client:" + digest(secret, address), limit: rateLimit.clientPerMinute }
+      : undefined,
+  );
 }
 
 export function saveSubmission(
@@ -105,6 +150,8 @@ type Row = {
   form: string;
   label: string;
   preview: string;
+  contactName: string | null;
+  senderEmail: string | null;
   createdAt: Date;
   read: boolean;
   archived: boolean;
@@ -116,38 +163,276 @@ export async function countUnread(pool: Pool) {
   return count.rows[0]?.total ?? 0;
 }
 
+function statusFlags(status: Exclude<Folder, "contacts">) {
+  return [
+    status === "all" ? null : status === "archived",
+    status === "read" || status === "unread" ? status === "read" : null,
+  ] as const;
+}
+
+function pageOrder(sort: Sort, source: "senders" | "ranked") {
+  const [time, id] = source === "ranked" ? ["$5", "$6"] : ["$4", "$5"];
+  const direction = sort.direction === "asc" ? "ASC" : "DESC";
+  const comparison = sort.direction === "asc" ? ">" : "<";
+  const fields = {
+    form: "lower(label)",
+    submission: "lower(coalesce(sender,email,preview))",
+    message: "lower(coalesce(message,''))",
+    status: "CASE WHEN archived THEN 2 WHEN is_read THEN 1 ELSE 0 END",
+    name: "lower(coalesce(contact_name,''))",
+    email: "email",
+    submissions: "submissions",
+    received: null,
+  } satisfies Record<Sort["column"], string | null>;
+  const field = fields[sort.column];
+  const keys = field ? [field, "created_at", "id"] : ["created_at", "id"];
+  const values = [time, id + "::uuid"];
+  if (field) values.unshift(`(SELECT ${field} FROM ${source} WHERE id=${id}::uuid)`);
+  return `AND (${time}::timestamptz IS NULL OR (${keys.join(",")}) ${comparison} (${values.join(",")}))
+ORDER BY ${keys.map((key) => key + " " + direction).join(", ")} LIMIT $7`;
+}
+
 export async function list(
   pool: Pool,
-  folder: Folder,
+  folder: Exclude<Folder, "contacts">,
   form: string | undefined,
   cursor: { time: string; id: string } | undefined,
   search: string | undefined,
+  pageSize: PageSize,
+  sort: Sort,
+  emailFields: Record<string, string[]>,
+  offset: number,
 ) {
+  const [archived, read] = statusFlags(folder);
   const [page, unread] = await Promise.all([
     pool.query<Row>(
-      `SELECT ${columns} FROM crm_submissions
-      WHERE archived=$1 AND ($2::text IS NULL OR form=$2)
-      AND (NOT $3::boolean OR NOT is_read)
-      AND ($4::timestamptz IS NULL OR (created_at,id)<($4,$5::uuid))
-      AND ($6::text IS NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(answers) answer WHERE strpos(lower(answer->>'value'),lower($6))>0))
-      ORDER BY created_at DESC,id DESC LIMIT 26`,
-      [folder === "archived", form, folder === "unread", cursor?.time, cursor?.id, search],
+      `WITH senders AS NOT MATERIALIZED (
+        SELECT id,form,label,created_at,is_read,archived,left(answers->0->>'value',140) AS preview,
+               sender_name AS sender, ${contactEmail("$8")} AS email FROM crm_submissions
+      WHERE ($1::boolean IS NULL OR archived=$1) AND ($2::text IS NULL OR form=$2)
+      AND ($3::boolean IS NULL OR is_read=$3)
+      ) SELECT id,form,label,preview,created_at AS "createdAt",is_read AS read,archived,
+               sender AS "contactName",email AS "senderEmail"
+        FROM senders WHERE ($6::text IS NULL OR strpos(lower(sender),lower($6))>0 OR strpos(email,lower($6))>0) ${pageOrder(sort, "senders")} OFFSET $9`,
+      [
+        archived,
+        form,
+        read,
+        cursor?.time,
+        cursor?.id,
+        search,
+        pageSize + 1,
+        JSON.stringify(emailFields),
+        offset,
+      ],
     ),
     countUnread(pool),
   ]);
-  const items = page.rows.slice(0, 25);
+  return paginate(page.rows, unread, pageSize);
+}
+
+function contactEmail(fields: "$1" | "$2" | "$8") {
+  // Most rows start with the actual sender address. Only expand the array when
+  // an earlier field contains an @ or the form definition has changed.
+  return `(CASE WHEN (${fields}::jsonb->form) ? (email_candidates->0->>'name')
+    THEN email_candidates->0->>'value'
+    ELSE (SELECT answer->>'value'
+      FROM jsonb_array_elements(email_candidates) WITH ORDINALITY AS a(answer,position)
+      WHERE (${fields}::jsonb->form) ? (answer->>'name')
+      ORDER BY position LIMIT 1)
+  END)`;
+}
+
+export async function removeContact(
+  pool: Pool,
+  emailFields: Record<string, string[]>,
+  command: DeleteContact,
+) {
+  const result = await pool.query(
+    `WITH matches AS (
+      SELECT id FROM crm_submissions WHERE email_candidates @> jsonb_build_array(jsonb_build_object('value',$2::text))
+        AND ${contactEmail("$1")}=$2 FOR UPDATE
+    )
+    DELETE FROM crm_submissions WHERE id IN (SELECT id FROM matches)
+      AND EXISTS (SELECT 1 FROM matches WHERE id=$3::uuid)
+      AND (SELECT count(*) FROM matches)=$4`,
+    [JSON.stringify(emailFields), command.email, command.id, command.submissions],
+  );
+  return result.rowCount === command.submissions;
+}
+
+export async function contactProfile(
+  pool: Pool,
+  emailFields: Record<string, string[]>,
+  id: string,
+) {
+  const result = await pool.query<{
+    email: string;
+    name: string | null;
+    company: string | null;
+    phone: string | null;
+    submissions: number;
+    lastSubmission: Date;
+  }>(
+    `WITH target AS MATERIALIZED (SELECT ${contactEmail("$1")} AS email FROM crm_submissions WHERE id=$2),
+    history AS (
+      SELECT id, created_at, answers, ${contactEmail("$1")} AS email, sender_name AS name
+      FROM crm_submissions WHERE email_candidates @> jsonb_build_array(jsonb_build_object('value',(SELECT email FROM target)))
+        AND ${contactEmail("$1")} = (SELECT email FROM target)
+    ), fields AS (
+      SELECT lower(translate(answer->>'name','_-','')) AS key, trim(answer->>'value') AS value,
+             created_at, id
+      FROM history CROSS JOIN LATERAL jsonb_array_elements(answers) answer
+      WHERE jsonb_typeof(answer->'value')='string' AND trim(answer->>'value') <> ''
+    )
+    SELECT email, name, count(*) OVER ()::int AS submissions, max(created_at) OVER () AS "lastSubmission",
+      (SELECT value FROM fields WHERE key IN ('company','companyname','organization','organisation')
+       ORDER BY created_at DESC,id DESC LIMIT 1) AS company,
+      (SELECT value FROM fields WHERE key IN ('phone','phonenumber','tel','telephone')
+       ORDER BY created_at DESC,id DESC LIMIT 1) AS phone
+    FROM history ORDER BY name IS NULL, created_at DESC, id DESC LIMIT 1`,
+    [JSON.stringify(emailFields), id],
+  );
+  return result.rows[0];
+}
+
+// For the default directory, identify the newest distinct senders first.
+// Expand only those contacts through the indexed email candidates. A short
+// sample (e.g. repeat senders) falls back to the full directory query.
+async function recentContacts(
+  pool: Pool,
+  fields: Record<string, string[]>,
+  pageSize: number,
+  offset: number,
+) {
+  const email = contactEmail("$1");
+  const { rows } = await pool.query<Row & { submissions: number; complete: boolean }>(
+    `
+    WITH recent AS MATERIALIZED (
+      SELECT id,form,created_at,label,is_read,archived,email_candidates FROM crm_submissions
+      ORDER BY created_at DESC,id DESC LIMIT 512
+    ), latest AS (
+      SELECT DISTINCT ON (address) * FROM (SELECT *,${email} AS address FROM recent) candidates
+      WHERE address IS NOT NULL ORDER BY address,created_at DESC,id DESC
+    ), page AS MATERIALIZED (
+      SELECT * FROM latest ORDER BY created_at DESC,id DESC LIMIT $2 OFFSET $3
+    )
+    SELECT (SELECT count(*)<512 FROM recent) AS complete,p.id,p.form,p.label,p.address AS preview,p.address AS "senderEmail",
+      p.created_at AS "createdAt",p.is_read AS read,p.archived, NULL::text AS message,
+      stats.submissions,stats.sender AS "contactName" FROM page p
+    CROSS JOIN LATERAL (
+      SELECT count(*) OVER ()::int AS submissions, sender_name AS sender
+      FROM crm_submissions
+      WHERE email_candidates @> jsonb_build_array(jsonb_build_object('value',p.address))
+        AND ${email}=p.address
+      ORDER BY sender_name IS NULL,created_at DESC,id DESC LIMIT 1
+    ) stats ORDER BY p.created_at DESC,p.id DESC`,
+    [JSON.stringify(fields), pageSize + 1, offset],
+  );
+  if (rows.length <= pageSize && !rows[0]?.complete) return null;
+  return rows.map(({ complete, ...row }) => {
+    // The sample's completeness is internal and must not enter the API response.
+    void complete;
+    return row;
+  });
+}
+
+export async function listContacts(
+  pool: Pool,
+  emailFields: Record<string, string[]>,
+  messageFields: Record<string, string | null>,
+  contact: string | undefined,
+  form: string | undefined,
+  cursor: { time: string; id: string } | undefined,
+  search: string | undefined,
+  pageSize: PageSize,
+  status: Exclude<Folder, "contacts">,
+  sort: Sort,
+  offset: number,
+) {
+  let knownUnread: number | undefined;
+  if (
+    !contact &&
+    !form &&
+    !cursor &&
+    !search &&
+    status === "all" &&
+    sort.column === "received" &&
+    sort.direction === "desc" &&
+    offset + pageSize < 512
+  ) {
+    const [rows, unread] = await Promise.all([
+      recentContacts(pool, emailFields, pageSize, offset),
+      countUnread(pool),
+    ]);
+    if (rows) return paginate(rows, unread, pageSize);
+    knownUnread = unread;
+  }
+  const [page, unread] = await Promise.all([
+    pool.query<Row & { submissions: number; contactName: string | null }>(
+      `WITH target AS MATERIALIZED (SELECT ${contactEmail("$1")} AS email FROM crm_submissions WHERE id=$2::uuid),
+       addresses AS NOT MATERIALIZED (
+        SELECT id, form, label, created_at, is_read, archived,
+          CASE WHEN $2::uuid IS NOT NULL THEN left(answers->0->>'value',140) END AS preview,
+          ${contactEmail("$1")} AS email,
+          CASE WHEN $2::uuid IS NOT NULL THEN (
+            SELECT left(answer->>'value',180) FROM jsonb_array_elements(answers) answer
+            WHERE answer->>'name'=($11::jsonb->>form) AND jsonb_typeof(answer->'value')='string'
+            LIMIT 1
+          ) END AS message,
+          sender_name AS sender
+        FROM crm_submissions
+        WHERE email_candidates <> '[]'::jsonb AND ($2::uuid IS NULL OR
+          email_candidates @> jsonb_build_array(jsonb_build_object('value',(SELECT email FROM target))))
+      ), contacts AS (
+        SELECT *, count(*) OVER (PARTITION BY email)::int AS submissions,
+          first_value(sender) OVER (PARTITION BY email ORDER BY sender IS NULL,created_at DESC,id DESC) AS contact_name
+        FROM addresses
+        WHERE email IS NOT NULL AND ($2::uuid IS NULL OR email=(SELECT email FROM target))
+      ), ranked AS (
+        SELECT *, row_number() OVER (PARTITION BY email ORDER BY created_at DESC,id DESC) AS rank
+        FROM contacts WHERE ($3::text IS NULL OR form=$3)
+          AND ($8::boolean IS NULL OR archived=$8) AND ($9::boolean IS NULL OR is_read=$9)
+          AND ($4::text IS NULL OR strpos(email,lower($4))>0 OR
+               strpos(lower(CASE WHEN $2 IS NULL THEN contact_name ELSE sender END),lower($4))>0)
+      )
+      SELECT id, form, label, message, CASE WHEN $2 IS NULL THEN email ELSE preview END AS preview,
+        created_at AS "createdAt", is_read AS read, archived, submissions, email AS "senderEmail",
+        CASE WHEN $2 IS NULL THEN contact_name ELSE sender END AS "contactName"
+      FROM ranked WHERE ($2 IS NOT NULL OR rank=1)
+      ${pageOrder(sort, "ranked")} OFFSET $10`,
+      [
+        JSON.stringify(emailFields),
+        contact,
+        form,
+        search,
+        cursor?.time,
+        cursor?.id,
+        pageSize + 1,
+        ...statusFlags(status),
+        offset,
+        JSON.stringify(messageFields),
+      ],
+    ),
+    knownUnread ?? countUnread(pool),
+  ]);
+  return paginate(page.rows, unread, pageSize);
+}
+
+function paginate(rows: Row[], unread: number, pageSize: PageSize) {
+  const items = rows.slice(0, pageSize);
   const last = items.at(-1);
   return {
     items,
     unread,
-    next: page.rows.length > 25 && last ? last.createdAt.toISOString() + "_" + last.id : null,
+    next: rows.length > pageSize && last ? last.createdAt.toISOString() + "_" + last.id : null,
   };
 }
 
-export async function get(pool: Pool, id: string) {
+export async function get(pool: Pool, id: string, emailFields: Record<string, string[]>) {
   const result = await pool.query<Row & { answers: Answer[] }>(
-    `SELECT ${columns},answers FROM crm_submissions WHERE id=$1`,
-    [id],
+    `SELECT ${columns},answers,sender_name AS "contactName",${contactEmail("$2")} AS "senderEmail" FROM crm_submissions WHERE id=$1`,
+    [id, JSON.stringify(emailFields)],
   );
   return result.rows[0];
 }
@@ -156,9 +441,42 @@ export async function change(pool: Pool, command: Mutation) {
   const statements = {
     read: "UPDATE crm_submissions SET is_read=true WHERE id=$1",
     unread: "UPDATE crm_submissions SET is_read=false WHERE id=$1",
-    archive: "UPDATE crm_submissions SET archived=true WHERE id=$1",
-    restore: "UPDATE crm_submissions SET archived=false WHERE id=$1",
+    archive:
+      "UPDATE crm_submissions SET archived=true,archived_at=coalesce(archived_at,clock_timestamp()) WHERE id=$1",
+    restore: "UPDATE crm_submissions SET archived=false,archived_at=NULL WHERE id=$1",
     delete: "DELETE FROM crm_submissions WHERE id=$1",
   };
   return (await pool.query(statements[command.action], [command.id])).rowCount === 1;
+}
+
+export interface ArchiveCleanup {
+  olderThanDays: number;
+  limit?: number;
+  apply?: boolean;
+}
+
+export async function purgeArchived(
+  pool: Pool,
+  { olderThanDays, limit = 100, apply = false }: ArchiveCleanup,
+) {
+  if (
+    !Number.isSafeInteger(olderThanDays) ||
+    olderThanDays < 1 ||
+    olderThanDays > 36500 ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > 1000 ||
+    typeof apply !== "boolean"
+  )
+    throw new RangeError("Invalid archive cleanup policy");
+  const eligible = `SELECT id FROM crm_submissions WHERE archived AND
+    archived_at < now() - $1::int * interval '24 hours' ORDER BY archived_at,id LIMIT $2`;
+  const result = await pool.query(
+    apply
+      ? `WITH eligible AS (${eligible} FOR UPDATE SKIP LOCKED)
+       DELETE FROM crm_submissions WHERE id IN (SELECT id FROM eligible) RETURNING id`
+      : eligible,
+    [olderThanDays, limit],
+  );
+  return { matched: result.rows.length, deleted: apply ? result.rows.length : 0 };
 }

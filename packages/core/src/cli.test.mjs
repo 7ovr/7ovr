@@ -6,9 +6,9 @@ import { join } from "node:path";
 import test from "node:test";
 
 test("CLI database configuration uses the environment, local override, then default file", async (t) => {
-  const cwd = await mkdtemp(join(tmpdir(), "cms-cli-"));
+  const cwd = await mkdtemp(join(tmpdir(), "7ovr-cli-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  const module = new URL("../../dist/postgres/env.js", import.meta.url).href;
+  const module = import.meta.resolve("@7ovr/core/cli");
   function resolve(value) {
     const env = { ...process.env };
     if (value) env.DATABASE_URL = value;

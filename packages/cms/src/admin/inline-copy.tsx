@@ -1,6 +1,6 @@
 export function InlineCode({ children }: { children: string }) {
   return (
-    <code className="box-decoration-clone bg-muted px-1 py-0.5 font-mono text-[0.875em] font-medium text-foreground wrap-anywhere">
+    <code className="box-decoration-clone bg-muted px-1 py-0.5 text-[0.875em] font-medium text-foreground wrap-anywhere">
       {children.startsWith("https://") || children.startsWith("http://")
         ? children.split(/(?<=[/-])(?!\/)/).map((part, index) => (
             <span key={index}>

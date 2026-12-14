@@ -1,69 +1,85 @@
-import { createHmac } from "node:crypto";
+import { maxPasswordLength } from "@/limits";
+import { randomBytes, createHmac } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthEndpoint } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { z } from "zod";
 import type { Pool } from "pg";
-import { transaction } from "@/postgres";
+import { consumeAttempts, openDatabase } from "@/postgres";
 import { validateNamespace } from "@/namespace";
 import {
   AccessError,
   BodyTooLargeError,
+  BodyTimeoutError,
   createOriginGuard,
-  normalizeClientAddress,
+  rateLimitAddress,
+  type ClientAddress,
+  type TrafficPolicy,
+  createRequestGate,
   readBody,
 } from "@/security";
 export { adminMigration } from "@/admin-migration";
 
+export type AuthorizeAdmin = ReturnType<typeof createAdminAuth>["authorize"];
+
 export interface AdminCredentials {
+  clientAddress?: ClientAddress;
+  traffic?: TrafficPolicy;
   origin: string;
   passwordHash: string;
   secret: string;
 }
 
 export async function hashAdminPassword(password: string): Promise<string> {
-  if (typeof password !== "string" || !password || password.length > 1024)
+  if (typeof password !== "string" || !password || password.length > maxPasswordLength)
     throw new Error("Expected a password between 1 and 1024 characters");
   return hashPassword(password);
 }
 
+export async function generateAdminCredentials(password = randomBytes(24).toString("base64url")) {
+  return {
+    password,
+    passwordHash: await hashAdminPassword(password),
+    secret: randomBytes(32).toString("hex"),
+  };
+}
+
 function denied(status: number) {
-  return new Response(null, { status, headers: { "cache-control": "no-store" } });
+  return new Response(null, {
+    status,
+    headers: { "cache-control": "no-store", ...(status === 429 ? { "retry-after": "60" } : {}) },
+  });
 }
 
 async function limitPasswordAttempts(
   pool: Pool,
   namespace: string,
   secret: string,
-  headers: Headers | undefined,
+  address: string | undefined,
+  siteLimit: number,
+  clientLimit: number,
 ) {
-  const table = namespace + "_login_limits";
-  const buckets: [string, number][] = [["site", 60]];
-  const address =
-    process.env.VERCEL === "1"
-      ? normalizeClientAddress(headers?.get("x-vercel-forwarded-for")?.split(",", 1)[0]?.trim())
-      : undefined;
-  if (address) buckets.push([createHmac("sha256", secret).update(address).digest("hex"), 10]);
-  await transaction(pool, async (client) => {
-    await client.query("DELETE FROM " + table + " WHERE expires_at <= now()");
-    for (const [key, limit] of buckets) {
-      const attempt = await client.query(
-        `INSERT INTO ${table}(key,attempts,expires_at) VALUES ($1,1,now()+interval '1 minute')
-        ON CONFLICT(key) DO UPDATE SET attempts=${table}.attempts+1
-        WHERE ${table}.attempts<$2 RETURNING attempts`,
-        [key, limit],
-      );
-      if (!attempt.rowCount) throw new APIError("TOO_MANY_REQUESTS");
-    }
-  });
+  return consumeAttempts(
+    pool,
+    namespace,
+    "login",
+    siteLimit,
+    address
+      ? { key: createHmac("sha256", secret).update(address).digest("hex"), limit: clientLimit }
+      : undefined,
+  );
 }
 
 export function createAdminAuth(pool: Pool, options: AdminCredentials & { namespace: string }) {
   const { namespace, origin, passwordHash, secret } = options;
   validateNamespace(namespace);
-  if (!pool || typeof pool.connect !== "function" || typeof pool.query !== "function")
-    throw new Error("Expected a PostgreSQL pool");
+  openDatabase(pool);
+  const siteLimit = options.traffic?.loginsPerMinute ?? 60;
+  const clientLimit = options.traffic?.clientLoginsPerMinute ?? 10;
+  if ([siteLimit, clientLimit].some((n) => !Number.isSafeInteger(n) || n < 1 || n > 2147483647))
+    throw new RangeError("Invalid login limit");
+  const login = createRequestGate("login", options.traffic);
   const basePath = "/api/" + namespace + "/auth";
   const checkOrigin = createOriginGuard(origin);
   if (
@@ -104,9 +120,11 @@ export function createAdminAuth(pool: Pool, options: AdminCredentials & { namesp
         endpoints: {
           sharedPassword: createAuthEndpoint(
             "/password",
-            { method: "POST", body: z.object({ password: z.string().min(1).max(1024) }) },
+            {
+              method: "POST",
+              body: z.object({ password: z.string().min(1).max(maxPasswordLength) }),
+            },
             async (ctx) => {
-              await limitPasswordAttempts(pool, namespace, secret, ctx.headers);
               if (!(await verifyPassword({ hash: passwordHash, password: ctx.body.password })))
                 throw new APIError("UNAUTHORIZED");
               const user = await ctx.context.internalAdapter.findUserById("site-editor");
@@ -134,25 +152,55 @@ export function createAdminAuth(pool: Pool, options: AdminCredentials & { namesp
           [basePath + "/password", basePath + "/sign-out"].includes(path)) ||
         (request.method === "GET" && path === basePath + "/get-session");
       if (!allowed) return denied(404);
-      if (request.body) {
-        try {
-          const bytes = await readBody(request, 16 * 1024);
-          request = new Request(request.url, {
-            method: request.method,
-            headers: request.headers,
-            body: new Uint8Array(bytes),
-            signal: request.signal,
-          });
-        } catch (error) {
-          if (error instanceof BodyTooLargeError) return denied(413);
-          throw error;
+      const signingIn = path === basePath + "/password";
+      const handle = async () => {
+        let address: string | undefined;
+        if (signingIn) {
+          try {
+            address = rateLimitAddress(request, options.clientAddress);
+          } catch {
+            return denied(503);
+          }
         }
-      }
-      const response = await auth.handler(request);
-      response.headers.set("Cache-Control", "no-store");
-      return response;
+        if (request.body) {
+          try {
+            const bytes = await readBody(request, 16 * 1024);
+            request = new Request(request.url, {
+              method: request.method,
+              headers: request.headers,
+              body: new Uint8Array(bytes),
+              signal: request.signal,
+            });
+          } catch (error) {
+            if (error instanceof BodyTimeoutError) return denied(408);
+            if (error instanceof BodyTooLargeError) return denied(413);
+            throw error;
+          }
+        }
+        if (signingIn) {
+          try {
+            if (
+              !(await limitPasswordAttempts(
+                pool,
+                namespace,
+                secret,
+                address,
+                siteLimit,
+                clientLimit,
+              ))
+            )
+              return denied(429);
+          } catch {
+            return denied(503);
+          }
+        }
+        const response = await auth.handler(request);
+        response.headers.set("Cache-Control", "no-store");
+        return response;
+      };
+      return signingIn ? login(request, handle) : handle();
     },
-    async authorize(request: Request, method: "GET" | "POST") {
+    async authorize(request: Request, method: "GET" | "POST"): Promise<void> {
       checkOrigin(request);
       if ((method !== "GET" && method !== "POST") || request.method !== method)
         throw new AccessError(405);

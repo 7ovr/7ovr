@@ -17,11 +17,11 @@ Set these variables in an untracked `.env.local` or the deployment environment:
 | `DATABASE_URL` | The site's PostgreSQL connection string                      |
 | `SITE_URL`     | The site's canonical origin, such as `http://localhost:3000` |
 
-Set `SITE_URL` before running `next build`, even locally. On [Neon](https://neon.com/docs/connect/connect-securely), set `sslmode=verify-full` in `DATABASE_URL` to make certificate verification explicit and avoid the PostgreSQL driver's SSL mode warning.
+Set `SITE_URL` before running `next build`, even locally. Use a [PostgreSQL connection string](https://unpkg.com/@7ovr/core/dist/docs/postgres/pools-and-migrations.html#private-database-access) with verified TLS, or loopback for local development. Use a direct connection for migrations.
 
 Run `npx cms-migrate` from the site to create the CMS tables. A successful run prints `CMS database is up to date.`
 
-The CMS lazily opens a single connection pool for public reads, editing, authentication and uploads. If the site already manages a PostgreSQL pool, pass it with `createCms(config, { pool })`. The caller owns that pool. The migration and route commands still read `DATABASE_URL`.
+The CMS lazily opens a single connection pool for public reads, editing, authentication and uploads. If the site already manages a pool created by `connect()` from `@7ovr/core/postgres`, pass it with `createCms(config, { pool })`. The caller owns that pool. The migration and route commands still read `DATABASE_URL`.
 
 ## 2. Define Content
 
@@ -117,6 +117,20 @@ export default function AdminPage() {
 }
 ```
 
+### Give each collection its own URL
+
+The single-page setup above works at `/admin`. To use `/admin/pages` and `/admin/posts`, set `<Admin basePath="/admin" />` in the same page and add these two files. Both reuse the same editor and credentials.
+
+`src/app/admin/pages/page.tsx` and `src/app/admin/posts/page.tsx`
+
+```tsx
+export { default, metadata } from "../page";
+```
+
+Keep `/admin` as the entry point. After sign-in the editor selects the first configured collection. Existing links such as `/admin?collection=posts` open the matching path and keep the search, language, document and tab. A custom mount such as `/studio` needs the matching `basePath` and child routes. Leave the prop unset if the host serves only one page. The tab title combines the localized collection name and `brand.name`, for example `Pages - Tall Order`.
+
+### Register the editor handlers
+
 `src/app/api/cms/auth/[...path]/route.ts`
 
 ```ts
@@ -135,7 +149,7 @@ export const GET = cms.adminHandler;
 export const POST = cms.adminHandler;
 ```
 
-Image uploads need storage: a local directory during development or a Vercel Blob store when hosted. [Local Image Storage](../media/local-development.md)
+Image uploads need storage: a local directory during development or a private Vercel Blob store when hosted. Both require the [image route](../media/local-development.md)
 
 ## 5. Publish the First Translation
 
@@ -212,8 +226,12 @@ export default async function Layout({ children, params }: LayoutProps<"/[[...cm
 
 If your client also needs contact messages, [Set Up the CRM](https://unpkg.com/@7ovr/crm/dist/docs/auth/share-cms-access.html) on the same origin. Keep the existing CMS credentials and auth routes. Pass `cms.authorizeAdmin` to the CRM and run `npx crm-migrate --shared-auth` alongside `npx cms-migrate`. Signing out of either admin ends the shared session.
 
-Once you mount the inbox at `/admin/inbox`, import `{ InboxLink }` from `@7ovr/crm/admin` and add `navigation={<InboxLink />}` to the CMS `<Admin />` to show the unread count. Keep your existing preview and branding props. If Next.js owns a separate `/contact` page, add `contact(?:/|$)|` immediately after `(?!` in the proxy matcher above. A form embedded in a CMS page can keep the existing matcher.
+With both products mounted under `/admin`, import `{ FolderLinks }` from `@7ovr/crm/admin` and add `navigation={<FolderLinks />}` to the CMS `<Admin />`. This adds Inbox and Contacts with a live unread count. On the CRM side, import `{ CollectionLinks }` from `@7ovr/cms/admin` and pass `navigation={<CollectionLinks />}`. For a single-page CRM install, use `navigation={<InboxLink />}` from `@7ovr/crm/admin` instead. If Next.js owns a separate `/contact` page, add `contact(?:/|$)|` immediately after `(?!` in the proxy matcher above. A form embedded in a CMS page can keep the existing matcher.
 
 ## Name Pages in the Editor
 
 The editor labels pages by title. Use `<Admin pageNames="path" />` to label them by path instead, such as **Work / Ferrow** for `/work/ferrow`. For custom names, a client component can pass `pageNames({ model, path, locale })` and return `undefined` to keep the default. The collection uses the interface language and the document uses its editing language. Posts always use their article titles.
+
+## Search privacy
+
+Admin searches stay in memory and clear on reload. Image search uses an authenticated POST body. Other list filters still appear in the URL. You can explicitly use `<Admin searchInUrl />` for shareable document searches. The resulting `q` value can appear in history, logs and analytics. Avoid this setting on sites that handle sensitive information. Set `Referrer-Policy: no-referrer` on all admin pages and exclude them from analytics.

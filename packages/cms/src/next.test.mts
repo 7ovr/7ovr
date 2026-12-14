@@ -12,6 +12,7 @@ export const cms = createCms({
 });
 
 export async function checkFields() {
+  const srcSet: string | undefined = (await cms.media([]))[0]?.srcSet;
   const page = await cms.read(Promise.resolve({ cmsPath: ["pl"] }), "pages", "homepage");
   const post = await cms.read("/blog/hello", "posts", "article");
   const legacy = await cms.read("/", "pages.homepage");
@@ -29,6 +30,7 @@ export async function checkFields() {
   const headline: string | undefined =
     resolved.model === "homepage" ? resolved.content.title : undefined;
   return {
+    srcSet,
     title,
     priority,
     legacyTitle,

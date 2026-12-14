@@ -1,6 +1,6 @@
 # Share CMS Access
 
-Use this setup when the editor, inbox and public forms share one origin. Your CMS version must expose `cms.authorizeAdmin`. If you set `CMS_ORIGIN`, it must match `SITE_URL` for this example. The single administrator gains access to both products.
+Use this setup when the editor, inbox and public forms share one origin. Your CMS version must expose `cms.authorizeAdmin`. Set `SITE_URL` to the canonical origin. When it is absent, shared forms follow the CMS fallback to `https://` plus `VERCEL_PROJECT_PRODUCTION_URL`, then `CMS_ORIGIN`. If you set `CMS_ORIGIN`, it must match the chosen site origin for this example. Standalone CRM installations still require `SITE_URL` or an explicit `origin`. The single administrator gains access to both products.
 
 Keep the existing `CMS_ADMIN_PASSWORD_HASH`, `BETTER_AUTH_SECRET` and CMS auth routes. Run `npx crm-migrate --shared-auth` to create the inbox and rate-limit tables. Continue running CMS migrations separately. Sharing the database alone keeps sign-ins independent.
 
@@ -13,6 +13,14 @@ import { forms } from "@/lib/forms";
 
 export const crm = createCrm(forms, { authorizeAdmin: cms.authorizeAdmin });
 ```
+
+For a shared sidebar, mount the CMS at `/admin`, `/admin/pages` and `/admin/posts`, and the CRM at `/admin/inbox` and [`/admin/contacts`](../routing/next-integration.md#give-contacts-its-own-url). Each pair of child routes can reuse its product’s admin page.
+
+- On the CMS page, import `FolderLinks` from `@7ovr/crm/admin` and render `<Admin basePath="/admin" navigation={<FolderLinks />} />`.
+- On the CRM page, import `CollectionLinks` from `@7ovr/cms/admin` and render `<Admin basePath="/admin" navigation={<CollectionLinks />} />`. If the site only has pages, pass `collections={["pages"]}` to `CollectionLinks`.
+- For a custom mount, pass the same `basePath` to the admin and the links.
+
+For single-page installs, keep the existing routes.
 
 - In the CMS admin page, import `{ InboxLink }` from `@7ovr/crm/admin` and add `navigation={<InboxLink />}` to the existing `<Admin />`. Pass `href` for a custom inbox path. The badge fetches only the unread count on mount, on return to the tab and once a minute while visible. Use a plain link if you prefer no count.
 - In the CRM inbox page, add `navigation={<a href="/admin">Content</a>}` to `<Admin />`.

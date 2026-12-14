@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { randomBytes } from "node:crypto";
-import { hashAdminPassword } from "@7ovr/core/auth";
+import { generateAdminCredentials } from "@7ovr/core/auth";
+import { maxPasswordLength } from "@7ovr/core/limits";
 
 const args = process.argv.slice(2);
 if (args.length && (args.length !== 1 || args[0] !== "--stdin")) {
@@ -12,13 +12,16 @@ if (supplied) {
   process.stdin.setEncoding("utf8");
   for await (const chunk of process.stdin) {
     password += chunk;
-    if (password.length > 1026) throw new Error("Password exceeds 1024 characters");
+    if (password.length > maxPasswordLength + 2)
+      throw new Error("Password exceeds 1024 characters");
   }
   password = password.replace(/\r?\n$/, "");
-} else {
-  password = randomBytes(24).toString("base64url");
 }
-const passwordHash = await hashAdminPassword(password);
-if (!supplied) console.log("Editor password: " + password);
-console.log("CMS_ADMIN_PASSWORD_HASH=" + passwordHash);
-console.log("BETTER_AUTH_SECRET=" + randomBytes(32).toString("hex"));
+if (supplied && Array.from(password).length < 15)
+  console.warn(
+    "Use a unique password of at least 15 characters or let cms-credentials generate one.",
+  );
+const result = await generateAdminCredentials(supplied ? password : undefined);
+if (!supplied) console.log("Editor password: " + result.password);
+console.log("CMS_ADMIN_PASSWORD_HASH=" + result.passwordHash);
+console.log("BETTER_AUTH_SECRET=" + result.secret);

@@ -4,7 +4,7 @@ The inbox uses React 19 and React DOM 19. You can mount it in an existing React 
 
 ## Configure the Server
 
-Install `@7ovr/crm` in both the app and server if they use separate manifests. Set `DATABASE_URL` to your PostgreSQL connection string and `SITE_URL` to your public origin. Use HTTPS in production or a loopback address such as `http://localhost:3000` for development.
+Install `@7ovr/crm` in both the app and server if they use separate manifests. Set `DATABASE_URL` to a [PostgreSQL connection string](https://unpkg.com/@7ovr/core/dist/docs/postgres/pools-and-migrations.html#private-database-access) and `SITE_URL` to your public origin. Use HTTPS in production or a loopback address such as `http://localhost:3000` for development.
 
 For standalone access, run `npx crm-credentials` once and save the password in a password manager. Set `CRM_ADMIN_PASSWORD_HASH` and `BETTER_AUTH_SECRET` from its output in the server environment. Run `npx crm-migrate` before starting the server.
 
@@ -34,5 +34,7 @@ export default function InboxPage() {
   return <Admin />;
 }
 ```
+
+For separate routes, render `<Admin basePath="/admin" />` at both `/admin/inbox` and `/admin/contacts`. Configure your host to serve the app when either URL is loaded directly. The default single-page setup keeps the folder in the query string.
 
 Open the inbox in a signed-out browser. The sign-in screen should appear. Submit a contact message, sign in and open it. After signing out, a GET to `/api/crm/inbox` should return HTTP 401.

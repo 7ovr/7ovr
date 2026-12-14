@@ -4,7 +4,17 @@ Run `npx cms-migrate` against the site's `DATABASE_URL` before starting an updat
 
 ## Check the Blob Dependency
 
-The CMS pins `@vercel/blob` to `2.4.0` for token-based uploads. This version avoids the CLI configuration dependency that installed a second copy of Zod affected by [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5). Keep your existing `BLOB_READ_WRITE_TOKEN` and media URLs.
+The CMS pins `@vercel/blob` to `2.4.0` for token-based uploads. This version avoids the CLI configuration dependency that installed a second copy of Zod affected by [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5). For new uploads, the token must belong to a private store.
+
+## Upgrade image delivery
+
+Use a [PostgreSQL connection string](https://unpkg.com/@7ovr/core/dist/docs/postgres/pools-and-migrations.html#private-database-access) and run the command on a direct or session-pooled connection. The migration role needs the database’s `TEMPORARY` privilege for [index verification and recovery](https://unpkg.com/@7ovr/core/dist/docs/postgres/pools-and-migrations.html#online-upgrades). The image lookup index builds concurrently. Its separate `cms_media_migrations` history keeps the original CMS ledger readable by older versions. Rerun the same command after interruption.
+
+Run `npx cms-migrate` before deploying responsive image support. The migration adds a list of available widths to each media record. Existing images keep their URLs and need no backfill. Render [responsive images](../media/local-development.md#responsive-images) to use the smaller files generated on new uploads.
+
+New installs can go straight to [Image Storage](../media/local-development.md). Existing local installations must pass the request to `readMedia` for editor previews. Sites with public Blob objects must follow [Move images to private storage](../media/migrate-to-private.md) before reopening image delivery. The CMS hides unmigrated URLs.
+
+## Check site overrides
 
 If you added a site-level Zod override for the CMS, check whether another dependency still needs it. For npm, run the following in the site after upgrading.
 

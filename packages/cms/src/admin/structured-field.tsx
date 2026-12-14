@@ -57,7 +57,7 @@ export function StructuredField(props: Props) {
   if (field.type === "group" && field.rowLabel)
     return (
       <details className="border-b">
-        <summary id={fieldId(name)} className="cursor-pointer py-3 font-medium">
+        <summary id={fieldId(name)} className="cursor-pointer max-md:min-h-11 py-3 font-medium">
           {caption(value, title)}
         </summary>
         {errors[name] && <FieldError>{t(errors[name])}</FieldError>}
@@ -93,7 +93,7 @@ export function StructuredField(props: Props) {
           {rows.map((row, index) => (
             <div key={row.id} className="border-b">
               <details>
-                <summary className="cursor-pointer py-2 font-medium">
+                <summary className="cursor-pointer max-md:min-h-11 py-2 font-medium">
                   {caption(row, title + " " + (index + 1))}
                 </summary>
                 {children(name + "." + row.id)}

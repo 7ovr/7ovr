@@ -20,8 +20,8 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@7ovr/ui/dialog";
-import { ClearFieldButton } from "@/admin/clear-field-button";
-import { Empty, EmptyTitle } from "@7ovr/ui/empty";
+import { SearchInput } from "@7ovr/ui/search-input";
+import { EmptyState } from "@7ovr/ui/empty-state";
 import { Separator } from "@7ovr/ui/separator";
 import {
   InputGroup,
@@ -206,30 +206,12 @@ function DestinationSearch({
   return (
     <>
       <div className="px-4 py-2">
-        <InputGroup>
-          <InputGroupAddon>
-            <SearchIcon aria-hidden="true" />
-          </InputGroupAddon>
-          <InputGroupInput
-            ref={searchInput}
-            type="search"
-            className="min-w-0 pr-8 [&::-webkit-search-cancel-button]:appearance-none"
-            aria-label={t("Search pages and posts")}
-            placeholder={t("Search pages and posts")}
-            value={search}
-            onChange={(event) => updateSearch(event.target.value)}
-          />
-          {search && (
-            <ClearFieldButton
-              field={t("Search pages and posts")}
-              className="right-0"
-              onClick={() => {
-                updateSearch("");
-                searchInput.current?.focus();
-              }}
-            />
-          )}
-        </InputGroup>
+        <SearchInput
+          inputRef={searchInput}
+          label={t("Search pages and posts")}
+          value={search}
+          onChange={updateSearch}
+        />
       </div>
       <Separator />
       <div
@@ -250,16 +232,27 @@ function DestinationSearch({
             >
               <FileTextIcon aria-hidden="true" className="text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate">{target.title}</span>
-              <span className="max-w-[48%] truncate font-mono text-xs font-normal text-muted-foreground">
+              <span className="max-w-[48%] truncate text-xs font-normal text-muted-foreground">
                 {target.path}
               </span>
               {target.id === selected && <CheckIcon aria-hidden="true" />}
             </Button>
           ))}
           {!matches.length && (
-            <Empty role="status">
-              <EmptyTitle>{t("No matching destinations")}</EmptyTitle>
-            </Empty>
+            <EmptyState compact icon={SearchIcon} title={t("No matching destinations")}>
+              {search && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    updateSearch("");
+                    searchInput.current?.focus();
+                  }}
+                >
+                  {t("Clear search")}
+                </Button>
+              )}
+            </EmptyState>
           )}
           {hasMore && (
             <Button

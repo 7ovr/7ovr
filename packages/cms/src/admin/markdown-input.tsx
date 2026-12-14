@@ -303,11 +303,11 @@ export function MarkdownInput(props: Props) {
     editor.focus();
   }
   return (
-    <div className="min-w-0 border border-input bg-[var(--ovr-control)] focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
+    <div className="@container min-w-0 border border-input bg-[var(--ovr-control)] focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
       <div
         role="toolbar"
         aria-label={t("Markdown formatting")}
-        className="flex items-center gap-0.5 border-b bg-muted p-1"
+        className="flex flex-wrap items-center gap-0.5 border-b bg-muted p-1 max-md:[&>button]:flex-1 @max-[330px]:[&>button]:flex-[1_0_22%]"
       >
         <TooltipProvider delay={300}>
           {commands.map(({ Icon, label, run }) => (

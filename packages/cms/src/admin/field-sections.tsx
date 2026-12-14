@@ -69,7 +69,7 @@ export function FieldSections({
       data-field-layout={scope}
       className={
         items.length > 1
-          ? "grid min-w-0 gap-5 xl:grid-cols-[17rem_minmax(0,1fr)] xl:gap-0"
+          ? "grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-[17rem_minmax(0,1fr)] xl:gap-0"
           : "min-w-0"
       }
     >
@@ -123,7 +123,13 @@ export function FieldSections({
               }}
             >
               <SelectTrigger id={id} className="w-full">
-                <SelectValue />
+                <SelectValue className="min-w-0">
+                  {(value: string | null) => (
+                    <span className="min-w-0 truncate">
+                      {items.find((item) => item.value === value)?.label}
+                    </span>
+                  )}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent alignItemWithTrigger={false}>
                 <SelectGroup>

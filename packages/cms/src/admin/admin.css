@@ -43,6 +43,11 @@
   overflow-wrap: anywhere;
   line-height: 1.6;
 }
+@media (pointer: coarse) {
+  .cms-root .cms-markdown-body {
+    font-size: max(1rem, 16px);
+  }
+}
 .cms-markdown-body > * + * {
   margin-top: 0.75em;
 }
@@ -102,53 +107,4 @@
 
 .cms-root .cms-save-status[data-loading] {
   animation: cms-loading-status 0s 180ms backwards;
-}
-
-.cms-collections-nav [data-slot="button"]:focus-visible {
-  border-color: transparent;
-  box-shadow: none;
-  outline: 2px solid var(--ring);
-  outline-offset: -3px;
-}
-
-@media (max-width: 39.99rem) {
-  .cms-document-table,
-  .cms-document-table :is(thead, tbody) {
-    display: block;
-  }
-  .cms-document-table colgroup {
-    display: none;
-  }
-  .cms-document-table thead tr {
-    display: flex;
-    flex-wrap: wrap;
-    padding: 0.25rem 0.75rem;
-    gap: 0 0.75rem;
-  }
-  .cms-document-table thead th {
-    height: auto;
-    padding: 0;
-  }
-  .cms-document-table[data-collection="posts"] thead th:last-child {
-    display: none;
-  }
-  .cms-document-table tbody tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.75rem;
-  }
-  .cms-document-table tbody td {
-    min-width: 0;
-    padding: 0;
-  }
-  .cms-document-table tbody td:first-child,
-  .cms-document-table[data-collection="pages"] tbody td,
-  .cms-document-table[data-collection="posts"] tbody td:last-child {
-    grid-column: 1 / -1;
-  }
-  .cms-document-table tbody td:first-child button {
-    overflow-wrap: break-word;
-  }
 }

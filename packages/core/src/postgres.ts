@@ -1,18 +1,34 @@
 import { createHash } from "node:crypto";
 import { Pool, type PoolClient } from "pg";
 import { validateNamespace } from "@/namespace";
+import { runOnline, type OnlineSteps } from "@/online";
+import { postgresSocket } from "@/postgres-socket";
 
 export type { Pool, PoolClient } from "pg";
 
 export function connect(url: string) {
   if (!url) throw new Error("A PostgreSQL connection URL is required");
-  return new Pool({ connectionString: url });
+  // Neon supplies sslmode=require. Pin verification explicitly so pg's
+  // libpq compatibility mode cannot turn off certificate or hostname checks.
+  const parsed = URL.parse(url);
+  if (parsed?.searchParams.getAll("sslmode").at(-1) === "require") {
+    parsed.searchParams.set("sslmode", "verify-full");
+    url = parsed.href;
+  }
+  return new Pool({
+    connectionString: url,
+    stream: postgresSocket,
+    enableChannelBinding: true,
+    connectionTimeoutMillis: 10000,
+  });
 }
 
 export function openDatabase(source: string | Pool) {
   const pool = typeof source === "string" ? connect(source) : source;
   if (!pool || typeof pool.connect !== "function" || typeof pool.query !== "function")
     throw new Error("Expected a PostgreSQL pool or connection URL");
+  if (pool.options?.stream !== postgresSocket)
+    throw new Error("Use connect() from @7ovr/core/postgres for verified database connections");
   return { pool, close: () => (typeof source === "string" ? pool.end() : Promise.resolve()) };
 }
 
@@ -42,12 +58,14 @@ export async function transaction<T>(
 export interface Migration {
   name: string;
   sql: string;
+  online?: OnlineSteps;
 }
 
 export async function runMigrations(
   pool: Pool,
   namespace: string,
   migrations: readonly Migration[],
+  progress?: (message: string) => void,
 ) {
   validateNamespace(namespace);
   const table = namespace + "_migrations";
@@ -57,6 +75,10 @@ export async function runMigrations(
     if (!/^\d{3}-[a-z0-9-]+\.sql$/.test(name) || name.slice(0, 3) <= previous)
       throw new Error("Expected ordered migrations with unique three-digit prefixes");
     previous = name.slice(0, 3);
+  }
+  const staged = migrations.findIndex((m) => m.online);
+  if (staged >= 0) {
+    return runOnline(pool, namespace, migrations, progress);
   }
   await transaction(pool, async (client) => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
@@ -77,4 +99,45 @@ export async function runMigrations(
       await client.query(`INSERT INTO ${table}(name) VALUES ($1)`, [fingerprint]);
     }
   });
+}
+
+class LimitReached extends Error {}
+
+// Check the site and client in one transaction. A denied client must not spend a site attempt.
+export async function consumeAttempts(
+  pool: Pool,
+  namespace: string,
+  purpose: "login" | "submission",
+  siteLimit: number,
+  clientLimit?: { key: string; limit: number },
+) {
+  validateNamespace(namespace);
+  const table = namespace + (purpose === "login" ? "_login_limits" : "_limits");
+  const limits = [{ key: "site", limit: siteLimit }];
+  if (clientLimit) limits.push(clientLimit);
+  if (limits.some(({ limit }) => !Number.isSafeInteger(limit) || limit < 1 || limit > 2147483647))
+    throw new RangeError("Invalid attempt limit");
+  try {
+    return await transaction(pool, async (client) => {
+      for (const { key, limit } of limits) {
+        const result = await client.query<{ attempts: number }>(
+          `INSERT INTO ${table} AS counter(key,attempts,expires_at) VALUES($1,1,now()+interval '1 minute')
+ ON CONFLICT(key) DO UPDATE SET
+ attempts=CASE WHEN counter.expires_at<=now() THEN 1 ELSE counter.attempts+1 END,
+ expires_at=CASE WHEN counter.expires_at<=now() THEN excluded.expires_at ELSE counter.expires_at END
+ WHERE counter.expires_at<=now() OR counter.attempts<$2
+ RETURNING attempts`,
+          [key, limit],
+        );
+        const counter = result.rows[0];
+        if (!counter) throw new LimitReached();
+        if (key === "site" && counter.attempts === 1)
+          await client.query(`DELETE FROM ${table} WHERE expires_at<=now()`);
+      }
+      return true;
+    });
+  } catch (error) {
+    if (error instanceof LimitReached) return false;
+    throw error;
+  }
 }

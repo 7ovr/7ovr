@@ -1,3 +1,4 @@
+import { responses } from "@/admin/responses";
 import { useAdminLanguage } from "@/admin/i18n";
 import { InlineCopy } from "@/admin/inline-copy";
 import { LibraryDialog } from "@/admin/library-dialog";
@@ -142,15 +143,15 @@ export function TextInput({
 
 export function ImagePreview({ image, className }: { image: ImageValue; className?: string }) {
   const { t } = useAdminLanguage();
-  const [source, setSource] = useState("");
+  const [source, setSource] = useState<{ url: string; srcSet?: string | undefined }>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
-    setSource("");
+    setSource(undefined);
     setFailed(false);
-    api<{ url: string }>(endpoint + "?view=media&id=" + encodeURIComponent(image.id))
+    api(responses.media, endpoint + "?view=media&id=" + encodeURIComponent(image.id))
       .then((media) => {
-        if (active) setSource(media.url);
+        if (active) setSource(media);
       })
       .catch(() => {
         if (active) setFailed(true);
@@ -166,11 +167,15 @@ export function ImagePreview({ image, className }: { image: ImageValue; classNam
         description={t("The image could not be loaded.")}
       />
     );
-  if (!source) return <Skeleton className="h-32 w-full max-w-xs" />;
+  const size = className ?? "h-60 w-full object-contain";
+  if (!source) return <Skeleton className={size} />;
   return (
     <img
-      className={className ?? "max-h-60 max-w-full rounded-md object-contain"}
-      src={source}
+      className={size}
+      src={source.url}
+      srcSet={source.srcSet}
+      sizes="(max-width: 640px) 100vw, 600px"
+      loading="lazy"
       onError={() => setFailed(true)}
       alt={image.decorative ? "" : image.alt}
     />
@@ -185,6 +190,7 @@ interface ImageFieldProps {
   required: boolean;
   error: string | undefined;
   uploading: boolean;
+  loading?: boolean;
   onUpload: (file: File) => void;
   onChange: (value: ImageValue | undefined) => void;
 }
@@ -197,6 +203,7 @@ function ImageField({
   required,
   error,
   uploading,
+  loading = false,
   onUpload,
   onChange,
 }: ImageFieldProps) {
@@ -206,8 +213,8 @@ function ImageField({
   const library = (
     <LibraryDialog
       view="images"
-      size={image ? "sm" : "default"}
-      disabled={uploading}
+      size={image || loading ? "sm" : "default"}
+      disabled={uploading || loading}
       choose={(id) => {
         if (id !== image?.id) onChange({ id, alt: "", decorative: false });
       }}
@@ -218,10 +225,10 @@ function ImageField({
       <Input
         ref={picker}
         id={fieldId(name)}
-        disabled={uploading}
+        disabled={uploading || loading}
         aria-describedby={fieldId(name) + "-help"}
         type="file"
-        className="sr-only"
+        hidden
         accept="image/png,image/webp,image/jpeg"
         onChange={(event) => {
           const file = event.target.files?.[0];
@@ -229,37 +236,56 @@ function ImageField({
           if (file) onUpload(file);
         }}
       />
-      {image ? (
+      {image || loading ? (
         <div className="grid gap-4 rounded-lg border p-3 sm:grid-cols-[160px_minmax(0,1fr)]">
-          <ImagePreview image={image} className="max-h-40 w-full self-start object-contain" />
+          {image ? (
+            <ImagePreview image={image} className="h-40 w-full self-start object-contain" />
+          ) : (
+            <Skeleton aria-hidden="true" className="h-40 w-full self-start" />
+          )}
           <div className="flex flex-col gap-3">
             <Field>
               <FieldLabel htmlFor={altId}>{t("Alt text")}</FieldLabel>
               <Input
                 id={altId}
-                value={image.alt}
-                disabled={image.decorative}
-                placeholder={t("Describe the image for people who cannot see it")}
+                value={image?.alt ?? ""}
+                disabled={!image || image.decorative}
+                placeholder={t("Describe the image")}
                 aria-invalid={error ? true : undefined}
-                onChange={(event) => onChange({ ...image, alt: event.target.value })}
+                onChange={(event) => image && onChange({ ...image, alt: event.target.value })}
               />
             </Field>
             <div className="flex items-center gap-2">
               <Checkbox
                 id={altId + "-decorative"}
-                checked={image.decorative ?? false}
-                onCheckedChange={(checked) => onChange({ ...image, decorative: checked === true })}
+                checked={image?.decorative ?? false}
+                disabled={!image}
+                onCheckedChange={(checked) =>
+                  image && onChange({ ...image, decorative: checked === true })
+                }
               />
-              <Label htmlFor={altId + "-decorative"} className="font-normal">
+              <Label
+                htmlFor={altId + "-decorative"}
+                className="font-normal max-md:-my-3 max-md:min-h-11 max-md:flex-1"
+              >
                 {t("Decorative image")}
               </Label>
             </div>
-            <div className="mt-auto flex flex-wrap gap-2">
-              <Button size="sm" disabled={uploading} onClick={() => picker.current?.click()}>
+            <div className="mt-auto flex flex-wrap gap-2 max-md:grid max-md:grid-cols-2 max-md:[&>button:last-child]:col-span-full">
+              <Button
+                size="sm"
+                disabled={uploading || !image}
+                onClick={() => picker.current?.click()}
+              >
                 {uploading ? <Spinner /> : <ImageUpIcon />}
                 {t("Replace")}
               </Button>
-              <Button variant="destructive" size="sm" onClick={() => onChange(undefined)}>
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={!image}
+                onClick={() => onChange(undefined)}
+              >
                 <Trash2Icon />
                 {t("Remove")}
               </Button>
@@ -268,7 +294,7 @@ function ImageField({
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 max-md:[&>button]:grow">
           <Button disabled={uploading} onClick={() => picker.current?.click()} className="w-fit">
             {uploading ? <Spinner /> : <ImageIcon className="size-5" />}
             <span>{uploading ? t("Uploading…") : t("Upload image")}</span>
@@ -314,18 +340,13 @@ export function ContentField({
     const help = [field.help, t("You can upload `PNG`, `WebP`, or `JPEG` images.")]
       .filter(Boolean)
       .join(" ");
-    if (loading)
-      return (
-        <FieldShell name={name} title={field.label} required={required} description={help}>
-          <Skeleton className="h-24 w-full" />
-        </FieldShell>
-      );
     return (
       <ImageField
         name={name}
         title={field.label}
         help={help}
-        image={typeof value === "object" ? value : null}
+        loading={loading}
+        image={!loading && typeof value === "object" ? value : null}
         required={required}
         error={error}
         uploading={uploading}
@@ -373,10 +394,14 @@ export function ContentField({
               aria-describedby={field.help ? fieldId(name) + "-help" : undefined}
               aria-errormessage={error ? fieldId(name) + "-error" : undefined}
             >
-              <SelectValue
-                className={canClear ? "min-w-0 pr-12 pointer-fine:md:pr-7" : undefined}
-                placeholder={t("Choose an option")}
-              />
+              <SelectValue className={canClear ? "min-w-0 pr-12 pointer-fine:md:pr-7" : "min-w-0"}>
+                {(current: string | null) => (
+                  <span className="min-w-0 truncate">
+                    {field.options.find((option) => option.value === current)?.label ??
+                      t("Choose an option")}
+                  </span>
+                )}
+              </SelectValue>
             </SelectTrigger>
             {canClear && (
               <ClearFieldButton

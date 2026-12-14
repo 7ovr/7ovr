@@ -11,12 +11,12 @@
 
 ## Requirements
 
-| What you need                          | What it does                                                                                                                                         |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Next.js 16 App Router and React 19** | Run the site, editor, and API routes together on a Node.js host. Use HTTPS in production.                                                            |
-| **Node.js 22.18 or later**             | Run the TypeScript setup and seed scripts directly.                                                                                                  |
-| **PostgreSQL**                         | Store content, translations, publication history, and editor sessions. Set `DATABASE_URL` to your database connection string.                        |
-| **Image storage** (only for uploads)   | Use a public Vercel Blob store with `BLOB_READ_WRITE_TOKEN` on a hosted site. On localhost, use `CMS_LOCAL_MEDIA_DIRECTORY` to store images on disk. |
+| What you need                          | What it does                                                                                                                                                             |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Next.js 16 App Router and React 19** | Run the site, editor, and API routes together on a Node.js host. Use HTTPS in production.                                                                                |
+| **Node.js 22.18 or later**             | Run the TypeScript setup and seed scripts directly.                                                                                                                      |
+| **PostgreSQL**                         | Store content, translations, publication history, and editor sessions. Set `DATABASE_URL` to your database connection string.                                            |
+| **Image storage** (only for uploads)   | Mount the [media route](docs/media/local-development.md). Use private Blob or a local directory on localhost. [Migrate older uploads](docs/media/migrate-to-private.md). |
 
 ## Quick Start
 
@@ -26,7 +26,7 @@ Install the CMS in your Next.js site. The examples use `@/lib/cms` for your site
 npm i @7ovr/cms
 ```
 
-In your site's `.env.local`, set `DATABASE_URL` to your PostgreSQL connection string and `SITE_URL` to your site's origin. Run `npx cms-migrate` to create the CMS tables.
+In your site's `.env.local`, set `DATABASE_URL` to a [PostgreSQL connection string](https://unpkg.com/@7ovr/core/dist/docs/postgres/pools-and-migrations.html#private-database-access) and `SITE_URL` to your site's origin. Run `npx cms-migrate` to create the CMS tables.
 
 ### Configure Content
 

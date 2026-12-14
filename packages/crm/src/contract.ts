@@ -6,8 +6,22 @@ export const answer = z.strictObject({
   value: z.union([z.string(), z.boolean()]),
 });
 export type Answer = z.infer<typeof answer>;
-export const folder = z.enum(["inbox", "unread", "archived"]);
+export const pageSizes = [10, 25, 50, 100] as const;
+export type PageSize = (typeof pageSizes)[number];
+export const folder = z.enum(["inbox", "unread", "read", "archived", "all", "contacts"]);
 export type Folder = z.infer<typeof folder>;
+export const inboxStatus = folder.exclude(["contacts"]);
+export const submissionSort = z.enum(["form", "submission", "received", "status"]);
+export const historySort = z.enum(["form", "message", "received", "status"]);
+export const contactSort = z.enum(["name", "email", "submissions", "received"]);
+export const direction = z.enum(["asc", "desc"]);
+export type Sort = {
+  column:
+    | z.infer<typeof submissionSort>
+    | z.infer<typeof contactSort>
+    | z.infer<typeof historySort>;
+  direction: z.infer<typeof direction>;
+};
 export const mutation = z.strictObject({
   id: z.uuid(),
   action: z.enum(["read", "unread", "archive", "restore", "delete"]),
@@ -23,13 +37,24 @@ export const search = z.strictObject({
     .regex(/^[^\p{Cc}\ud800-\udfff]+$/u),
 });
 export type Search = z.infer<typeof search>;
-export const command = z.discriminatedUnion("action", [mutation, search]);
+export const deleteContact = z.strictObject({
+  action: z.literal("deleteContact"),
+  id: z.uuid(),
+  email: z.string().min(1).max(254),
+  submissions: z.number().int().positive(),
+});
+export type DeleteContact = z.infer<typeof deleteContact>;
+export const command = z.discriminatedUnion("action", [mutation, search, deleteContact]);
 export const unreadCount = z.strictObject({ unread: z.number().int().nonnegative() });
 export const summary = z.object({
   id: z.uuid(),
   form: z.string(),
   label: z.string(),
   preview: z.string(),
+  submissions: z.number().int().positive().optional(),
+  contactName: z.string().nullable().optional(),
+  senderEmail: z.string().nullable().optional(),
+  message: z.string().nullable().optional(),
   createdAt: z.iso.datetime(),
   read: z.boolean(),
   archived: z.boolean(),

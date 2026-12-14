@@ -2,11 +2,34 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
+export type AdminLanguage = "en" | "pl";
+
+export function useAdminPreferences(namespace: "cms" | "crm", defaultLanguage: AdminLanguage) {
+  const key = "7ovr-" + namespace + "-language";
+  const [language, setLanguage] = useState(defaultLanguage);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(key);
+      setLanguage(saved === "en" || saved === "pl" ? saved : defaultLanguage);
+    } catch {
+      setLanguage(defaultLanguage);
+    }
+  }, [key, defaultLanguage]);
+  function changeLanguage(value: AdminLanguage) {
+    setLanguage(value);
+    try {
+      localStorage.setItem(key, value);
+    } catch {}
+  }
+  return { language, changeLanguage, themeKey: "7ovr-" + namespace + "-theme" };
+}
+
 export type Theme = "system" | "light" | "dark";
 interface AdminLabels {
   close: string;
   loading: string;
 }
+const polishLabels = { close: "Zamknij", loading: "Wczytywanie" };
 const defaults = { close: "Close", loading: "Loading" };
 const AdminContext = createContext<{
   lang: string;
@@ -18,7 +41,7 @@ const AdminContext = createContext<{
 export function AdminProvider({
   children,
   lang = "en",
-  labels = defaults,
+  labels = lang === "pl" ? polishLabels : defaults,
   storageKey = "7ovr-theme",
 }: {
   children: ReactNode;

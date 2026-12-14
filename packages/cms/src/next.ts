@@ -1,3 +1,5 @@
+import type { ClientAddress, TrafficPolicy } from "@7ovr/core/security";
+import type { AuthorizeAdmin } from "@7ovr/core/auth";
 import { cache } from "react";
 import { connect, type Pool } from "@7ovr/core/postgres";
 import { linkedEntryId, urlHref } from "@/url";
@@ -56,7 +58,10 @@ function required(name: string) {
   return value;
 }
 
-export function createCms<const C extends SiteConfig>(config: C, options: { pool?: Pool } = {}) {
+export function createCms<const C extends SiteConfig>(
+  config: C,
+  options: { pool?: Pool; clientAddress?: ClientAddress; traffic?: TrafficPolicy } = {},
+) {
   defineConfig(config);
   let pool = options.pool;
   function databasePool() {
@@ -74,17 +79,24 @@ export function createCms<const C extends SiteConfig>(config: C, options: { pool
     if (!url) throw new Error("Set SITE_URL to the public site origin");
     return new URL(url).origin;
   }
-  function editor() {
-    const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
+  function mediaOptions() {
+    const blobToken = process.env.CMS_PRIVATE_BLOB_TOKEN ?? process.env.BLOB_READ_WRITE_TOKEN;
     const localMediaDirectory = process.env.CMS_LOCAL_MEDIA_DIRECTORY;
+    return {
+      origin: process.env.CMS_ORIGIN ?? origin(),
+      ...(blobToken ? { blobToken } : localMediaDirectory ? { localMediaDirectory } : {}),
+    };
+  }
+  function editor() {
     return (editing ??= import("@/editor/index")
       .then(({ openEditor }) =>
         openEditor(config, {
           pool: databasePool(),
-          origin: process.env.CMS_ORIGIN ?? origin(),
+          ...(options.traffic && { traffic: options.traffic }),
+          ...(options.clientAddress && { clientAddress: options.clientAddress }),
+          ...mediaOptions(),
           passwordHash: required("CMS_ADMIN_PASSWORD_HASH"),
           secret: required("BETTER_AUTH_SECRET"),
-          ...(blobToken ? { blobToken } : localMediaDirectory ? { localMediaDirectory } : {}),
           onPublished: () => {
             revalidatePath("/", "layout");
             revalidatePath("/sitemap.xml");
@@ -212,8 +224,8 @@ export function createCms<const C extends SiteConfig>(config: C, options: { pool
       return (await routes()).seo(origin()).sitemap();
     },
     media: (ids: readonly string[]) => store().readMediaByIds(ids),
-    async authorizeAdmin(request: Request, method: "GET" | "POST") {
-      await (await editor()).authorizeAdmin(request, method);
+    async authorizeAdmin(...args: Parameters<AuthorizeAdmin>) {
+      await (await editor()).authorizeAdmin(...args);
     },
     authHandler: async (request: Request) => (await editor()).authHandler(request),
     async adminHandler(request: Request) {
@@ -221,6 +233,20 @@ export function createCms<const C extends SiteConfig>(config: C, options: { pool
         return Response.json({ error: "editor_not_configured" }, { status: 503 });
       return (await editor()).adminHandler(request);
     },
+    async readMedia(request: Request, id: string) {
+      const { serveMedia } = await import("@/editor/media");
+      return serveMedia(
+        store(),
+        mediaOptions(),
+        id,
+        request,
+        process.env.CMS_ADMIN_PASSWORD_HASH && process.env.BETTER_AUTH_SECRET
+          ? async (req, method) => (await editor()).authorizeAdmin(req, method)
+          : undefined,
+      );
+    },
+    cleanMedia: async (policy: Parameters<ReturnType<typeof openEditor>["cleanMedia"]>[0]) =>
+      (await editor()).cleanMedia(policy),
     readLocalMedia: async (id: string) => (await editor()).readLocalMedia(id),
     async preview({ entryId, locale }: { entryId?: string; locale: string }) {
       if (

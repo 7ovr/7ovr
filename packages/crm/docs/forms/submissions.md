@@ -54,8 +54,8 @@ Show the message in a status region. Connect each input to its error with `aria-
 ## Spam Controls and Retention
 
 - A filled `_website` field gets a success response without creating an entry. Identical normalized submissions to one form are collapsed for one minute across visitors.
-- By default PostgreSQL limits all forms together to 60 attempts per minute. A trusted client address enables an additional limit of five attempts per minute. On Vercel the package uses the platform address header. Elsewhere, pass `clientAddress(request)` only when your infrastructure supplies a verified address. The default ignores generic forwarding headers. Rate limits return HTTP 429 with `Retry-After`.
-- The limiter stores keyed hashes for client addresses and duplicates. Each counter resets on its own expiry. The first accepted attempt of a new site window clears expired counters. Equivalent IPv6 spellings and IPv4-mapped addresses share their respective client limits. Stored submissions remain until deleted. Set an appropriate retention process for the data your site collects.
+- By default PostgreSQL limits all forms together to 60 attempts per minute. A trusted client address enables an additional limit of five attempts per minute. On Vercel the package uses the platform address header. Elsewhere, pass `clientAddress(request)` only when your infrastructure supplies a verified address. Return `undefined` for an unknown address. A malformed value or thrown exception from a custom resolver stops the request with HTTP 503. The default ignores generic forwarding headers. Rate limits return HTTP 429 with `Retry-After`.
+- The limiter stores keyed hashes for client addresses and duplicates. Each counter resets on its own expiry. The first accepted attempt of a new site window clears expired counters. IPv6 addresses within one /64 share a limit. IPv4-mapped addresses share the corresponding IPv4 limit. The configured address resolver also applies to standalone CRM sign-in, which allows 10 checks per client per minute and 60 per site. For shared sign-in, configure the resolver on the CMS as well. Stored submissions remain until deleted. Set an appropriate retention process for the data your site collects.
 
 ## Customize Submission Limits
 
@@ -71,3 +71,20 @@ export const crm = createCrm(forms, {
 ```
 
 The limits apply across forms and server instances using the same tables. Invalid answers, duplicates and spam traps consume attempts. Requests blocked by the client limit do not use up the site allowance. These settings leave admin login limits unchanged. If you have no trusted address source, only the site limit applies.
+
+## Protect public endpoints
+
+Keep a single CRM instance for the site so its forms share a concurrency limit. Configure a trusted proxy and rate-limit each public form path before it reaches the app. You can also pass a `traffic.allow` callback to consult a shared limiter before consuming a request body. [Protect Public Routes](https://unpkg.com/@7ovr/core/dist/docs/security/request-guards.html#protect-public-routes-before-database-access)
+
+## Expire archived submissions
+
+Run `npx crm-migrate` before serving the upgraded CRM. Keep the existing `--shared-auth` flag if you use the CMS session. Back up first. Use a direct PostgreSQL connection or a session pool. The migration role needs the database’s `TEMPORARY` privilege to verify existing indexes. The migration adds columns under a short lock, then fills 500 submissions per batch while new submissions continue. Indexes build concurrently. Rerun the same command after an interruption. Wait for the success message before deploying the updated app. Older binaries cannot run migrations against the new ledger. [Online upgrade and recovery](https://unpkg.com/@7ovr/core/dist/docs/postgres/pools-and-migrations.html#online-upgrades)
+
+Nothing expires automatically. In a trusted server job, preview one batch using an age in whole days since archiving. Older archives start their clock when their batch is processed. Restoring a submission clears its archive date.
+
+```ts
+const policy = { olderThanDays: 180, limit: 100 };
+const preview = await crm.purgeArchived(policy);
+```
+
+Choose the retention period for your client, including any need to retain consent evidence. Valid ages range from 1 to 36,500 days and batches from 1 to 1,000 records. After reviewing the preview, call `crm.purgeArchived({ ...policy, apply: true })` to permanently remove one eligible batch and its consent data. The operation rechecks current records, skips locked rows and returns matched and deleted counts. Schedule repeated small batches outside peak traffic. Never expose this method directly to visitors.

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { databaseUrl } from "@/postgres/env";
+import { databaseUrl } from "@7ovr/core/cli";
 import { openStore } from "@/postgres/index";
 
 const [file, option, ...rest] = process.argv.slice(2);

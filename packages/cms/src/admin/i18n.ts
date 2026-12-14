@@ -1,9 +1,8 @@
-import { createContext, useContext } from "react";
+import { useAdminUI, type AdminLanguage } from "@7ovr/ui/provider";
+export type { AdminLanguage } from "@7ovr/ui/provider";
 import { createInstance } from "i18next";
 import { polish } from "@/admin/polish";
 
-export type AdminLanguage = "en" | "pl";
-export const AdminLanguageContext = createContext<AdminLanguage>("en");
 const translations = createInstance();
 void translations.init({
   lng: "en",
@@ -19,11 +18,6 @@ void translations.init({
 });
 
 export function useAdminLanguage() {
-  const uiLanguage = useContext(AdminLanguageContext);
+  const uiLanguage: AdminLanguage = useAdminUI().lang === "pl" ? "pl" : "en";
   return { uiLanguage, t: translations.getFixedT(uiLanguage) };
-}
-
-export function adminLabels(language: AdminLanguage) {
-  const t = translations.getFixedT(language);
-  return { close: t("Close"), loading: t("Loading") };
 }

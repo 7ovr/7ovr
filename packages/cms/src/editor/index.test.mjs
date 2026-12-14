@@ -3,6 +3,9 @@ import { createServer } from "node:http";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import sharp from "sharp";
+import { access, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Client } from "pg";
 import { connect } from "@7ovr/core/postgres";
 import { createCms } from "@7ovr/cms/next";
@@ -204,7 +207,7 @@ test(
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       files.set(pathname, Buffer.concat(chunks));
-      const url = "https://fixture.public.blob.vercel-storage.com/" + pathname;
+      const url = "https://fixture.private.blob.vercel-storage.com/" + pathname;
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
@@ -231,20 +234,28 @@ test(
     );
     await assert.rejects(editor.uploadImage(post(second, "invalid image")));
     assert.equal(files.size, 0);
-    async function upload(color) {
-      const png = await sharp({ create: { width: 4, height: 3, channels: 3, background: color } })
+    async function upload(color, width = 4) {
+      const png = await sharp({ create: { width, height: 300, channels: 3, background: color } })
         .png()
         .toBuffer();
       const result = await editor.uploadImage(post(second, png));
-      assert.equal(result.width, 4);
+      assert.equal(result.url, "/api/cms/media/" + result.id);
+      assert.equal(result.width, width);
       const stored = await store.readMedia(result.id);
-      const file = files.get("cms/media/" + result.id + ".webp");
+      const file = files.get("cms/private/" + result.id + ".webp");
       assert.equal(stored.bytes, file.length);
       assert.equal((await sharp(file).metadata()).format, "webp");
       return result.id;
     }
     const original = await upload("red"),
-      replacement = await upload("blue");
+      replacement = await upload("blue", 640);
+    assert.equal(files.size, 3);
+    const thumbnail = files.get("cms/private/" + replacement + "-480.webp");
+    assert.ok(thumbnail);
+    const resized = await sharp(thumbnail).metadata();
+    assert.equal(resized.width, 480);
+    assert.equal(resized.height, 225);
+    assert.equal(resized.format, "webp");
     await assert.rejects(editor.createEntry(post(second), "pages", "home"), { status: 403 });
     scope.entryId = await store.createEntry("pages", "home");
     const path = "/home-" + scope.entryId;
@@ -253,12 +264,16 @@ test(
       editor.saveDraft(post(second), scope, 0, draft(original, "Cover")),
       /Invalid path change/,
     );
-    await store.saveDraft(scope, 0, draft(randomUUID(), "Okładka"));
+    await assert.rejects(
+      store.saveDraft(scope, 0, draft(randomUUID(), "Okładka")),
+      /incomplete image/,
+    );
+    await store.saveDraft(scope, 0, { path, content: {} });
     await assert.rejects(
       editor.saveDraft(post(second), scope, 1, { ...draft(original, "Cover"), path: "/changed" }),
       /Invalid path change/,
     );
-    await assert.rejects(editor.publish(post(second), scope, 1), /incomplete image/);
+    await assert.rejects(editor.publish(post(second), scope, 1), /Missing/);
     await editor.saveDraft(post(second), scope, 1, draft(original, ""));
     await assert.rejects(editor.publish(post(second), scope, 2), /alt text/);
     await editor.saveDraft(post(second), scope, 2, draft(original, "Okładka"));
@@ -284,7 +299,7 @@ test(
     await editor.publish(post(second), scope, 7);
     assert.equal((await store.readPublished(scope)).content.cover.alt, "Okładka");
     assert.equal((await store.readPublished(en)).content.cover.alt, "Cover");
-    assert.ok(files.has("cms/media/" + original + ".webp"));
+    assert.ok(files.has("cms/private/" + original + ".webp"));
     const third = await signIn(editor, password);
     const nextPassword = randomUUID();
     const rotated = openEditor(site, {
@@ -316,5 +331,212 @@ test(
       if (previousVercel === undefined) delete process.env.VERCEL;
       else process.env.VERCEL = previousVercel;
     }
+  },
+);
+
+test(
+  "draft images require a session, live images follow publication, and cleanup protects history and trash",
+  { skip: !databaseUrl },
+  async (t) => {
+    const schema = "media_test_" + randomBytes(8).toString("hex");
+    const owner = connect(databaseUrl);
+    const url = new URL(databaseUrl);
+    url.searchParams.set("options", "-c search_path=" + schema);
+    const pool = connect(url.href);
+    const directory = await mkdtemp(join(tmpdir(), "cms-private-"));
+    t.after(async () => {
+      await pool.end();
+      await owner.query("DROP SCHEMA " + schema + " CASCADE");
+      await owner.end();
+      await rm(directory, { force: true, recursive: true });
+    });
+    await owner.query("CREATE SCHEMA " + schema);
+    await migrate(pool);
+    const origin = "http://localhost:3000";
+    const config = {
+      locales: ["en"],
+      defaultLocale: "en",
+      posts: {
+        article: {
+          cover: { type: "image", localized: true },
+          body: { type: "text", localized: true },
+        },
+      },
+    };
+    const password = randomUUID();
+    const editor = openEditor(config, {
+      origin,
+      pool,
+      secret: randomBytes(32).toString("hex"),
+      passwordHash: await hashEditorPassword(password),
+      localMediaDirectory: directory,
+    });
+    const store = openStore(config, pool);
+    const login = await editor.authHandler(
+      new Request(origin + "/api/cms/auth/password", {
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify({ password }),
+      }),
+    );
+    const cookie = login.headers
+      .getSetCookie()
+      .map((x) => x.split(";")[0])
+      .join("; ");
+    const png = await sharp({
+      create: { width: 1200, height: 600, channels: 3, background: "red" },
+    })
+      .png()
+      .toBuffer();
+    const upload = async () =>
+      (
+        await editor.uploadImage(
+          new Request(origin + "/upload?filename=photo.png", {
+            method: "POST",
+            headers: { origin, cookie },
+            body: png,
+          }),
+        )
+      ).id;
+    const id = await upload(),
+      other = await upload(),
+      spare = await upload();
+    const fetchImage = (image, session = "", query = "", etag = "") =>
+      editor.readMedia(
+        new Request(origin + "/api/cms/media/" + image + query, {
+          headers: { cookie: session, "if-none-match": etag },
+        }),
+        image,
+      );
+    assert.equal((await fetchImage(id)).status, 404);
+    assert.equal((await editor.readLocalMedia(id)).status, 404);
+    assert.equal(
+      (
+        await editor.adminHandler(
+          new Request(origin + "/api/cms/edit?view=images&search=test", { headers: { cookie } }),
+        )
+      ).status,
+      400,
+    );
+    const privateImage = await fetchImage(id, cookie);
+    assert.equal(privateImage.status, 200);
+    assert.match(privateImage.headers.get("cache-control"), /no-store/);
+    const draft = await fetchImage(id, cookie, "?w=480", "*");
+    assert.equal(draft.status, 200);
+    assert.equal(draft.headers.get("etag"), null);
+    assert.match(draft.headers.get("cache-control"), /no-store/);
+    assert.equal((await fetchImage(id, "", "?w=480", "*")).status, 404);
+    const [image] = await store.readMediaByIds([id]);
+    assert.equal(
+      image.srcSet,
+      `${image.url}?w=480 480w, ${image.url}?w=960 960w, ${image.url} 1200w`,
+    );
+    for (const query of ["?w=1600", "?w=123", "?w=", "?w=480&w=960", "?w=../bad"])
+      assert.equal((await fetchImage(id, cookie, query)).status, 404);
+    const search = await editor.adminHandler(
+      new Request(origin + "/api/cms/edit", {
+        method: "POST",
+        headers: { cookie, origin, "content-type": "application/json" },
+        body: JSON.stringify({ operation: "searchImages", query: "photo", offset: 0 }),
+      }),
+    );
+    assert.equal((await search.json()).items.length, 3);
+    const scope = { entryId: await store.createEntry("posts", "article"), locale: "en" };
+    const save = (revision, cover) =>
+      store.saveDraft(scope, revision, {
+        path: "/test",
+        content: { cover: { id: cover, alt: "Cover" }, body: other },
+      });
+    await save(0, id);
+    await store.publish(scope, 1);
+    const original = await fetchImage(id);
+    assert.equal(original.status, 200);
+    const tag = original.headers.get("etag");
+    assert.ok(tag);
+    assert.equal(original.headers.get("cache-control"), "private, no-cache, must-revalidate");
+    const small = await fetchImage(id, "", "?w=480", tag);
+    assert.equal(small.status, 200);
+    const variantTag = small.headers.get("etag");
+    assert.ok(variantTag && variantTag !== tag);
+    const metadata = await sharp(Buffer.from(await small.arrayBuffer())).metadata();
+    assert.equal(metadata.width, 480);
+    assert.equal(metadata.height, 240);
+    const cached = await fetchImage(id, "", "?w=480", `"old", W/${variantTag}`);
+    assert.equal(cached.status, 304);
+    assert.equal(cached.body, null);
+    assert.equal(cached.headers.get("etag"), variantTag);
+    assert.equal((await fetchImage(id, "", "", tag)).status, 304);
+    const oldEnv = { ...process.env };
+    try {
+      process.env.CMS_LOCAL_MEDIA_DIRECTORY = directory;
+      process.env.SITE_URL = origin;
+      for (const key of [
+        "CMS_PRIVATE_BLOB_TOKEN",
+        "BLOB_READ_WRITE_TOKEN",
+        "CMS_ORIGIN",
+        "CMS_ADMIN_PASSWORD_HASH",
+        "BETTER_AUTH_SECRET",
+      ])
+        delete process.env[key];
+      const reader = createCms(config, { pool });
+      assert.equal((await reader.readMedia(new Request(origin + "/media"), id)).status, 200);
+      assert.equal((await reader.readMedia(new Request(origin + "/media"), other)).status, 404);
+    } finally {
+      for (const key of [
+        "CMS_LOCAL_MEDIA_DIRECTORY",
+        "SITE_URL",
+        "CMS_PRIVATE_BLOB_TOKEN",
+        "BLOB_READ_WRITE_TOKEN",
+        "CMS_ORIGIN",
+        "CMS_ADMIN_PASSWORD_HASH",
+        "BETTER_AUTH_SECRET",
+      ]) {
+        if (oldEnv[key] === undefined) delete process.env[key];
+        else process.env[key] = oldEnv[key];
+      }
+    }
+    assert.equal((await fetchImage(other)).status, 404);
+    await save(2, other);
+    assert.equal((await fetchImage(id)).status, 200);
+    assert.equal((await fetchImage(other)).status, 404);
+    await store.publish(scope, 3);
+    assert.equal((await fetchImage(id)).status, 404);
+    const revoked = await fetchImage(id, "", "?w=480", variantTag);
+    assert.equal(revoked.status, 404);
+    assert.match(revoked.headers.get("cache-control"), /no-store/);
+    const editorCopy = await fetchImage(id, cookie, "?w=480", variantTag);
+    assert.equal(editorCopy.status, 200);
+    assert.match(editorCopy.headers.get("cache-control"), /no-store/);
+    assert.equal((await fetchImage(other)).status, 200);
+    await store.trashPost(scope.entryId);
+    assert.equal((await fetchImage(other)).status, 404);
+    const legacy = randomUUID();
+    const legacyUrl =
+      "https://fixture.public.blob.vercel-storage.com/cms/media/" + legacy + ".webp";
+    await pool.query(
+      "INSERT INTO cms_media(id,pathname,url,width,height,bytes) VALUES ($1,$2,$3,20,10,200)",
+      [legacy, "cms/media/" + legacy + ".webp", legacyUrl],
+    );
+    const policy = { olderThanDays: 10 };
+    assert.equal((await editor.cleanMedia(policy)).matched, 0);
+    await pool.query("UPDATE cms_media SET created_at=now()-interval '20 days'");
+    assert.deepEqual(await editor.cleanMedia(policy), { matched: 1, deleted: 0 });
+    assert.equal((await fetchImage(spare, cookie)).status, 200);
+    assert.deepEqual(await editor.cleanMedia({ ...policy, apply: true }), {
+      matched: 1,
+      deleted: 1,
+    });
+    assert.equal((await fetchImage(spare, cookie)).status, 404);
+    for (const suffix of ["", "-480", "-960"])
+      await assert.rejects(access(join(directory, spare + suffix + ".webp")), { code: "ENOENT" });
+    assert.equal(await store.readMedia(legacy), null);
+    assert.deepEqual(await store.readMediaByIds([legacy]), []);
+    assert.equal(
+      (await pool.query("SELECT url FROM cms_media WHERE id=$1", [legacy])).rows[0].url,
+      legacyUrl,
+    );
+    assert.equal((await fetchImage(legacy, cookie)).status, 404);
+    assert.equal((await fetchImage(id, cookie)).status, 200);
+    assert.equal((await fetchImage(other, cookie)).status, 200);
   },
 );

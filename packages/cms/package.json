@@ -1,6 +1,6 @@
 {
   "name": "@7ovr/cms",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "A headless CMS for Next.js websites.",
   "license": "MIT",
   "repository": {
@@ -11,6 +11,7 @@
   "bin": {
     "cms-credentials": "./dist/editor/credentials-cli.js",
     "cms-migrate": "./dist/postgres/cli.js",
+    "cms-migrate-media": "./dist/editor/migrate-media-cli.js",
     "cms-routes": "./dist/postgres/routes-cli.js"
   },
   "files": [

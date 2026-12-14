@@ -24,7 +24,7 @@ This example uses the Next.js App Router with `@/*` mapped to `./src/*`.
 npm i @7ovr/crm
 ```
 
-Set `DATABASE_URL` to your PostgreSQL connection string and `SITE_URL` to your site origin, such as `http://localhost:3000`, in `.env.local`. For a standalone inbox, run `npx crm-credentials`, save the password and copy `CRM_ADMIN_PASSWORD_HASH` and `BETTER_AUTH_SECRET` into `.env.local`. Run `npx crm-migrate`.
+Set `DATABASE_URL` to a [PostgreSQL connection string](https://unpkg.com/@7ovr/core/dist/docs/postgres/pools-and-migrations.html#private-database-access) and `SITE_URL` to your site origin, such as `http://localhost:3000`, in `.env.local`. For a standalone inbox, run `npx crm-credentials`, save the password and copy `CRM_ADMIN_PASSWORD_HASH` and `BETTER_AUTH_SECRET` into `.env.local`. Run `npx crm-migrate`.
 
 For a shared CMS login, follow [Share CMS Access](https://unpkg.com/@7ovr/crm/dist/docs/auth/share-cms-access.html) instead of generating new credentials.
 

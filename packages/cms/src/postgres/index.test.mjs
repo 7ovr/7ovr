@@ -129,14 +129,16 @@ test("Postgres publishes and restores one scope atomically", { skip: !databaseUr
   });
   const other = { entryId: await store.createEntry("pages", "services"), locale: "pl" };
   const otherShared = { ...other, locale: null };
-  await store.saveDraft(en, 1, {
-    path: "/en-photo",
-    content: {
-      title: "Unknown photo",
-      gallery: [{ id: randomUUID(), cover: { id: randomUUID(), alt: "Cover" } }],
-    },
-  });
-  await assert.rejects(store.publish(en, 2), /Unknown or incomplete image upload/);
+  await assert.rejects(
+    store.saveDraft(en, 1, {
+      path: "/en-photo",
+      content: {
+        title: "Unknown photo",
+        gallery: [{ id: randomUUID(), cover: { id: randomUUID(), alt: "Cover" } }],
+      },
+    }),
+    /Unknown or incomplete image upload/,
+  );
   await store.saveDraft(otherShared, 0, { content: { price: 1 }, path: null });
   await store.publish(otherShared, 1);
   await store.saveDraft(other, 0, { content: { title: "Duplicate" }, path });

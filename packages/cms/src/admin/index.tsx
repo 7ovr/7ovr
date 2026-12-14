@@ -1,54 +1,43 @@
 "use client";
+import { responses } from "@/admin/responses";
+import { TableToolbarActions } from "@7ovr/ui/table-toolbar";
+import { maxPasswordLength } from "@7ovr/core/limits";
+import { useAdminLanguage, type AdminLanguage } from "@/admin/i18n";
 import {
-  useAdminLanguage,
-  adminLabels,
-  AdminLanguageContext,
-  type AdminLanguage,
-} from "@/admin/i18n";
-import { AdminProvider, useAdminUI } from "@7ovr/ui/provider";
-import { AdminRoot, WorkspaceRoot, WorkspaceSidebar } from "@7ovr/ui/shell";
-import { Brand, type AdminBrand } from "@7ovr/ui/brand";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@7ovr/ui/select";
+  useSearchPrivacy,
+  useWorkspaceTitle,
+  WorkspaceBrand,
+  WorkspaceNavigation,
+  WorkspaceHeader,
+  WorkspacePane,
+  WorkspaceStatus,
+  WorkspaceBreadcrumbs,
+  WorkspaceError,
+} from "@7ovr/ui/workspace";
+import { workspacePath, type WorkspaceBase } from "@7ovr/ui/workspace-path";
+import { AdminProvider, useAdminUI, useAdminPreferences } from "@7ovr/ui/provider";
+import { WorkspaceRoot } from "@7ovr/ui/shell";
+import type { AdminBrand } from "@7ovr/ui/brand";
+import { SignIn, AccountMenu } from "@7ovr/ui/account";
 import { languageLabel } from "@/admin/language-select";
-import { Separator } from "@7ovr/ui/separator";
 import { indexCollections, publicationSummary } from "@/admin/collection-index";
 import { publicUrl, seoFields } from "@/admin/seo";
 import { DocumentEditor, type DocumentView } from "@/admin/document-editor";
-import { StatePanel } from "@7ovr/ui/state-panel";
+import { WarningAlert } from "@7ovr/ui/alert";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  ChevronDownIcon,
-  FileTextIcon,
-  LanguagesIcon,
-  LogOutIcon,
-  NewspaperIcon,
-  PlusIcon,
-  SunMoonIcon,
-  UserRoundIcon,
-  type LucideIcon,
-} from "lucide-react";
+import { ChevronDownIcon, FileTextIcon, NewspaperIcon, PlusIcon } from "lucide-react";
 
 import { CollectionTable } from "@/admin/collection-table";
 import { LibraryDialog } from "@/admin/library-dialog";
-import { defaultList, readList, writeList, type ListLocation } from "@/admin/collection-location";
-import { Button } from "@7ovr/ui/button";
-import { Avatar, AvatarFallback } from "@7ovr/ui/avatar";
-import { Popover, PopoverContent, PopoverTrigger } from "@7ovr/ui/popover";
 import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@7ovr/ui/breadcrumb";
+  defaultList,
+  readList,
+  writeList,
+  readCollection,
+  writeCollection,
+  type ListLocation,
+} from "@/admin/collection-location";
+import { Button } from "@7ovr/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -57,8 +46,6 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@7ovr/ui/dropdown-menu";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@7ovr/ui/field";
-import { Input } from "@7ovr/ui/input";
 import { Spinner } from "@7ovr/ui/spinner";
 import {
   api,
@@ -85,84 +72,28 @@ const kinds = ["pages", "posts"] as const;
 
 const kindIcons = { pages: FileTextIcon, posts: NewspaperIcon };
 
-function SignIn({
-  brand,
-  changeInterfaceLanguage,
-  error,
-  busy,
-  onSubmit,
-}: {
-  brand: AdminBrand | undefined;
-  changeInterfaceLanguage: (value: AdminLanguage) => void;
-  error: string;
-  busy: boolean;
-  onSubmit: (password: FormDataEntryValue | null) => void;
-}) {
-  const { t } = useAdminLanguage();
-  const [passwordMissing, setPasswordMissing] = useState(false);
+export function CollectionLinks({
+  basePath = "/admin",
+  collections = kinds,
+}: { basePath?: WorkspaceBase; collections?: readonly Kind[] } = {}) {
+  const { lang } = useAdminUI();
+  const pl = lang === "pl";
   return (
-    <AdminRoot className="cms-root flex min-h-dvh items-center justify-center bg-background p-6 font-sans text-foreground antialiased">
-      <div className="flex w-full max-w-[22rem] flex-col items-stretch gap-5">
-        <header className="flex flex-col items-center gap-5 text-center">
-          <Brand brand={brand} />
-          <div className="flex flex-col gap-1">
-            <h1 className="text-document-title">{t("Sign in")}</h1>
-            <p className="text-sm text-muted-foreground">
-              {t("Enter the editor password for this site.")}
-            </p>
-          </div>
-        </header>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            onSubmit(new FormData(event.currentTarget).get("password"));
-          }}
-        >
-          <FieldGroup className="gap-4">
-            <Field data-invalid={passwordMissing || error ? true : undefined}>
-              <FieldLabel htmlFor="cms-password">{t("Password")}</FieldLabel>
-              <Input
-                id="cms-password"
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                aria-invalid={passwordMissing || error ? true : undefined}
-                aria-describedby={passwordMissing ? "cms-password-error" : undefined}
-                onInvalid={(event) => {
-                  event.preventDefault();
-                  setPasswordMissing(true);
-                  event.currentTarget.focus();
-                }}
-                onChange={() => setPasswordMissing(false)}
-                required
-                autoFocus
-              />
-              {passwordMissing && (
-                <FieldError id="cms-password-error">{t("Password is required.")}</FieldError>
-              )}
-              {error && !passwordMissing && (
-                <StatePanel
-                  role="alert"
-                  title={t("Sign-in needs your attention")}
-                  description={error}
-                />
-              )}
-            </Field>
-            <Button type="submit" disabled={busy} className="w-full">
-              {busy && <Spinner />}
-              {t("Sign in")}
-            </Button>
-          </FieldGroup>
-        </form>
-
-        <Separator />
-        <Preferences onChange={changeInterfaceLanguage} />
-      </div>
-    </AdminRoot>
+    <WorkspaceNavigation
+      label={pl ? "Kolekcje" : "Collections"}
+      groups={collections.map((key) => ({
+        key,
+        label: pl ? (key === "pages" ? "Strony" : "Wpisy") : label(key),
+        icon: kindIcons[key],
+        href: workspacePath(basePath, key),
+      }))}
+    />
   );
 }
 
 export interface AdminProps {
+  searchInUrl?: boolean;
+  basePath?: WorkspaceBase;
   pageNames?:
     | "title"
     | "path"
@@ -176,107 +107,24 @@ export interface AdminProps {
 
 export type { AdminLanguage } from "@/admin/i18n";
 export function Admin({ defaultLanguage = "en", ...props }: AdminProps = {}) {
-  const [language, setLanguage] = useState<AdminLanguage>(defaultLanguage);
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("7ovr-cms-language");
-      if (saved === "en" || saved === "pl") setLanguage(saved);
-    } catch {}
-  }, []);
-  function changeLanguage(next: AdminLanguage) {
-    setLanguage(next);
-    try {
-      localStorage.setItem("7ovr-cms-language", next);
-    } catch {}
-  }
+  const { language, themeKey, changeLanguage } = useAdminPreferences("cms", defaultLanguage);
   return (
-    <AdminLanguageContext.Provider value={language}>
-      <AdminProvider lang={language} labels={adminLabels(language)} storageKey="7ovr-cms-theme">
-        <Workspace {...props} changeInterfaceLanguage={changeLanguage} />
-      </AdminProvider>
-    </AdminLanguageContext.Provider>
-  );
-}
-function Preferences({ onChange }: { onChange: (value: AdminLanguage) => void }) {
-  const { t, uiLanguage } = useAdminLanguage();
-  const { theme, changeTheme } = useAdminUI();
-  return (
-    <div className="grid w-full gap-2">
-      <PreferenceSelect
-        label={t("Interface language")}
-        icon={LanguagesIcon}
-        value={uiLanguage}
-        items={["en", "pl"].map((value) => ({ value, label: languageLabel(value, uiLanguage) }))}
-        onChange={(value) => {
-          if (value === "en" || value === "pl") onChange(value);
-        }}
-      />
-      <PreferenceSelect
-        label={t("Theme")}
-        icon={SunMoonIcon}
-        value={theme}
-        items={[
-          { value: "system", label: t("System") },
-          { value: "light", label: t("Light") },
-          { value: "dark", label: t("Dark") },
-        ]}
-        onChange={(value) => {
-          if (value === "system" || value === "light" || value === "dark") changeTheme(value);
-        }}
-      />
-    </div>
-  );
-}
-function PreferenceSelect({
-  label,
-  icon: Icon,
-  value,
-  items,
-  onChange,
-}: {
-  label: string;
-  icon: LucideIcon;
-  value: string;
-  items: { value: string; label: string }[];
-  onChange: (value: string) => void;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <span data-slot="preference-label" className="text-[0.9375rem] font-medium text-foreground">
-        {label}
-      </span>
-      <Select
-        items={items}
-        value={value}
-        onValueChange={(v) => {
-          if (v) onChange(v);
-        }}
-      >
-        <SelectTrigger size="sm" aria-label={label} className="w-32 shrink-0 gap-1 px-2 text-xs">
-          <Icon aria-hidden="true" className="size-3.5" />
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent align="end" alignItemWithTrigger={false}>
-          <SelectGroup>
-            {items.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
-    </div>
+    <AdminProvider lang={language} storageKey={themeKey}>
+      <Workspace {...props} changeInterfaceLanguage={changeLanguage} />
+    </AdminProvider>
   );
 }
 function Workspace({
   fieldTranslations,
   brand,
+  searchInUrl = false,
+  basePath,
   pageNames = "title",
   previewPath,
   navigation,
   changeInterfaceLanguage,
 }: AdminProps & { changeInterfaceLanguage: (value: AdminLanguage) => void }) {
+  useSearchPrivacy(searchInUrl);
   const { t, uiLanguage } = useAdminLanguage();
   const preview = useMemo(() => previewPathname(previewPath), [previewPath]);
   const [catalog, setCatalog] = useState<Catalog | null>(null),
@@ -287,21 +135,25 @@ function Workspace({
     [entryId, setEntryId] = useState<string | null>(null),
     [locale, setLocale] = useState("");
 
-  const [expandedKind, setExpandedKind] = useState<Kind | null>("pages");
   const [session, setSession] = useState(0);
   const [dirty, setDirty] = useState(false),
     [leaving, setLeaving] = useState<(() => void) | null>(null);
 
   const [view, setView] = useState<DocumentView>("content");
   const [list, setList] = useState(defaultList);
+  const content = useRef<HTMLElement>(null);
+  useEffect(() => {
+    content.current?.scrollTo(0, 0);
+  }, [kind, entryId, list.page, list.pageSize]);
   const position = useRef(0);
   const replay = useRef(false);
+  useWorkspaceTitle(login ? t("Sign in") : catalog ? t(label(kind)) : null, brand);
 
   function restoreLocation(data: Catalog) {
     const url = new URL(window.location.href);
     const id = url.searchParams.get("entry");
     const row = id ? data.entries.find((item) => item.id === id) : undefined;
-    const collection = url.searchParams.get("collection");
+    const collection = readCollection(url, basePath);
     const available = kinds.filter((key) => Object.keys(data.site[key] ?? {}).length);
     const language = url.searchParams.get("locale");
     const tab = url.searchParams.get("tab");
@@ -317,16 +169,14 @@ function Workspace({
       row?.kind ?? available.find((key) => key === collection) ?? available[0] ?? "pages";
     setKind(nextKind);
     setList(readList(url.searchParams, nextKind));
-    setExpandedKind(nextKind);
     setEntryId(row?.id ?? null);
     setLocale(
       language && data.site.locales.includes(language) ? language : data.site.defaultLocale,
     );
-    if ((id && !row) || (tab !== null && nextView === "content")) {
-      if (!row) url.searchParams.delete("entry");
-      if (nextView === "content") url.searchParams.delete("tab");
-      window.history.replaceState(window.history.state, "", url);
-    }
+    if (!row) url.searchParams.delete("entry");
+    if (nextView === "content") url.searchParams.delete("tab");
+    if (basePath) writeCollection(url, nextKind, basePath);
+    writeLocation(url, true);
   }
 
   function writeLocation(url: URL, replace: boolean) {
@@ -341,7 +191,7 @@ function Workspace({
 
   function changeList(next: ListLocation, replace = false) {
     const url = new URL(window.location.href);
-    writeList(url.searchParams, next);
+    writeList(url.searchParams, searchInUrl ? next : { ...next, q: "" });
     writeLocation(url, replace);
     setList(next);
   }
@@ -355,8 +205,7 @@ function Workspace({
     const url = new URL(window.location.href);
     if (nextView === "content") url.searchParams.delete("tab");
     else url.searchParams.set("tab", nextView);
-    if (nextKind === "pages") url.searchParams.delete("collection");
-    else url.searchParams.set("collection", nextKind);
+    writeCollection(url, nextKind, basePath);
     if (id) url.searchParams.set("entry", id);
     else url.searchParams.delete("entry");
     if (language && language !== catalog?.site.defaultLocale)
@@ -377,7 +226,6 @@ function Workspace({
     if (kind !== nextKind) setList(defaultList);
     setView(nextView);
     setKind(nextKind);
-    if (kind !== nextKind || entryId !== id || !id) setExpandedKind(nextKind);
     setEntryId(id);
     setLocale(language);
     setError("");
@@ -428,7 +276,7 @@ function Workspace({
     setError(t(message(e)));
   }
   async function refresh(restoreRoute = true) {
-    const data = await api<Catalog>(endpoint);
+    const data = await api(responses.catalog, endpoint);
     setCatalog(data);
     if (restoreRoute) restoreLocation(data);
     return data;
@@ -450,15 +298,11 @@ function Workspace({
     if (dirty) setLeaving(() => action);
     else action();
   }
-  function openCollection(next: Kind, expand = true) {
-    if (next === kind && !entryId) {
-      setExpandedKind(expand ? next : null);
-      return;
-    }
+  function openCollection(next: Kind) {
+    if (next === kind && !entryId) return;
     guard(() => {
       setDirty(false);
       navigate(next, null, locale);
-      setExpandedKind(expand ? next : null);
     });
   }
   async function run(action: () => Promise<void>) {
@@ -474,7 +318,7 @@ function Workspace({
   }
   function create(model: string) {
     void run(async () => {
-      const id = await post<string>({ operation: "create", kind, model });
+      const id = await post(responses.created, { operation: "create", kind, model });
       await refresh();
       navigate(kind, id, locale);
     });
@@ -483,13 +327,15 @@ function Workspace({
   const collections = useMemo(() => indexCollections(catalog?.entries ?? []), [catalog?.entries]);
   const signIn = (
     <SignIn
+      passwordId="cms-password"
+      maxLength={maxPasswordLength}
       changeInterfaceLanguage={changeInterfaceLanguage}
       brand={brand}
       error={error}
       busy={busy}
       onSubmit={(password) =>
         void run(async () => {
-          await post({ password }, "/api/cms/auth/password");
+          await post(responses.signedIn, { password }, "/api/cms/auth/password");
           await refresh();
           setLogin(false);
           setSession((value) => value + 1);
@@ -500,30 +346,13 @@ function Workspace({
   if (login && !catalog) return signIn;
   if (!catalog)
     return (
-      <AdminRoot className="cms-root flex min-h-dvh flex-col items-center justify-center gap-4 bg-background p-6 font-sans text-foreground antialiased">
-        {error ? (
-          <StatePanel
-            role="alert"
-            media={<Brand brand={brand} />}
-            title={t("Could not load your workspace")}
-            description={error}
-          >
-            <Button onClick={() => void run(async () => void (await refresh()))}>
-              {t("Retry")}
-            </Button>
-          </StatePanel>
-        ) : (
-          <StatePanel
-            media={<Brand brand={brand} />}
-            title={t("Loading workspace")}
-            description={t(
-              "Preparing your workspace and loading the pages and posts you can edit.",
-            )}
-          >
-            <Spinner />
-          </StatePanel>
-        )}
-      </AdminRoot>
+      <WorkspaceStatus
+        className="cms-root"
+        brand={brand}
+        error={error}
+        description={t("Preparing your workspace and loading the pages and posts you can edit.")}
+        onRetry={() => void run(async () => void (await refresh()))}
+      />
     );
 
   const site = catalog.site;
@@ -567,196 +396,64 @@ function Workspace({
   return (
     <>
       {login && signIn}
-      <WorkspaceRoot hidden={login} className="cms-root cms-workspace">
-        <WorkspaceSidebar>
-          <div className="flex min-w-0 max-w-full items-center gap-2 px-2">
-            <span aria-hidden="true" className="shrink-0">
-              <Brand brand={brand} />
-            </span>
-            <span className="truncate font-medium">{brand?.name ?? "7Ovr"}</span>
-          </div>
-          {navigation}
-          <div className="flex-1 md:hidden">
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button disabled={busy} variant="ghost" aria-label={t("Choose collection")} />
-                }
-              >
-                {t(label(kind))}
-                <ChevronDownIcon />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent>
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>{t("Collections")}</DropdownMenuLabel>
-                  {kinds
-                    .filter((k) => Object.keys(site[k] ?? {}).length)
-                    .map((k) => (
-                      <DropdownMenuItem
-                        key={k}
-                        aria-current={k === kind ? "page" : undefined}
-                        className="aria-[current=page]:bg-muted aria-[current=page]:font-semibold"
-                        onClick={() => openCollection(k)}
-                      >
-                        {t(label(k))}
-                      </DropdownMenuItem>
-                    ))}
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          <nav
-            aria-label={t("Collections")}
-            className="cms-collections-nav hidden min-w-0 flex-1 flex-wrap gap-1 md:flex md:flex-col"
-          >
-            <p className="hidden px-2 pb-1 text-xs font-medium text-muted-foreground md:block">
-              {t("Collections")}
-            </p>
-            {kinds
-              .filter((k) => Object.keys(site[k] ?? {}).length)
-              .map((k) => {
-                const Icon = kindIcons[k];
-                const expanded = expandedKind === k;
-                return (
-                  <div key={k}>
-                    <a
-                      href={busy ? undefined : routeUrl(k, null, locale).href}
-                      aria-disabled={busy || undefined}
-                      aria-current={k === kind && !entryId ? "page" : undefined}
-                      aria-expanded={expanded}
-                      aria-controls={expanded ? `cms-${k}-links` : undefined}
-                      data-active={(k === kind && (!entryId || !expanded)) || undefined}
-                      className="flex h-8 w-full items-center gap-2.5 border-l-2 border-transparent px-2.5 text-sm font-medium text-muted-foreground select-none hover:bg-foreground/5 hover:text-foreground focus-visible:-outline-offset-3 focus-visible:outline-2 focus-visible:outline-ring aria-disabled:opacity-50 data-active:border-l-foreground data-active:bg-foreground/10 data-active:font-semibold data-active:text-foreground data-active:hover:bg-foreground/15"
-                      onClick={(event) => {
-                        if (
-                          busy ||
-                          event.button !== 0 ||
-                          event.metaKey ||
-                          event.ctrlKey ||
-                          event.shiftKey ||
-                          event.altKey
-                        )
-                          return;
-                        event.preventDefault();
-                        openCollection(k, !expanded);
-                      }}
-                    >
-                      <Icon aria-hidden="true" className="size-4 shrink-0" />
-                      {t(label(k))}
-                      <ChevronDownIcon
-                        aria-hidden="true"
-                        className={`ml-auto size-4 shrink-0 ${expanded ? "" : "-rotate-90"}`}
-                      />
-                    </a>
-                    {expanded && (
-                      <ul id={`cms-${k}-links`} className="mt-1 ml-4 grid gap-1 border-l pl-2">
-                        {Array.from(collections[k].values(), ({ row }) => row)
-                          .sort(compareRows)
-                          .map((row) => (
-                            <li key={row.id} className="min-w-0">
-                              <Button
-                                variant={entryId === row.id ? "secondary" : "ghost"}
-                                size="sm"
-                                disabled={busy}
-                                aria-current={entryId === row.id ? "page" : undefined}
-                                className="w-full justify-start border-l-2 border-transparent aria-[current=page]:border-l-foreground aria-[current=page]:bg-foreground/10 aria-[current=page]:font-semibold"
-                                onClick={() => {
-                                  if (entryId !== row.id)
-                                    guard(() => {
-                                      setDirty(false);
-                                      navigate(k, row.id, locale);
-                                    });
-                                }}
-                              >
-                                <span className="truncate">{display(row).text}</span>
-                              </Button>
-                            </li>
-                          ))}
-                      </ul>
-                    )}
-                  </div>
-                );
-              })}
-          </nav>
-        </WorkspaceSidebar>
-        <section
-          data-collection-view={entry ? undefined : ""}
-          aria-label={t(label(kind))}
-          className="flex min-h-0 min-w-0 flex-col overflow-y-auto bg-background focus:outline-none data-collection-view:select-none md:mt-2 md:border-t md:border-l"
-        >
-          <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-1.5 border-b bg-background px-4 text-muted-foreground select-none">
+      <WorkspaceRoot
+        hidden={login}
+        className="cms-root cms-workspace"
+        sidebar={
+          <>
+            <WorkspaceBrand brand={brand} />
+            <WorkspaceNavigation
+              label={t("Collections")}
+              current={kind}
+              busy={busy}
+              onSelect={openCollection}
+              groups={kinds
+                .filter((k) => Object.keys(site[k] ?? {}).length)
+                .map((k) => ({
+                  key: k,
+                  label: t(label(k)),
+                  icon: kindIcons[k],
+                  href: routeUrl(k, null, locale).href,
+                }))}
+            />
+            {navigation}
+          </>
+        }
+      >
+        <WorkspacePane ref={content} aria-label={t(label(kind))}>
+          <WorkspaceHeader>
             {entry && (
-              <Breadcrumb aria-label={t("Breadcrumb")} className="min-w-0 overflow-hidden">
-                <BreadcrumbList className="flex-nowrap">
-                  <BreadcrumbItem>
-                    <BreadcrumbLink
-                      render={<button type="button" disabled={busy} />}
-                      onClick={() => openCollection(kind)}
-                    >
-                      {t(label(kind))}
-                    </BreadcrumbLink>
-                  </BreadcrumbItem>
-                  <BreadcrumbSeparator />
-                  <BreadcrumbItem className="min-w-0">
-                    <BreadcrumbPage className="truncate">
-                      {display(entry, locale).text}
-                    </BreadcrumbPage>
-                  </BreadcrumbItem>
-                </BreadcrumbList>
-              </Breadcrumb>
+              <WorkspaceBreadcrumbs
+                label={t("Breadcrumb")}
+                disabled={busy}
+                parents={[{ label: t(label(kind)), onClick: () => openCollection(kind) }]}
+                current={display(entry, locale).text}
+              />
             )}
-            <Popover>
-              <PopoverTrigger
-                aria-label={t("Account settings")}
-                className="ml-auto"
-                render={<Button variant="ghost" size="icon" />}
-              >
-                <Avatar aria-hidden="true">
-                  <AvatarFallback>
-                    <UserRoundIcon />
-                  </AvatarFallback>
-                </Avatar>
-              </PopoverTrigger>
-              <PopoverContent
-                align="end"
-                aria-label={t("Account settings")}
-                className="w-84 max-w-[calc(100vw-1rem)] p-3 [&_[data-slot=preference-label]]:text-[0.8125rem] [&_[data-slot=preference-label]]:font-normal"
-              >
-                <Preferences onChange={changeInterfaceLanguage} />
-                <Separator />
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  className="border-destructive/50"
-                  aria-label={t("Sign out")}
-                  title={t("Sign out")}
-                  disabled={busy}
-                  onClick={() =>
-                    guard(
-                      () =>
-                        void run(async () => {
-                          await post({}, "/api/cms/auth/sign-out");
-                          setCatalog(null);
-                          setLogin(true);
-                          navigate(kind, null, locale, "content", true);
-                          setDirty(false);
-                        }),
-                    )
-                  }
-                >
-                  <LogOutIcon aria-hidden="true" />
-                  {t("Sign out")}
-                </Button>
-              </PopoverContent>
-            </Popover>
-          </header>
+            <AccountMenu
+              changeInterfaceLanguage={changeInterfaceLanguage}
+              busy={busy}
+              onSignOut={() =>
+                guard(
+                  () =>
+                    void run(async () => {
+                      await post(responses.signedOut, {}, "/api/cms/auth/sign-out");
+                      changeList(defaultList, true);
+                      setCatalog(null);
+                      setLogin(true);
+                      navigate(kind, null, locale, "content", true);
+                      setDirty(false);
+                    }),
+                )
+              }
+            />
+          </WorkspaceHeader>
           {catalog.pendingRefreshes?.length > 0 && (
-            <StatePanel
-              role="alert"
+            <WarningAlert
               title={t("Publication updated. Site refresh pending.")}
               description={t("The public site may still show its previous version.")}
             >
-              <div className="flex max-h-32 flex-wrap justify-center gap-2 overflow-y-auto">
+              <div className="flex max-h-32 flex-wrap gap-2 overflow-y-auto">
                 {catalog.pendingRefreshes.map(({ entryId, locale, title }) => (
                   <Button
                     key={entryId + "/" + (locale ?? "")}
@@ -764,7 +461,10 @@ function Workspace({
                     disabled={busy || login}
                     onClick={() =>
                       void run(async () => {
-                        await post({ operation: "refresh", scope: { entryId, locale } });
+                        await post(responses.done, {
+                          operation: "refresh",
+                          scope: { entryId, locale },
+                        });
                         await refresh(false);
                       })
                     }
@@ -778,20 +478,10 @@ function Workspace({
                   </Button>
                 ))}
               </div>
-            </StatePanel>
+            </WarningAlert>
           )}
           {error && (
-            <div className="px-4 pt-4 md:px-8">
-              <StatePanel
-                role="alert"
-                title={t("Could not complete this action")}
-                description={error}
-              >
-                <Button size="sm" variant="ghost" onClick={() => setError("")}>
-                  {t("Dismiss")}
-                </Button>
-              </StatePanel>
-            </div>
+            <WorkspaceError message={error} dismiss={t("Dismiss")} onDismiss={() => setError("")} />
           )}
           {entry ? (
             <DocumentEditor
@@ -836,7 +526,7 @@ function Workspace({
               onUnpublish={(entryId, locale, revision) =>
                 void run(async () => {
                   try {
-                    await post({
+                    await post(responses.published, {
                       operation: "unpublish",
                       scope: { entryId, locale },
                       revision,
@@ -848,7 +538,7 @@ function Workspace({
               }
               onDelete={(id) =>
                 void run(async () => {
-                  await post({
+                  await post(responses.deleted, {
                     operation: "deletePost",
                     entryId: id,
                   });
@@ -891,16 +581,16 @@ function Workspace({
                   }),
                 };
               })}
-              onOpen={(id) => {
-                navigate(kind, id, locale);
+              onOpen={(id, view) => {
+                navigate(kind, id, locale, view);
               }}
             >
               {kind === "posts" && (
-                <div className="flex items-center gap-2">
+                <TableToolbarActions>
                   <LibraryDialog view="trash" locale={locale} refresh={refresh} disabled={busy} />
                   {postModels.length > 1 ? (
                     <DropdownMenu>
-                      <DropdownMenuTrigger render={<Button disabled={busy} />}>
+                      <DropdownMenuTrigger render={<Button data-grow="" disabled={busy} />}>
                         <PlusIcon />
                         {t("Create Post")}
                         <ChevronDownIcon />
@@ -918,6 +608,7 @@ function Workspace({
                     </DropdownMenu>
                   ) : (
                     <Button
+                      data-grow=""
                       disabled={busy || !firstModel}
                       onClick={() => firstModel && create(firstModel)}
                     >
@@ -925,11 +616,11 @@ function Workspace({
                       {t("Create Post")}
                     </Button>
                   )}
-                </div>
+                </TableToolbarActions>
               )}
             </CollectionTable>
           )}
-        </section>
+        </WorkspacePane>
         <DiscardDialog
           open={leaving !== null}
           onKeepEditing={() => setLeaving(null)}

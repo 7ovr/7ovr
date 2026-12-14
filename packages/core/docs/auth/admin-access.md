@@ -47,4 +47,8 @@ For the `inbox` namespace, pass each request to the returned `handler` and forwa
 
 Call `await auth.authorize(request, "GET")` before reading private data and `await auth.authorize(request, "POST")` before applying a change. The product decides which operations the administrator can perform. See [Request Guards](../security/request-guards.md) for error handling.
 
-The password endpoint allows 60 checks per namespace per minute and, on Vercel, 10 per client address per minute. Authentication bodies are limited to 16 KiB.
+The password endpoint allows 60 checks per namespace per minute. A trusted address adds a limit of 10 per IPv4 address or IPv6 /64 per minute. Core uses the Vercel address by default on Vercel. For another trusted proxy, pass `clientAddress(request)` to `createAdminAuth`. Return a verified address or `undefined`. A custom resolver takes precedence over platform detection. Returning `undefined` applies only the site budget. A malformed address or thrown exception from your resolver returns HTTP 503. Set `traffic.loginsPerMinute` and `traffic.clientLoginsPerMinute` to customize the budgets. Authentication bodies are limited to 16 KiB.
+
+## Sharing authorization
+
+Use the `AuthorizeAdmin` type from `@7ovr/core/auth` for the callback shared by CMS and CRM. The callback receives the original request and the required method (`GET` or `POST`). It resolves with no value after verifying the origin, method and session. It must throw on denial. Pass the CMS callback directly when sharing its login.

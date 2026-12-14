@@ -45,7 +45,6 @@ export const polish = {
   "Insert link": "Wstaw link",
   "After publishing, open this page at": "Po publikacji znajdziesz stronę pod adresem",
   "Enter a path to see the public address.": "Wpisz ścieżkę, aby zobaczyć publiczny adres.",
-  "Unpublish {{title}}": "Wycofaj publikację: {{title}}",
   "Unpublish {{title}}?": "Wycofać publikację „{{title}}”?",
   "Translation unpublished. The site cache could not be refreshed.":
     "Wycofano publikację tłumaczenia. Nie udało się odświeżyć pamięci podręcznej witryny.",
@@ -84,7 +83,6 @@ export const polish = {
   "Loading workspace": "Wczytywanie panelu",
   "Preparing your workspace and loading the pages and posts you can edit.":
     "Przygotowujemy panel i wczytujemy strony oraz wpisy dostępne do edycji.",
-  "Choose collection": "Wybierz kolekcję",
   Collections: "Kolekcje",
   "Sign out": "Wyloguj się",
   Breadcrumb: "Ścieżka nawigacji",
@@ -120,7 +118,7 @@ export const polish = {
   "You can upload `PNG`, `WebP`, or `JPEG` images.":
     "Możesz przesyłać obrazy w formatach `PNG`, `WebP` i `JPEG`.",
   "Alt text": "Tekst alternatywny",
-  "Describe the image for people who cannot see it": "Opisz obraz osobom, które go nie widzą",
+  "Describe the image": "Opisz obraz",
   "Decorative image": "Obraz dekoracyjny",
   Replace: "Zastąp",
   Remove: "Usuń",
@@ -157,7 +155,6 @@ export const polish = {
   Content: "Treść",
   Preview: "Podgląd",
   History: "Historia",
-  "More document actions": "Więcej działań",
   Unpublish: "Wycofaj publikację",
   Save: "Zapisz",
   Publish: "Opublikuj",
@@ -190,8 +187,10 @@ export const polish = {
   "Restore preview": "Podgląd przywracania",
   Cancel: "Anuluj",
   Actions: "Akcje",
+  "Edit page": "Edytuj stronę",
+  "Edit post": "Edytuj wpis",
+  "Untitled post": "Wpis bez tytułu",
   Delete: "Usuń",
-  "Delete {{title}}": "Usuń {{title}}",
   "Delete {{title}}?": "Usunąć {{title}}?",
   "This permanently deletes the page in every language, including drafts, published versions, and redirects.":
     "Strona zostanie trwale usunięta we wszystkich językach wraz ze szkicami, opublikowanymi wersjami i przekierowaniami.",
@@ -271,6 +270,8 @@ export const polish = {
   "Sign in to continue.": "Zaloguj się, aby kontynuować.",
   "Run npx cms-credentials and set CMS_ADMIN_PASSWORD_HASH and BETTER_AUTH_SECRET.":
     "Uruchom npx cms-credentials i ustaw zmienne CMS_ADMIN_PASSWORD_HASH oraz BETTER_AUTH_SECRET.",
+  "The CMS returned an invalid response. Try again.":
+    "Panel zwrócił nieprawidłową odpowiedź. Spróbuj ponownie.",
   "The CMS is temporarily unavailable. Try again in a moment.":
     "Panel jest chwilowo niedostępny. Spróbuj ponownie za chwilę.",
   "Too many requests. Wait a moment before trying again.":

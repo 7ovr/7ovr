@@ -50,7 +50,7 @@ function HistoryValue({ value }: { value: Value }) {
         image={image}
         className="h-20 max-w-full object-contain object-left"
       />
-      <span className="font-mono text-xs text-muted-foreground">{image.id}</span>
+      <span className="text-xs text-muted-foreground">{image.id}</span>
       <span>
         {t("Alt text")}: {image.alt || t("Not set")}
       </span>

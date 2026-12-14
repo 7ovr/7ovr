@@ -7,6 +7,7 @@ Start with the [Next.js integration guide](routing/next-integration.md) to take 
 - [Configure fields](admin/field-presentation.md) and [organize them into sections](admin/field-sections.md).
 - [Add pages and posts](publishing/editor-catalog.md), [read published content](publishing/read-by-path.md), or [render a host-owned page](publishing/host-rendered-pages.md) such as a custom 404.
 - [Configure languages](localization/languages.md) and [public URLs, redirects, and SEO](routing/public-urls.md).
+- [Move existing images to private storage](media/migrate-to-private.md).
 - [Set up image storage](media/local-development.md) and [connect draft preview](publishing/page-preview.md).
 
 ## Edit Content

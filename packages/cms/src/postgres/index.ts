@@ -40,6 +40,19 @@ export interface Media {
   width: number;
   height: number;
   bytes: number;
+  /** Width descriptors for the generated renditions and original, when available. */
+  srcSet?: string;
+}
+
+function withSources<T extends Media>({
+  variant_widths,
+  ...media
+}: T & { variant_widths: number[] }) {
+  if (variant_widths.length) {
+    const sources = variant_widths.map((width) => media.url + "?w=" + width + " " + width + "w");
+    media.srcSet = [...sources, media.url + " " + media.width + "w"].join(", ");
+  }
+  return media;
 }
 
 export class RevisionConflict extends Error {
@@ -263,20 +276,52 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       return match?.location ?? null;
     },
     redirect,
-    async readMedia(id: string): Promise<Media | null> {
-      const result = await pool.query<Media>(
-        "SELECT id,url,width,height,bytes FROM cms_media WHERE id=$1 AND url IS NOT NULL",
-        [id],
+    async isPublishedImage(id: string, width?: number) {
+      // Only a live image field counts. A UUID mentioned in text or in a past revision does not.
+      const { rows } = await pool.query<DocumentRow & { scope: string; content: Content }>(
+        `SELECT e.kind,e.model,h.scope,h.content
+         FROM cms_history h JOIN cms_drafts d ON (d.entry_id,d.scope,d.live_revision)=(h.entry_id,h.scope,h.revision)
+         JOIN cms_entries e ON e.id=h.entry_id
+         JOIN cms_media m ON m.id=$1::text::uuid AND m.url='/api/cms/media/'||m.id::text
+         WHERE e.deleted_at IS NULL AND ${configuredModel}
+           AND ($6::smallint IS NULL OR $6=ANY(m.variant_widths))
+           AND (h.scope=ANY($5::text[]) OR (h.scope='' AND EXISTS (
+             SELECT 1 FROM cms_drafts live WHERE live.entry_id=e.id AND live.scope=ANY($5::text[]) AND live.live_revision IS NOT NULL)))
+           AND lower(jsonb_path_query_array(h.content, 'lax $.**.id')::text)::jsonb @> jsonb_build_array($1::text)`,
+        [id, ...models, config.locales, width],
       );
-      return result.rows[0] ?? null;
+      return rows.some((row) => {
+        let found = false;
+        try {
+          validateContent(
+            fieldsFor(row.kind, row.model),
+            row.scope === "" ? "shared" : "localized",
+            row.content,
+            "draft",
+            (image) => {
+              if (image.toLowerCase() === id) found = true;
+            },
+          );
+        } catch {
+          return false;
+        }
+        return found;
+      });
+    },
+    async readMedia(id: string, width?: number): Promise<Media | null> {
+      const result = await pool.query<Media & { variant_widths: number[] }>(
+        "SELECT id,url,width,height,bytes,variant_widths FROM cms_media WHERE id=$1 AND url='/api/cms/media/'||id::text AND ($2::smallint IS NULL OR $2=ANY(variant_widths))",
+        [id, width],
+      );
+      return result.rows[0] ? withSources(result.rows[0]) : null;
     },
     async readMediaByIds(ids: readonly string[]): Promise<Media[]> {
       if (!ids.length) return [];
-      const result = await pool.query<Media>(
-        "SELECT id,url,width,height,bytes FROM cms_media WHERE id=ANY($1::uuid[]) AND url IS NOT NULL",
+      const result = await pool.query<Media & { variant_widths: number[] }>(
+        "SELECT id,url,width,height,bytes,variant_widths FROM cms_media WHERE id=ANY($1::uuid[]) AND url='/api/cms/media/'||id::text",
         [Array.from(new Set(ids))],
       );
-      return result.rows;
+      return result.rows.map(withSources);
     },
     async publishedPages(locale: string) {
       if (!config.locales.includes(locale)) return [];
@@ -358,17 +403,17 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
         [entryId, models[1]],
       );
     },
-    async listMedia(offset: number, search = "") {
+    async listMedia(offset: number, search = ""): Promise<(Media & { filename: string | null })[]> {
       return (
-        await pool.query<Media & { filename: string | null }>(
-          `SELECT id,url,width,height,bytes,filename FROM (
-             SELECT id,url,width,height,bytes,created_at,coalesce(filename, CASE WHEN pathname LIKE '/%' THEN regexp_replace(pathname,'^.*/','') END) AS filename
-             FROM cms_media WHERE url IS NOT NULL
+        await pool.query<Media & { filename: string | null; variant_widths: number[] }>(
+          `SELECT id,url,width,height,bytes,variant_widths,filename FROM (
+             SELECT id,url,width,height,bytes,variant_widths,created_at,coalesce(filename, CASE WHEN pathname LIKE '/%' THEN regexp_replace(pathname,'^.*/','') END) AS filename
+             FROM cms_media WHERE url='/api/cms/media/'||id::text
            ) images WHERE strpos(lower(coalesce(filename,'')),lower($2)) > 0
            ORDER BY created_at DESC,id LIMIT 25 OFFSET $1`,
           [offset, search.trim()],
         )
-      ).rows;
+      ).rows.map(withSources);
     },
     deletePage: (entryId: string) => deleteEntry("pages", entryId),
     async readDraft(scope: Scope): Promise<Draft | null> {
@@ -396,12 +441,22 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
             throw new Error("Invalid path change for a developer-managed page");
           if (hostPage && snapshot.path !== null)
             throw new Error("Invalid path for a host-rendered page");
+          const images = new Set<string>();
           validateContent(
             fields,
             scope.locale === null ? "shared" : "localized",
             snapshot.content,
             "draft",
+            (id) => images.add(id.toLowerCase()),
           );
+          if (images.size) {
+            const media = await client.query<{ url: string | null }>(
+              "SELECT url FROM cms_media WHERE id=ANY($1::uuid[]) AND url='/api/cms/media/'||id::text ORDER BY id FOR SHARE",
+              [[...images]],
+            );
+            if (media.rows.length !== images.size || media.rows.some((row) => row.url === null))
+              throw new Error("Unknown or incomplete image upload");
+          }
           if (scope.locale === null && snapshot.path !== null)
             throw new Error("Shared fields cannot have a path");
           if (snapshot.path !== null && typeof snapshot.path !== "string")
@@ -431,7 +486,7 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
         const ids = Array.from(imageIds);
         if (ids.length) {
           const result = await client.query(
-            "SELECT id FROM cms_media WHERE id=ANY($1::uuid[]) AND url IS NOT NULL",
+            "SELECT id FROM cms_media WHERE id=ANY($1::uuid[]) AND url='/api/cms/media/'||id::text",
             [ids],
           );
           if (result.rowCount !== ids.length) throw new Error("Unknown or incomplete image upload");

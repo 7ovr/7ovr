@@ -38,7 +38,9 @@ for (const name of ["cms-stable", "cms-before-workspace"]) {
     for (const [path, entry] of Object.entries(previous.exports)) {
       assert.deepEqual(current.exports[path], entry);
     }
-    assert.deepEqual(current.bin, previous.bin);
+    const { "cms-migrate-media": mediaCommand, ...oldCommands } = current.bin;
+    assert.deepEqual(oldCommands, previous.bin);
+    assert.equal(mediaCommand, "./dist/editor/migrate-media-cli.js");
     const old = await import(name + "/postgres");
     const oldEditor = await import(name + "/editor");
     const database = new URL(process.env.CMS_TEST_DATABASE_URL);
@@ -78,7 +80,7 @@ for (const name of ["cms-stable", "cms-before-workspace"]) {
     const originalMigrations = await migrations();
     const image = randomUUID();
     await client.query(
-      "INSERT INTO cms_media(id,pathname,url,width,height,bytes) VALUES ($1,'cover.webp','/cover.webp',20,10,200)",
+      "INSERT INTO cms_media(id,pathname,url,width,height,bytes) VALUES ($1,'cms/media/'||$1::uuid::text||'.webp','/api/cms/media/'||$1::uuid::text,20,10,200)",
       [image],
     );
     const snapshot = (title) => ({
@@ -115,7 +117,23 @@ for (const name of ["cms-stable", "cms-before-workspace"]) {
     }
 
     await Promise.all([postgres.migrate(url), postgres.migrate(url)]);
-    assert.deepEqual(await tables(), originalTables);
+    const updatedTables = await tables();
+    assert.deepEqual(
+      updatedTables.filter(
+        ({ tablename }) =>
+          tablename !== "cms_media_migrations" && tablename !== "cms_media_transfers",
+      ),
+      originalTables,
+    );
+    const ledger = await client.query("SELECT name FROM cms_media_migrations ORDER BY name");
+    assert.equal(ledger.rowCount, 3);
+    assert.match(ledger.rows[2].name, /^003-responsive-images\.sql:[0-9a-f]{64}$/);
+    assert.match(ledger.rows[1].name, /^002-private-transfers\.sql:[0-9a-f]{64}$/);
+    assert.match(ledger.rows[0].name, /^001-live-images\.sql:[0-9a-f]{64}$/);
+    const indexes = await client.query(
+      "SELECT indexdef FROM pg_indexes WHERE schemaname=current_schema() AND tablename='cms_history' AND indexname='cms_history_image_ids'",
+    );
+    assert.match(indexes.rows[0].indexdef, /USING gin/);
     assert.deepEqual(await migrations(), originalMigrations);
     assert.deepEqual((await client.query("SELECT * FROM site_data")).rows, [{ value: 42 }]);
     const upgraded = editor.openEditor(site, options);
@@ -125,6 +143,7 @@ for (const name of ["cms-stable", "cms-before-workspace"]) {
       assert.deepEqual(await upgraded.readDraft(get(), en), draft);
       assert.deepEqual(await upgraded.history(get(), en), history);
       assert.deepEqual(await reader.readMedia(image), media);
+      assert.equal(await reader.isPublishedImage(image), true);
       assert.deepEqual((await reader.readPublished(en)).content, snapshot("Hello").content);
       assert.deepEqual((await reader.readPublished(pl)).content, snapshot("Witaj").content);
       await upgraded.saveDraft(

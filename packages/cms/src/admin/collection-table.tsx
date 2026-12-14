@@ -1,5 +1,7 @@
 "use client";
-import { cn } from "cn";
+import { ConfirmDeleteDialog } from "@7ovr/ui/confirm-delete";
+import { TableToolbar } from "@7ovr/ui/table-toolbar";
+import { WorkspaceContent } from "@7ovr/ui/workspace";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   AlertDialog,
@@ -29,40 +31,27 @@ import {
   functionalUpdate,
   type ColumnDef,
 } from "@tanstack/react-table";
+import { TablePagination } from "@7ovr/ui/pagination";
 import {
-  Pagination,
-  PaginationContent,
-  PaginationItem,
-  PaginationPrevious,
-  PaginationNext,
-} from "@7ovr/ui/pagination";
-import {
-  ChevronUpIcon,
-  ChevronDownIcon,
-  ChevronsUpDownIcon,
   EyeOffIcon,
+  PencilLineIcon,
+  EyeIcon,
   SearchIcon,
   Trash2Icon,
   FileTextIcon,
+  LinkIcon,
   NewspaperIcon,
 } from "lucide-react";
 import { Button } from "@7ovr/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@7ovr/ui/tooltip";
+import { TableActions } from "@7ovr/ui/table-actions";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@7ovr/ui/dropdown-menu";
 import { useAdminLanguage } from "@/admin/i18n";
 import { label, languageName, type Kind } from "@/admin/client";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@7ovr/ui/table";
+import { ListTable, TableBody, TableCell, ListTableHeader, ListTableRow } from "@7ovr/ui/table";
+import { SortableTableHead, TableSort } from "@7ovr/ui/table-sort";
 
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@7ovr/ui/empty";
-
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@7ovr/ui/input-group";
-
+import { EmptyState, EmptyTableRow } from "@7ovr/ui/empty-state";
+import { SearchInput } from "@7ovr/ui/search-input";
 import { Badge } from "@7ovr/ui/badge";
 import { StatusBadge } from "@/admin/status-badge";
 import type { publicationSummary } from "@/admin/collection-index";
@@ -111,7 +100,7 @@ export function CollectionTable({
   data: DocumentItem[];
   kind: Kind;
   locale: string;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, view?: "preview") => void;
   onDelete: (id: string) => void;
   onUnpublish: (id: string, locale: string, revision: number) => void;
   busy: boolean;
@@ -159,264 +148,203 @@ export function CollectionTable({
     if (list.page > pageCount) onChange({ ...list, page: pageCount }, true);
   }, [list, pageCount, onChange]);
   return (
-    <div className="mx-auto flex w-full min-w-0 flex-col gap-4 px-4 py-6 md:px-8 md:py-8 max-w-6xl">
-      <h1 className="text-document-title">{t(label(kind))}</h1>
-      <div className="flex items-center justify-between gap-3">
-        <InputGroup className="min-w-0 max-w-xs flex-1 bg-background">
-          <InputGroupAddon>
-            <SearchIcon aria-hidden="true" />
-          </InputGroupAddon>
-          <InputGroupInput
-            className="select-text"
-            type="search"
-            aria-label={t("Search documents")}
+    <WorkspaceContent>
+      <TableToolbar
+        title={t(label(kind))}
+        actions={children}
+        search={
+          <SearchInput
+            className="w-full min-w-0 bg-background md:max-w-xs md:flex-1"
+            label={t("Search documents")}
             placeholder={t("Search...")}
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={setSearch}
           />
-        </InputGroup>
-        {children}
-      </div>
-      {table.getRowModel().rows.length ? (
-        <div className="min-w-0 border-y">
-          <Table
-            data-collection={kind}
-            className="cms-document-table [&_td]:px-3 [&_td]:py-3 [&_th]:px-3"
-          >
-            <colgroup>
-              <col className="w-1/2" />
-              {kind === "pages" && <col className="w-1/4" />}
-              <col className="w-1/4" />
-              {kind === "posts" && (
-                <>
-                  <col />
-                  <col className="w-px" />
-                </>
-              )}
-            </colgroup>
-            <TableHeader className="bg-muted text-[0.8rem] leading-5 [&_th]:font-semibold [&_tr]:border-foreground/25">
-              <TableRow>
-                {table.getFlatHeaders().map(({ column }) => {
-                  const direction = column.getIsSorted();
-                  const Icon =
-                    direction === "asc"
-                      ? ChevronUpIcon
-                      : direction === "desc"
-                        ? ChevronDownIcon
-                        : ChevronsUpDownIcon;
-                  return (
-                    <TableHead
-                      key={column.id}
-                      className={column.id === "publication" ? "text-right" : undefined}
-                      scope="col"
-                      aria-sort={
-                        direction === "asc"
-                          ? "ascending"
-                          : direction === "desc"
-                            ? "descending"
-                            : undefined
-                      }
+        }
+        sort={
+          <TableSort
+            columns={[
+              { key: "", label: uiLanguage === "pl" ? "Domyślnie" : "Default" },
+              ...table
+                .getFlatHeaders()
+                .map(({ column }) => ({ key: column.id, label: t(label(column.id)) })),
+            ]}
+            column={sorting[0]?.id ?? ""}
+            descending={sorting[0]?.desc ?? false}
+            disabled={busy}
+            onChange={(id, desc) => table.setSorting(id ? [{ id, desc }] : [])}
+          />
+        }
+      />
+      <div className="min-w-0 lg:border-y">
+        <ListTable data-collection={kind}>
+          <colgroup>
+            <col />
+            {kind === "pages" && <col className="w-1/4" />}
+            <col className="w-1/4" />
+            {kind === "posts" && <col className="w-1/5" />}
+            <col className="w-20" />
+          </colgroup>
+          <ListTableHeader actionsLabel={t("Actions")}>
+            {table.getFlatHeaders().map(({ column }) => (
+              <SortableTableHead
+                key={column.id}
+                label={t(label(column.id))}
+                direction={column.getIsSorted()}
+                align={column.id === "publication" ? "right" : "left"}
+                onClick={(event) => column.getToggleSortingHandler()?.(event)}
+              />
+            ))}
+          </ListTableHeader>
+          <TableBody>
+            {table.getRowModel().rows.map(({ original: row }) => {
+              return (
+                <ListTableRow key={row.id} onClick={() => onOpen(row.id)}>
+                  <TableCell mobileLabel={t("Title")} className="whitespace-normal">
+                    <Button
+                      variant="link"
+                      className="h-auto max-w-full justify-start px-0 text-left font-medium wrap-anywhere whitespace-normal max-md:text-pretty text-foreground hover:no-underline"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onOpen(row.id);
+                      }}
                     >
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className={cn(
-                          "flex w-fit px-0 leading-5 font-semibold",
-                          column.id === "publication" && "ml-auto md:mr-6",
-                        )}
-                        onClick={column.getToggleSortingHandler()}
+                      {row.title}
+                    </Button>
+                    {!row.translated && (
+                      <Badge
+                        variant="secondary"
+                        className="max-w-full font-normal whitespace-normal text-muted-foreground lg:ml-2"
                       >
-                        {t(label(column.id))}
-                        <Icon aria-hidden="true" />
-                      </Button>
-                    </TableHead>
-                  );
-                })}
-                {kind === "posts" && (
-                  <TableHead scope="col" className="text-right">
-                    <span className="flex h-7 items-center justify-end">{t("Actions")}</span>
-                  </TableHead>
-                )}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {table.getRowModel().rows.map(({ original: row }) => {
-                return (
-                  <TableRow
-                    key={row.id}
-                    className="cursor-pointer odd:bg-muted/30 hover:bg-muted/60"
-                    onClick={() => onOpen(row.id)}
-                  >
-                    <TableCell className="whitespace-normal">
-                      <Button
-                        variant="link"
-                        className="h-auto max-w-full justify-start px-0 text-left font-medium whitespace-normal text-foreground hover:no-underline"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onOpen(row.id);
-                        }}
-                      >
-                        {row.title}
-                      </Button>
-                      {!row.translated && (
+                        {t("No title in {{language}}", {
+                          language: languageName(locale, uiLanguage),
+                        })}
+                      </Badge>
+                    )}
+                  </TableCell>
+                  {kind === "pages" && (
+                    <TableCell mobileLabel={t("Path")} className="whitespace-normal">
+                      {row.path ? (
                         <Badge
                           variant="secondary"
-                          className="ml-2 font-normal text-muted-foreground"
+                          className="h-auto min-h-5 max-w-full gap-1.5 font-normal whitespace-normal"
                         >
-                          {t("No title in {{language}}", {
-                            language: languageName(locale, uiLanguage),
-                          })}
+                          <LinkIcon aria-hidden="true" className="text-muted-foreground" />
+                          <span className="min-w-0 wrap-anywhere">{row.path}</span>
                         </Badge>
-                      )}
-                    </TableCell>
-                    {kind === "pages" && (
-                      <TableCell className="font-mono text-sm text-muted-foreground whitespace-normal wrap-anywhere">
-                        {row.path
-                          ? row.path.split("/").map((part, index) => (
-                              <span key={index}>
-                                {index > 0 && (
-                                  <>
-                                    /<wbr />
-                                  </>
-                                )}
-                                {part}
-                              </span>
-                            ))
-                          : "-"}
-                      </TableCell>
-                    )}
-                    <TableCell>
-                      {row.languages.length ? (
-                        <div className="flex flex-wrap gap-1">
-                          {row.languages.map(({ code, name }) => (
-                            <Badge key={code} variant="secondary" className="gap-1.5">
-                              <span
-                                aria-hidden="true"
-                                className="size-1.5 shrink-0"
-                                style={{
-                                  backgroundColor: `hsl(${languageHue(code)} 92% 52%)`,
-                                  borderRadius: "50%",
-                                }}
-                              />
-                              {name}
-                            </Badge>
-                          ))}
-                        </div>
                       ) : (
                         <span className="text-muted-foreground">-</span>
                       )}
                     </TableCell>
-                    {kind === "posts" && (
-                      <TableCell className="text-right">
-                        <StatusBadge status={row.publicationStatus} className="md:mr-6">
-                          {row.publication}
-                        </StatusBadge>
-                      </TableCell>
+                  )}
+                  <TableCell mobileLabel={t("Languages")}>
+                    {row.languages.length ? (
+                      <div className="flex flex-wrap gap-1">
+                        {row.languages.map(({ code, name }) => (
+                          <Badge key={code} variant="secondary" className="gap-1.5">
+                            <span
+                              aria-hidden="true"
+                              className="size-1.5 shrink-0"
+                              style={{
+                                backgroundColor: `hsl(${languageHue(code)} 92% 52%)`,
+                                borderRadius: "50%",
+                              }}
+                            />
+                            {name}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-muted-foreground">-</span>
                     )}
+                  </TableCell>
+                  {kind === "posts" && (
+                    <TableCell mobileLabel={t("Publication")} className="text-right">
+                      <StatusBadge status={row.publicationStatus} className="lg:mr-6">
+                        {row.publication}
+                      </StatusBadge>
+                    </TableCell>
+                  )}
+                  <TableActions name={row.title} disabled={busy}>
+                    <DropdownMenuItem onClick={() => onOpen(row.id)}>
+                      <PencilLineIcon aria-hidden="true" />
+                      {kind === "pages" ? t("Edit page") : t("Edit post")}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => onOpen(row.id, "preview")}>
+                      <EyeIcon aria-hidden="true" />
+                      {t("Preview")}
+                    </DropdownMenuItem>
                     {kind === "posts" && (
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          {row.liveTranslations.length > 0 && (
-                            <Tooltip>
-                              <TooltipTrigger
-                                render={
-                                  <Button size="icon-sm" variant="destructive" disabled={busy} />
-                                }
-                                aria-label={t("Unpublish {{title}}", { title: row.title })}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  const first =
-                                    row.liveTranslations.find((item) => item.code === locale) ??
-                                    row.liveTranslations[0];
-                                  if (first) setUnpublishing({ row, code: first.code });
-                                }}
-                              >
-                                <EyeOffIcon aria-hidden="true" />
-                              </TooltipTrigger>
-                              <TooltipContent>{t("Unpublish")}</TooltipContent>
-                            </Tooltip>
-                          )}
-                          <Button
-                            size="icon-sm"
+                      <>
+                        <DropdownMenuSeparator />
+                        {row.liveTranslations.length > 0 && (
+                          <DropdownMenuItem
                             variant="destructive"
-                            disabled={busy}
-                            aria-label={t("Delete {{title}}", { title: row.title })}
-                            title={t("Delete {{title}}", { title: row.title })}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setDeleting(row);
+                            onClick={() => {
+                              const first =
+                                row.liveTranslations.find((item) => item.code === locale) ??
+                                row.liveTranslations[0];
+                              if (first) setUnpublishing({ row, code: first.code });
                             }}
                           >
-                            <Trash2Icon aria-hidden="true" />
-                          </Button>
-                        </div>
-                      </TableCell>
+                            <EyeOffIcon aria-hidden="true" />
+                            {t("Unpublish")}
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem variant="destructive" onClick={() => setDeleting(row)}>
+                          <Trash2Icon aria-hidden="true" />
+                          {t("Delete")}
+                        </DropdownMenuItem>
+                      </>
                     )}
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </div>
-      ) : (
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              {search ? <SearchIcon /> : kind === "pages" ? <FileTextIcon /> : <NewspaperIcon />}
-            </EmptyMedia>
-            <EmptyTitle>
-              {search
-                ? t("No matching documents")
-                : kind === "pages"
-                  ? t("No pages yet")
-                  : t("No posts yet")}
-            </EmptyTitle>
-            <EmptyDescription>
-              {search
-                ? t("Try a different search term.")
-                : kind === "pages"
-                  ? t("Pages added through your site setup appear here.")
-                  : t("Create the first one to start editing.")}
-            </EmptyDescription>
-          </EmptyHeader>
-          {search && (
-            <EmptyContent>
-              <Button onClick={() => setSearch("")}>{t("Clear search")}</Button>
-            </EmptyContent>
-          )}
-        </Empty>
-      )}
-      <AlertDialog
+                  </TableActions>
+                </ListTableRow>
+              );
+            })}
+            {!table.getRowModel().rows.length && (
+              <EmptyTableRow columns={4}>
+                <EmptyState
+                  icon={search ? SearchIcon : kind === "pages" ? FileTextIcon : NewspaperIcon}
+                  title={
+                    search
+                      ? t("No matching documents")
+                      : kind === "pages"
+                        ? t("No pages yet")
+                        : t("No posts yet")
+                  }
+                  description={
+                    search
+                      ? t("Try a different search term.")
+                      : kind === "pages"
+                        ? t("Pages added through your site setup appear here.")
+                        : t("Create the first one to start editing.")
+                  }
+                >
+                  {search && (
+                    <Button variant="secondary" onClick={() => setSearch("")}>
+                      {t("Clear search")}
+                    </Button>
+                  )}
+                </EmptyState>
+              </EmptyTableRow>
+            )}
+          </TableBody>
+        </ListTable>
+      </div>
+      <ConfirmDeleteDialog
         open={deleting !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleting(null);
+        busy={busy}
+        title={t("Delete {{title}}?", { title: deleting?.title ?? "" })}
+        description={t(
+          "This moves every translation to Trash and takes the post offline. You can restore its drafts and history.",
+        )}
+        confirmLabel={t("Delete")}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => {
+          if (deleting) onDelete(deleting.id);
+          setDeleting(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t("Delete {{title}}?", { title: deleting?.title ?? "" })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(
-                "This moves every translation to Trash and takes the post offline. You can restore its drafts and history.",
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                if (deleting) onDelete(deleting.id);
-                setDeleting(null);
-              }}
-            >
-              {t("Delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      />
       <AlertDialog
         open={Boolean(unpublishing)}
         onOpenChange={(open) => {
@@ -471,58 +399,18 @@ export function CollectionTable({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {data.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 text-sm leading-5 font-medium text-muted-foreground tabular-nums">
-          <label className="flex items-center gap-2">
-            {t("Rows per page")}
-            <Select
-              value={list.pageSize}
-              onValueChange={(size) => {
-                if (size !== null) onChange({ ...list, pageSize: size, page: 1 });
-              }}
-            >
-              <SelectTrigger aria-label={t("Rows per page")} className="w-16 py-0 text-foreground">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {pageSizes.map((size) => (
-                    <SelectItem key={size} value={size}>
-                      {size}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </label>
-          <Pagination aria-label={t("Pagination")} className="mx-0 w-auto">
-            <PaginationContent className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-              <PaginationItem>
-                <PaginationPrevious
-                  aria-label={t("Previous")}
-                  text={t("Previous")}
-                  disabled={!table.getCanPreviousPage()}
-                  onClick={() => onChange({ ...list, page: list.page - 1 })}
-                />
-              </PaginationItem>
-              <PaginationItem aria-live="polite" className="px-1 text-center whitespace-nowrap">
-                {t("Page {{page}} of {{total}}", {
-                  page: table.getState().pagination.pageIndex + 1,
-                  total: pageCount,
-                })}
-              </PaginationItem>
-              <PaginationItem>
-                <PaginationNext
-                  aria-label={t("Next")}
-                  text={t("Next")}
-                  disabled={!table.getCanNextPage()}
-                  onClick={() => onChange({ ...list, page: list.page + 1 })}
-                />
-              </PaginationItem>
-            </PaginationContent>
-          </Pagination>
-        </div>
+      {table.getRowModel().rows.length > 0 && (
+        <TablePagination
+          sizes={pageSizes}
+          size={list.pageSize}
+          page={table.getState().pagination.pageIndex + 1}
+          total={pageCount}
+          canNext={table.getCanNextPage()}
+          onSize={(pageSize) => onChange({ ...list, pageSize, page: 1 })}
+          onPrevious={() => onChange({ ...list, page: list.page - 1 })}
+          onNext={() => onChange({ ...list, page: list.page + 1 })}
+        />
       )}
-    </div>
+    </WorkspaceContent>
   );
 }

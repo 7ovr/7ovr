@@ -54,6 +54,8 @@ When a visitor posts `email` and `message` to `/api/contact`, the CRM validates 
 
 The CMS runs in a Next.js app. The CRM uses standard Web requests and responses with a React admin. They can share a PostgreSQL connection pool and a session. Each owns its tables and migrations.
 
+Use one [PostgreSQL database per site](packages/core/docs/postgres/pools-and-migrations.md#private-database-access) and [private image storage](packages/cms/docs/media/local-development.md). Upgrading an existing site? Review [online database upgrades](packages/core/docs/postgres/pools-and-migrations.md#online-upgrades) and [moving public uploads to private storage](packages/cms/docs/media/migrate-to-private.md) before deploying.
+
 - [Core](packages/core/docs/README.md) provides admin authentication, request guards, connection pooling and migrations.
 - [UI](packages/ui/docs/README.md) provides the React components, layout, language and theme used by both products.
 

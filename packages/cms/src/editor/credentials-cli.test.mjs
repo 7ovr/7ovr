@@ -21,3 +21,14 @@ test("generates editor credentials and accepts a password over stdin", async () 
     assert.equal(lines.length, 2);
   }
 });
+
+test("short custom passwords warn on stderr without printing the supplied password", () => {
+  const file = fileURLToPath(new URL("../../dist/editor/credentials-cli.js", import.meta.url));
+  const result = spawnSync(process.execPath, [file, "--stdin"], {
+    input: "short-custom\n",
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0);
+  assert.match(result.stderr, /15 characters/);
+  assert.doesNotMatch(result.stdout + result.stderr, /short-custom/);
+});

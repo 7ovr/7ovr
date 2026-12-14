@@ -1,3 +1,4 @@
+import { workspacePath, type WorkspaceBase } from "@7ovr/ui/workspace-path";
 import type { Kind } from "@/admin/client";
 
 export const pageSizes = [10, 25, 50, 100];
@@ -22,4 +23,19 @@ export function writeList(params: URLSearchParams, list: ListLocation) {
     if (list[key] === defaultList[key]) params.delete(key);
     else params.set(key, String(list[key]));
   }
+}
+
+export function readCollection(url: URL, basePath?: WorkspaceBase) {
+  if (basePath) {
+    const path = url.pathname.replace(/\/$/, "");
+    if (path === workspacePath(basePath, "posts")) return "posts";
+    if (path === workspacePath(basePath, "pages")) return "pages";
+  }
+  return url.searchParams.get("collection");
+}
+
+export function writeCollection(url: URL, kind: Kind, basePath?: WorkspaceBase) {
+  if (basePath) url.pathname = workspacePath(basePath, kind);
+  if (basePath || kind === "pages") url.searchParams.delete("collection");
+  else url.searchParams.set("collection", kind);
 }

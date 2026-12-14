@@ -1,3 +1,4 @@
+import type { ZodType } from "zod";
 import type { SiteConfig } from "@/schema";
 import type { openStore } from "@/postgres/index";
 
@@ -31,21 +32,31 @@ function requestMessage(status: number, url: string, detail: unknown) {
   return "The CMS could not complete this action. Check your input and try again.";
 }
 
-export async function api<T>(url: string, options?: RequestInit): Promise<T> {
+export async function api<T>(schema: ZodType<T>, url: string, options?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(url, { ...options, cache: "no-store" });
+    response = await fetch(url, {
+      ...options,
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+      redirect: "error",
+    });
   } catch (error) {
     if (!(error instanceof TypeError)) throw error;
     throw new RequestError("The CMS is unreachable. Check your connection and try again.", 0);
   }
-  const body = await response.json().catch(() => null);
-  if (!response.ok)
-    throw new RequestError(requestMessage(response.status, url, body?.error), response.status);
-  return body;
+  const body: unknown = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    const detail = body && typeof body === "object" && "error" in body ? body.error : undefined;
+    throw new RequestError(requestMessage(response.status, url, detail), response.status);
+  }
+  const parsed = schema.safeParse(body);
+  if (!parsed.success)
+    throw new RequestError("The CMS returned an invalid response. Try again.", 502);
+  return parsed.data;
 }
-export function post<T>(body: unknown, url = endpoint) {
-  return api<T>(url, {
+export function post<T>(schema: ZodType<T>, body: unknown, url = endpoint) {
+  return api(schema, url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),

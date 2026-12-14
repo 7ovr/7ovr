@@ -3,7 +3,13 @@ import { openDatabase } from "@7ovr/core/postgres";
 import type { SiteConfig } from "@/schema";
 import { createAdminAuth } from "@7ovr/core/auth";
 import { EditorAccessError, type EditorOptions, type PooledEditorOptions } from "@/editor/options";
-import { mediaStorage, uploadImage } from "@/editor/media";
+import {
+  mediaStorage,
+  serveMedia,
+  uploadImage,
+  cleanMedia,
+  type MediaCleanup,
+} from "@/editor/media";
 import { createAdminHandler, unpublishPost } from "@/editor/handler";
 
 export { EditorAccessError, type EditorOptions, type PooledEditorOptions } from "@/editor/options";
@@ -20,10 +26,13 @@ export function openEditor(config: SiteConfig, options: EditorOptions | PooledEd
   const store = openStore(config, pool);
   const auth = createAdminAuth(pool, { ...options, namespace: "cms" });
   return {
+    readMedia: (request: Request, id: string) =>
+      serveMedia(store, options, id, request, auth.authorize),
     readLocalMedia: (id: string) =>
       options.localMediaDirectory
-        ? media().get(id)
+        ? serveMedia(store, options, id)
         : Promise.resolve(new Response(null, { status: 404 })),
+    cleanMedia: (policy: MediaCleanup) => cleanMedia(pool, media(), policy),
     authHandler: auth.handler,
     authorizeAdmin: auth.authorize,
     adminHandler: createAdminHandler(

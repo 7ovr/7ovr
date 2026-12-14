@@ -1,6 +1,7 @@
 "use client";
 
-import type { ComponentProps } from "react";
+import { createContext, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
+import { NavigationSheet } from "@/components/sheet";
 import { cn } from "cn";
 import { useAdminUI } from "@/components/provider";
 
@@ -10,25 +11,58 @@ export function AdminRoot({ className, ...props }: ComponentProps<"main">) {
     <main {...props} className={cn("ovr-root", className)} data-ovr-theme={theme} lang={lang} />
   );
 }
-export function WorkspaceRoot({ className, ...props }: ComponentProps<"main">) {
+export const MobileNavigation = createContext<ReactNode>(null);
+
+const mobileQuery = "(width < 48rem)";
+function subscribeToWidth(notify: () => void) {
+  const media = window.matchMedia(mobileQuery);
+  media.addEventListener("change", notify);
+  return () => media.removeEventListener("change", notify);
+}
+
+function useMobile() {
+  return useSyncExternalStore(
+    subscribeToWidth,
+    () => window.matchMedia(mobileQuery).matches,
+    () => false,
+  );
+}
+
+export function WorkspaceRoot({
+  className,
+  sidebar,
+  children,
+  ...props
+}: ComponentProps<"main"> & {
+  sidebar?: ReactNode;
+}) {
+  const mobile = useMobile();
   return (
     <AdminRoot
       {...props}
       className={cn(
-        "ovr-workspace grid h-dvh grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-background font-sans text-sm text-foreground antialiased md:grid-cols-[248px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:bg-muted",
+        "ovr-workspace grid h-dvh grid-rows-[minmax(0,1fr)] overflow-hidden bg-background font-sans text-sm text-foreground antialiased md:grid-cols-[248px_minmax(0,1fr)] md:bg-muted max-md:has-[>aside]:grid-rows-[auto_minmax(0,1fr)]",
         className,
       )}
-    />
+    >
+      {sidebar && !mobile && <WorkspaceSidebar>{sidebar}</WorkspaceSidebar>}
+      <MobileNavigation.Provider value={mobile && !props.hidden ? sidebar : null}>
+        {children}
+      </MobileNavigation.Provider>
+    </AdminRoot>
   );
 }
-export function WorkspaceSidebar({ className, ...props }: ComponentProps<"aside">) {
+export function WorkspaceSidebar({ className, children, ...props }: ComponentProps<"aside">) {
+  const mobile = useMobile();
   return (
     <aside
       {...props}
       className={cn(
-        "flex max-h-[50dvh] min-w-0 flex-wrap items-center gap-3 overflow-y-auto border-b bg-muted/40 px-3 py-2 md:max-h-none md:flex-col md:flex-nowrap md:items-stretch md:gap-6 md:border-b-0 md:bg-transparent md:py-5",
+        "flex min-w-0 flex-col gap-6 overflow-y-auto px-3 py-5 max-md:items-start max-md:border-b max-md:px-2 max-md:py-0.5",
         className,
       )}
-    />
+    >
+      {mobile ? <NavigationSheet>{children}</NavigationSheet> : children}
+    </aside>
   );
 }

@@ -1,0 +1,420 @@
+"use client";
+import { TableToolbar, TableToolbarFilters } from "@7ovr/ui/table-toolbar";
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  UsersIcon,
+  InboxIcon,
+  ListFilterIcon,
+  CircleCheckIcon,
+  CircleDotIcon,
+  MailIcon,
+  MailOpenIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  Trash2Icon,
+} from "lucide-react";
+import { Badge } from "@7ovr/ui/badge";
+import { Button } from "@7ovr/ui/button";
+import { WorkspaceContent } from "@7ovr/ui/workspace";
+import { ListTable, TableBody, TableCell, ListTableHeader, ListTableRow } from "@7ovr/ui/table";
+import { SortableTableHead, TableSort } from "@7ovr/ui/table-sort";
+import { TablePagination } from "@7ovr/ui/pagination";
+import { TableActions } from "@7ovr/ui/table-actions";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@7ovr/ui/dropdown-menu";
+import { EmptyState, EmptyTableRow } from "@7ovr/ui/empty-state";
+import { Spinner } from "@7ovr/ui/spinner";
+import { pageSizes, type Listing, type Mutation, type Sort } from "@/contract";
+import { defaultStatus, firstPage, type Page } from "@/admin/client";
+import {
+  useCopy,
+  Count,
+  Timestamp,
+  FormBadge,
+  SubmissionStatus,
+  senderLabel,
+  type Entry,
+} from "@/admin/presentation";
+import { InboxSearch, InboxFilter } from "@/admin/filters";
+
+function RowActions({
+  directory,
+  entry,
+  busy,
+  open,
+  action,
+}: {
+  directory: boolean;
+  entry: Entry;
+  busy: boolean;
+  open: () => void;
+  action: (value: Mutation["action"]) => void;
+}) {
+  const t = useCopy();
+  return (
+    <TableActions name={directory ? entry.preview : senderLabel(entry)} disabled={busy}>
+      <DropdownMenuItem onClick={open}>
+        {directory ? <UsersIcon /> : <InboxIcon />}
+        {directory
+          ? t("Open contact", "Otwórz kontakt")
+          : t("Open submission", "Otwórz zgłoszenie")}
+      </DropdownMenuItem>
+      {!directory && (
+        <>
+          <DropdownMenuItem onClick={() => action(entry.read ? "unread" : "read")}>
+            {entry.read ? <MailIcon /> : <MailOpenIcon />}
+            {entry.read
+              ? t("Mark unread", "Oznacz jako nieprzeczytane")
+              : t("Mark read", "Oznacz jako przeczytane")}
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => action(entry.archived ? "restore" : "archive")}>
+            {entry.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+            {entry.archived ? t("Restore", "Przywróć") : t("Archive", "Archiwizuj")}
+          </DropdownMenuItem>
+        </>
+      )}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem variant="destructive" onClick={() => action("delete")}>
+        <Trash2Icon />
+        {t("Delete", "Usuń")}
+      </DropdownMenuItem>
+    </TableActions>
+  );
+}
+
+function EmptyInbox({ page, reset }: { page: Page; reset: () => void }) {
+  const t = useCopy();
+  const filtered = Boolean(
+    page.search || page.form || (page.folder === "contacts" && page.status !== "all"),
+  );
+  const unread = page.status === "unread";
+  const archived = page.status === "archived";
+  const contacts = page.folder === "contacts" && !page.contact;
+  const Icon = filtered
+    ? SearchIcon
+    : unread
+      ? CircleCheckIcon
+      : archived
+        ? ArchiveIcon
+        : contacts
+          ? UsersIcon
+          : InboxIcon;
+  const title = filtered
+    ? contacts
+      ? t("No matching contacts", "Brak pasujących kontaktów")
+      : t("No matching submissions", "Brak pasujących zgłoszeń")
+    : unread
+      ? t("You’re all caught up", "Wszystko przeczytane")
+      : archived
+        ? t("No archived submissions", "Brak zarchiwizowanych zgłoszeń")
+        : contacts
+          ? t("No contacts yet", "Brak kontaktów")
+          : page.status === "read"
+            ? t("No read submissions", "Brak przeczytanych zgłoszeń")
+            : t("No submissions yet", "Brak zgłoszeń");
+  const description = filtered
+    ? t("Try a different search or clear the filters.", "Zmień zapytanie lub wyczyść filtry.")
+    : unread
+      ? t("You have no unread submissions.", "Nie masz nieprzeczytanych zgłoszeń.")
+      : archived
+        ? t("Submissions you archive will appear here.", "Tu zobaczysz zarchiwizowane zgłoszenia.")
+        : contacts
+          ? t(
+              "Senders appear here when they submit an email address.",
+              "Tu zobaczysz nadawców, którzy podali adres e-mail.",
+            )
+          : page.status === "read"
+            ? t("Submissions you open will appear here.", "Tu zobaczysz otwarte zgłoszenia.")
+            : t(
+                "New form submissions will appear here.",
+                "Tu pojawią się nowe zgłoszenia z formularzy.",
+              );
+  return (
+    <EmptyState
+      title={title}
+      description={description}
+      icon={Icon}
+      tone={unread && !filtered ? "success" : "neutral"}
+    >
+      {(filtered || page.status !== defaultStatus(page.folder)) && (
+        <Button variant="secondary" onClick={reset}>
+          {filtered || page.contact
+            ? t("Clear filters", "Wyczyść filtry")
+            : t("Back to inbox", "Wróć do skrzynki")}
+        </Button>
+      )}
+    </EmptyState>
+  );
+}
+
+export function InboxTable({
+  page,
+  data,
+  folderLabel,
+  busy,
+  go,
+  open,
+  perform,
+  onRefresh,
+}: {
+  page: Page;
+  data: Listing;
+  folderLabel: string;
+  busy: boolean;
+  go: (next: Page, replace?: boolean) => void;
+  open: (entry: Entry) => void;
+  perform: (entry: Entry, action: Mutation["action"]) => void;
+  onRefresh: () => void;
+}) {
+  const t = useCopy();
+  const directory = page.folder === "contacts" && !page.contact;
+  const labels = {
+    name: t("Name", "Imię i nazwisko"),
+    email: t("Email", "E-mail"),
+    submissions: t("Submissions", "Zgłoszenia"),
+    form: t("Form", "Formularz"),
+    message: t("Message", "Wiadomość"),
+    submission: t("Submission", "Zgłoszenie"),
+    status: t("Status", "Status"),
+    received: directory ? t("Last submission", "Ostatnie zgłoszenie") : t("Received", "Otrzymano"),
+  };
+  const columns: Sort["column"][] = directory
+    ? ["name", "email", "submissions", "received"]
+    : ["form", page.contact ? "message" : "submission", "received", "status"];
+  const headers = columns.map((key) => ({ key, label: labels[key] }));
+  const currentPage = page.number;
+  return (
+    <WorkspaceContent>
+      <TableToolbar
+        title={page.contact ? t("Submissions", "Zgłoszenia") : folderLabel}
+        compactTitle={!!page.contact}
+        search={
+          <InboxSearch
+            key={page.contact?.id ?? page.folder}
+            label={
+              directory
+                ? t("Search contacts", "Szukaj kontaktów")
+                : t("Search submissions", "Szukaj w zgłoszeniach")
+            }
+            query={page.search}
+            busy={busy}
+            onSearch={(search) => go({ ...page, search, ...firstPage }, true)}
+          />
+        }
+        filters={
+          <TableToolbarFilters>
+            <InboxFilter
+              icon={ListFilterIcon}
+              label={t("Type", "Typ")}
+              value={page.form}
+              items={[
+                { value: "", label: t("All", "Wszystkie") },
+                ...data.forms.map((f) => ({ value: f.name, label: f.label })),
+              ]}
+              disabled={busy}
+              onChange={(form) => go({ ...page, form, ...firstPage })}
+            />
+            <InboxFilter<Page["status"]>
+              icon={CircleDotIcon}
+              label={t("Status", "Status")}
+              value={page.status}
+              items={[
+                { value: "inbox", label: t("Active", "Aktywne") },
+                { value: "unread", label: t("Unread", "Nieprzeczytane") },
+                { value: "read", label: t("Read", "Przeczytane") },
+                { value: "archived", label: t("Archived", "Archiwum") },
+                { value: "all", label: t("All", "Wszystkie") },
+              ]}
+              disabled={busy}
+              onChange={(status) => go({ ...page, status, ...firstPage })}
+            />
+          </TableToolbarFilters>
+        }
+        actions={
+          <Button
+            className="ml-auto"
+            variant="ghost"
+            size="icon"
+            aria-label={t("Refresh", "Odśwież")}
+            disabled={busy}
+            onClick={onRefresh}
+          >
+            {busy ? <Spinner /> : <RefreshCwIcon />}
+          </Button>
+        }
+        sort={
+          <TableSort
+            columns={headers}
+            column={page.sort.column}
+            descending={page.sort.direction === "desc"}
+            disabled={busy}
+            onChange={(column, desc) =>
+              go({ ...page, ...firstPage, sort: { column, direction: desc ? "desc" : "asc" } })
+            }
+          />
+        }
+      />
+      <div className="min-w-0 lg:border-y">
+        <ListTable data-collection={directory ? "contacts" : "submissions"} className="table-fixed">
+          <colgroup>
+            <col className="w-1/5" />
+            <col />
+            {directory && <col className="w-32" />}
+            <col className="w-52" />
+            {!directory && <col className="w-36" />}
+            <col className="w-20" />
+          </colgroup>
+          <ListTableHeader actionsLabel={t("Actions", "Akcje")}>
+            {headers.map(({ key, label }) => {
+              const direction = page.sort.column === key ? page.sort.direction : undefined;
+              return (
+                <SortableTableHead
+                  key={key}
+                  label={label}
+                  direction={direction}
+                  disabled={busy}
+                  onClick={() =>
+                    go({
+                      ...page,
+                      ...firstPage,
+                      sort: { column: key, direction: direction === "asc" ? "desc" : "asc" },
+                    })
+                  }
+                />
+              );
+            })}
+          </ListTableHeader>
+          <TableBody>
+            {data.items.map((entry) => (
+              <ListTableRow
+                key={entry.id}
+                tone={
+                  directory
+                    ? "neutral"
+                    : entry.archived
+                      ? "warning"
+                      : entry.read
+                        ? "neutral"
+                        : "info"
+                }
+                onClick={() => open(entry)}
+              >
+                {directory ? (
+                  <TableCell
+                    mobileLabel={labels.name}
+                    className="font-medium wrap-anywhere whitespace-normal"
+                  >
+                    <bdi>{entry.contactName || "–"}</bdi>
+                  </TableCell>
+                ) : (
+                  <TableCell mobileLabel={labels.form}>
+                    <FormBadge label={entry.label} />
+                  </TableCell>
+                )}
+                <TableCell
+                  mobileLabel={
+                    directory ? labels.email : page.contact ? labels.message : labels.submission
+                  }
+                >
+                  <Button
+                    variant="link"
+                    disabled={busy}
+                    className="h-auto max-w-full justify-start px-0 text-left font-medium whitespace-normal text-foreground hover:no-underline"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      open(entry);
+                    }}
+                  >
+                    {page.contact ? (
+                      <span className="line-clamp-2 min-w-0 wrap-anywhere">
+                        {entry.message || (
+                          <span className="font-normal text-muted-foreground">
+                            {t("No message", "Brak wiadomości")}
+                          </span>
+                        )}
+                      </span>
+                    ) : (
+                      <span className="min-w-0 wrap-anywhere">
+                        <span
+                          className={
+                            !directory && !entry.read && !entry.archived
+                              ? "font-semibold"
+                              : undefined
+                          }
+                        >
+                          <bdi>{directory ? entry.preview : senderLabel(entry)}</bdi>
+                        </span>
+                        {!directory &&
+                          entry.contactName &&
+                          entry.senderEmail &&
+                          entry.contactName !== entry.senderEmail && (
+                            <span className="font-normal text-muted-foreground max-lg:mt-0.5 max-lg:block max-lg:text-[0.8125rem]">
+                              {" "}
+                              (<bdi>{entry.senderEmail}</bdi>)
+                            </span>
+                          )}
+                      </span>
+                    )}
+                  </Button>
+                </TableCell>
+                {directory && (
+                  <TableCell mobileLabel={labels.submissions}>
+                    <Badge variant="secondary" className="gap-1.5 tabular-nums">
+                      <InboxIcon aria-hidden="true" className="text-muted-foreground" />
+                      {entry.submissions !== undefined && <Count value={entry.submissions} />}
+                    </Badge>
+                  </TableCell>
+                )}
+                <TableCell mobileLabel={labels.received} className="whitespace-normal">
+                  <Timestamp date={entry.createdAt} />
+                </TableCell>
+                {!directory && (
+                  <TableCell mobileLabel={labels.status}>
+                    <SubmissionStatus entry={entry} />
+                  </TableCell>
+                )}
+                <RowActions
+                  directory={directory}
+                  entry={entry}
+                  busy={busy}
+                  open={() => open(entry)}
+                  action={(action) => perform(entry, action)}
+                />
+              </ListTableRow>
+            ))}
+            {!data.items.length && (
+              <EmptyTableRow columns={5}>
+                <EmptyInbox
+                  page={page}
+                  reset={() =>
+                    go({
+                      ...page,
+                      status: defaultStatus(page.folder),
+                      form: "",
+                      search: "",
+                      ...firstPage,
+                    })
+                  }
+                />
+              </EmptyTableRow>
+            )}
+          </TableBody>
+        </ListTable>
+      </div>
+      {(data.items.length > 0 || currentPage > 1) && (
+        <TablePagination
+          sizes={pageSizes}
+          size={page.pageSize}
+          page={currentPage}
+          disabled={busy}
+          canNext={!!data.next}
+          onSize={(pageSize) => go({ ...page, pageSize, ...firstPage })}
+          onPrevious={() => go({ ...page, number: currentPage - 1, before: undefined })}
+          onNext={() => {
+            if (data.next) go({ ...page, number: currentPage + 1, before: data.next });
+          }}
+        />
+      )}
+    </WorkspaceContent>
+  );
+}

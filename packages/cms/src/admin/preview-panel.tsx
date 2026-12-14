@@ -1,3 +1,4 @@
+import { ToggleGroup, ToggleGroupItem } from "@7ovr/ui/toggle-group";
 import { useAdminLanguage } from "@/admin/i18n";
 import { StatePanel } from "@7ovr/ui/state-panel";
 import { type ReactNode, useState } from "react";
@@ -115,29 +116,27 @@ function PageFrame({
           </span>
           <StatusBadge status="Draft" className="ml-auto" />
         </div>
-        <div role="group" aria-label={t("Preview size")} className="flex items-center gap-2">
+        <ToggleGroup<Device>
+          aria-label={t("Preview size")}
+          value={[device]}
+          onValueChange={([next]) => {
+            if (next) setDevice(next);
+          }}
+        >
           {devices.map(({ value, name, Icon }) => (
-            <Button
-              key={value}
-              size="icon-sm"
-              variant="ghost"
-              aria-label={t(name)}
-              aria-pressed={device === value}
-              title={t(name)}
-              onClick={() => setDevice(value)}
-              className="aria-pressed:bg-muted aria-pressed:text-foreground"
-            >
-              <Icon />
-            </Button>
+            <ToggleGroupItem key={value} value={value} aria-label={t(name)} title={t(name)}>
+              <Icon aria-hidden="true" />
+            </ToggleGroupItem>
           ))}
-        </div>
+        </ToggleGroup>
         <Button
           size="icon-sm"
           variant="ghost"
           aria-label={t("Refresh preview")}
+          aria-busy={loading}
           onClick={() => setReloads((value) => value + 1)}
         >
-          <RefreshCwIcon className={cn(loading && "animate-spin")} />
+          <RefreshCwIcon aria-hidden="true" />
         </Button>
         <a
           href={source ?? undefined}
@@ -145,7 +144,11 @@ function PageFrame({
           rel="noopener"
           aria-label={t("Open preview in a new tab")}
           title={t("Open in a new tab")}
-          className={buttonVariants({ size: "icon-sm", variant: "ghost" })}
+          className={buttonVariants({
+            size: "icon-sm",
+            variant: "ghost",
+            className: "pointer-coarse:size-11",
+          })}
         >
           <ExternalLinkIcon />
         </a>
@@ -212,7 +215,7 @@ function SnapshotPreview({ snapshot }: { snapshot: Snapshot | null | undefined }
           <CardContent>
             <dl className="grid gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
               <dt className="text-sm text-muted-foreground">{t("Path")}</dt>
-              <dd className="font-mono text-sm">{snapshot.path ?? t("Not set")}</dd>
+              <dd className="text-sm">{snapshot.path ?? t("Not set")}</dd>
               {Object.entries(snapshot.content).map(([key, value]) => (
                 <SnapshotValue key={key} name={key} value={value} />
               ))}

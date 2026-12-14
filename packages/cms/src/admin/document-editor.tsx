@@ -1,5 +1,7 @@
 ﻿"use client";
+import { responses } from "@/admin/responses";
 import { useAdminLanguage } from "@/admin/i18n";
+import { WarningAlert } from "@7ovr/ui/alert";
 import { StatePanel } from "@7ovr/ui/state-panel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -16,7 +18,6 @@ import {
   HistoryIcon,
   LinkIcon,
   LockKeyholeIcon,
-  EllipsisIcon,
   PencilLineIcon,
   SaveIcon,
   SearchIcon,
@@ -45,13 +46,6 @@ import {
 import { FieldSections } from "@/admin/field-sections";
 import { InlineCode } from "@/admin/inline-copy";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@7ovr/ui/input-group";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-} from "@7ovr/ui/dropdown-menu";
 import { Spinner } from "@7ovr/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@7ovr/ui/tabs";
 import { FieldShell, fieldId } from "@/admin/content-field";
@@ -288,9 +282,9 @@ function ScopeEditor(props: ScopeEditorProps) {
     let active = true;
     setDraftError("");
     Promise.all([
-      api<Draft | null>(endpoint + "?view=draft&" + queryFor("local")),
+      api(responses.draft, endpoint + "?view=draft&" + queryFor("local")),
       hasShared
-        ? api<Draft | null>(endpoint + "?view=draft&" + queryFor("shared"))
+        ? api(responses.draft, endpoint + "?view=draft&" + queryFor("shared"))
         : Promise.resolve(null),
     ])
       .then(([local, shared]) => {
@@ -325,7 +319,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     let active = true;
     setTabError("");
     setHistory(null);
-    api<Publication[]>(endpoint + "?view=history&" + queryFor(historyScope))
+    api(responses.history, endpoint + "?view=history&" + queryFor(historyScope))
       .then((items) => active && setHistory(items))
       .catch((error) => {
         if (!active) return;
@@ -342,7 +336,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     let active = true;
     setTabError("");
     setSnapshot(undefined);
-    api<Snapshot | null>(endpoint + "?view=preview&" + queryFor("local"))
+    api(responses.preview, endpoint + "?view=preview&" + queryFor("local"))
       .then((value) => active && setSnapshot(value))
       .catch((error) => {
         if (!active) return;
@@ -484,7 +478,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         pendingEmptyLocal && hostPage && key === "local" && !draft.revision;
       const changed = key === "local" ? localDirty : sharedDirty;
       if (!firstHostPublication && (!changed || draft === baseline[key])) continue;
-      const revision = await post<number>({
+      const revision = await post(responses.revision, {
         operation: "save",
         scope: scopeFor(key),
         revision: draft.revision,
@@ -534,7 +528,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     if (!drafts || !validate("local")) return;
     void run("publish", async () => {
       const next = await persist(drafts, true);
-      const result = await post<number | { revision: number; refreshPending: true }>({
+      const result = await post(responses.published, {
         operation: "publish",
         scope: scopeFor("local"),
         revision: next.local!.revision,
@@ -554,7 +548,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     if (!drafts?.shared || !validate("shared")) return;
     void run("publish-shared", async () => {
       const next = await persist({ local: baseline.local, shared: drafts.shared });
-      const result = await post<number | { revision: number; refreshPending: true }>({
+      const result = await post(responses.published, {
         operation: "publish",
         scope: scopeFor("shared"),
         revision: next.shared!.revision,
@@ -576,13 +570,11 @@ function ScopeEditor(props: ScopeEditorProps) {
     setUploading(name);
     void run("upload", async () => {
       try {
-        const result = await api<{ id: string }>(
-          endpoint + "?operation=upload&filename=" + encodeURIComponent(file.name),
-          {
-            method: "POST",
-            body: file,
-          },
-        );
+        const result = await api(responses.uploaded, endpoint + "?operation=upload", {
+          method: "POST",
+          headers: { "x-cms-filename": encodeURIComponent(file.name) },
+          body: file,
+        });
         setDrafts((current) => {
           const draft = current?.[key];
           if (!current || !draft) return current;
@@ -632,7 +624,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         for (const scope of ["local", "shared"] as const) {
           if (!drafts[scope] || !baseline[scope]) continue;
           const remote = normalized(
-            (await api<Draft | null>(endpoint + "?view=draft&" + queryFor(scope))) ?? emptyDraft,
+            (await api(responses.draft, endpoint + "?view=draft&" + queryFor(scope))) ?? emptyDraft,
           );
           latest[scope] = remote;
           const result = mergeDraft(baseline[scope]!, drafts[scope]!, remote, fields);
@@ -668,7 +660,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     )
       return;
     void run("unpublish", async () => {
-      const result = await post<number | { revision: number; refreshPending: true }>({
+      const result = await post(responses.published, {
         operation: "unpublish",
         scope: scopeFor("local"),
         revision: drafts.local!.revision,
@@ -686,7 +678,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     props.guard(
       () =>
         void run("restore", async () => {
-          const revision = await post<number>({
+          const revision = await post(responses.revision, {
             operation: "restore",
             scope: scopeFor(historyScope),
             revision: drafts![historyScope]!.revision,
@@ -803,7 +795,7 @@ function ScopeEditor(props: ScopeEditorProps) {
           ) : (
             <LinkIcon aria-hidden="true" />
           )}
-          {prefixed && <span className="font-mono text-xs">/{locale}</span>}
+          {prefixed && <span className="text-xs">/{locale}</span>}
         </InputGroupAddon>
         <InputGroupInput
           id={fieldId("path")}
@@ -813,6 +805,10 @@ function ScopeEditor(props: ScopeEditorProps) {
           disabled={editLocked || row.kind === "pages"}
           value={value}
           placeholder="/"
+          inputMode="url"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           onChange={(event) => change(event.target.value)}
         />
       </InputGroup>
@@ -883,22 +879,28 @@ function ScopeEditor(props: ScopeEditorProps) {
       onValueChange={(next) => setView(next as DocumentView)}
       className="gap-0 xl:min-h-0 xl:flex-1"
     >
-      <div className="sticky top-12 z-20 shrink-0 bg-background">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2">
-          <div className="flex flex-wrap items-center gap-3">
+      <div className="shrink-0 bg-background md:top-12 md:z-20 md:[@media(min-height:36rem)]:sticky">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2 max-md:gap-2 max-md:py-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-3 max-md:contents">
             <LanguageSelect
               locales={site.locales}
               value={locale}
               disabled={props.busy}
               onChange={props.changeLocale}
             />
-            <h1 className="min-w-0 wrap-anywhere text-document-title">{title}</h1>
+            <h1 className="min-w-0 wrap-anywhere text-document-title max-md:order-first max-md:w-full max-md:text-balance">
+              {title}
+            </h1>
           </div>
           {row.kind === "posts" && <StatusBadge status={localState} />}
         </header>
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-4 py-2">
-          <div className="min-w-0 max-w-full overflow-x-auto overflow-y-hidden">
-            <TabsList activateOnFocus={false} aria-label={t("Document views")} className="gap-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-4 py-2 max-md:gap-y-2 max-md:py-3">
+          <div className="min-w-0 max-w-full overflow-x-auto overflow-y-hidden max-md:w-full">
+            <TabsList
+              activateOnFocus={false}
+              aria-label={t("Document views")}
+              className="gap-0.5 max-md:w-full max-md:[&_[role=tab]]:flex-auto max-md:[&_[role=tab]]:px-1 max-md:[&_[role=tab]]:text-xs max-md:[&_[role=tab]>svg]:hidden"
+            >
               <TabsTrigger value="content" className="flex-none px-2 sm:px-3">
                 <PencilLineIcon aria-hidden="true" />
                 {t("Content")}
@@ -921,57 +923,33 @@ function ScopeEditor(props: ScopeEditorProps) {
               </TabsTrigger>
             </TabsList>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 max-md:w-full max-md:[&>[role=status]]:mr-auto max-md:[&>[role=status]]:basis-full">
             {(view === "preview" || view === "history") && saveStatus}
             {documentActions.map(({ label, icon: Icon, run }) => (
               <Button
                 key={label}
-                className="hidden md:inline-flex"
+                aria-label={label}
+                title={label}
+                className="max-md:size-11 max-md:p-0"
                 variant="destructive"
                 disabled={props.busy || blocked}
                 onClick={run}
               >
                 <Icon aria-hidden="true" />
-                {label}
+                <span className="max-md:sr-only">{label}</span>
               </Button>
             ))}
-            {documentActions.length > 0 && (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      className="md:hidden"
-                      aria-label={t("More document actions")}
-                      disabled={props.busy}
-                    />
-                  }
-                >
-                  <EllipsisIcon />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent>
-                  <DropdownMenuGroup>
-                    {documentActions.map(({ label, icon: Icon, run }) => (
-                      <DropdownMenuItem
-                        key={label}
-                        variant="destructive"
-                        disabled={props.busy || blocked}
-                        onClick={run}
-                      >
-                        <Icon aria-hidden="true" />
-                        {label}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-
-            <Button variant="secondary" disabled={props.busy || blocked || !dirty} onClick={save}>
+            <Button
+              className="max-md:h-auto max-md:min-h-11 max-md:flex-1 max-md:whitespace-normal max-md:wrap-anywhere max-[370px]:[&_svg]:hidden"
+              variant="secondary"
+              disabled={props.busy || blocked || !dirty}
+              onClick={save}
+            >
               {pending === "save" ? <Spinner /> : <SaveIcon />}
               {t("Save")}
             </Button>
             <Button
+              className="max-md:h-auto max-md:min-h-11 max-md:flex-1 max-md:whitespace-normal max-md:wrap-anywhere max-[370px]:[&_svg]:hidden"
               disabled={props.busy || blocked || !canPublish}
               onClick={() => validate("local") && setPublishScope("local")}
             >
@@ -983,8 +961,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       </div>
       <div className="flex min-w-0 flex-col gap-4 xl:min-h-0 xl:flex-1">
         {conflict && (
-          <StatePanel
-            role="alert"
+          <WarningAlert
             title={t("Another editor changed this draft.")}
             description={t("Review the latest draft and reapply your edits, or discard them.")}
           >
@@ -1001,12 +978,11 @@ function ScopeEditor(props: ScopeEditorProps) {
                 {t("Reload draft")}
               </Button>
             </div>
-          </StatePanel>
+          </WarningAlert>
         )}
         {differences.map((d) => (
-          <StatePanel
+          <WarningAlert
             key={JSON.stringify([d.scope, d.field])}
-            role="alert"
             title={t("Resolve {{scope}} {{field}}", {
               scope: d.scope === "shared" ? t("Shared fields") : language,
               field: d.field ? (fields[d.field]?.label ?? label(d.field)) : t("Path"),
@@ -1034,11 +1010,11 @@ function ScopeEditor(props: ScopeEditorProps) {
                 </div>
               ))}
             </div>
-          </StatePanel>
+          </WarningAlert>
         ))}
         <TabsContent value="content" className="mt-0 xl:min-h-0">
           <div className="grid items-stretch lg:grid-cols-[minmax(0,1fr)_17rem] xl:h-full xl:grid-rows-[minmax(0,1fr)]">
-            <div className="flex min-h-0 min-w-0 flex-col px-4 py-6 md:px-8 xl:p-0">
+            <div className="flex min-h-0 min-w-0 flex-col px-4 py-6 max-md:pt-4 md:px-8 xl:p-0">
               <FieldSections
                 disabled={editLocked}
                 loading={loading}
@@ -1061,20 +1037,24 @@ function ScopeEditor(props: ScopeEditorProps) {
               aria-label={t("Publication details")}
               className="flex min-w-0 flex-col border-t lg:border-t-0 lg:border-l"
             >
-              <h2 className="border-b p-3 font-semibold">{t("Publication details")}</h2>
+              <h2 className="border-b px-4 py-3 font-semibold lg:px-3">
+                {t("Publication details")}
+              </h2>
               <dl className="mb-3 divide-y border-b text-sm">
-                <div className="flex items-baseline justify-between gap-3 px-3 py-2">
+                <div className="flex items-baseline justify-between gap-3 px-4 py-2 lg:px-3">
                   <dt className="text-xs text-muted-foreground">{t("Model")}</dt>
-                  <dd className="min-w-0 text-right font-mono wrap-anywhere">
+                  <dd className="min-w-0 text-right wrap-anywhere">
                     {props.fieldTranslations?.[label(row.model)] ?? label(row.model)}
                   </dd>
                 </div>
-                <div className="flex items-baseline justify-between gap-3 px-3 py-2">
+                <div className="flex items-baseline justify-between gap-3 px-4 py-2 lg:px-3">
                   <dt className="text-xs text-muted-foreground">{t("Revision")}</dt>
                   <dd className="tabular-nums">{local.revision}</dd>
                 </div>
               </dl>
-              {!hostPage && <div className="px-3">{renderPath(local.path ?? "", editPath)}</div>}
+              {!hostPage && (
+                <div className="px-4 lg:px-3">{renderPath(local.path ?? "", editPath)}</div>
+              )}
             </aside>
           </div>
         </TabsContent>

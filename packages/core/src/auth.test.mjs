@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { adminMigration, createAdminAuth, hashAdminPassword } from "@7ovr/core/auth";
-import { connect, runMigrations } from "@7ovr/core/postgres";
+import { consumeAttempts, connect, runMigrations } from "@7ovr/core/postgres";
 import { AccessError } from "@7ovr/core/security";
 
 const origin = "https://admin.example.test";
@@ -32,6 +32,17 @@ test("only configured admin endpoints accept credentials and oversized requests 
   assert.throws(() => createAdminAuth(pool, { ...options, passwordHash: "plaintext" }), /hash/);
   assert.throws(() => createAdminAuth(pool, { ...options, namespace: "x/y" }), /namespace/);
   await assert.rejects(hashAdminPassword("a".repeat(1025)));
+  const blocked = createAdminAuth(pool, {
+    ...options,
+    traffic: { allow: (_, operation) => operation !== "login" },
+  });
+  assert.equal((await login(blocked, "inbox", JSON.stringify({ password }))).status, 429);
+  assert.throws(
+    () => createAdminAuth(pool, { ...options, traffic: { loginsPerMinute: 0 } }),
+    /Invalid login limit/,
+  );
+  const badAddress = createAdminAuth(pool, { ...options, clientAddress: () => "invalid" });
+  assert.equal((await login(badAddress, "inbox", JSON.stringify({ password }))).status, 503);
   const auth = createAdminAuth(pool, options);
   assert.equal((await login(auth, "other", "{}")).status, 404);
   assert.equal(
@@ -87,6 +98,34 @@ test(
       (await pool.query("SELECT count(*)::int AS n FROM other_login_limits")).rows[0].n,
       0,
     );
+    let address = "2001:db8::1";
+    const limited = createAdminAuth(pool, {
+      ...credentials,
+      namespace: "other",
+      traffic: { clientLoginsPerMinute: 1 },
+      clientAddress: (request) => (request.method === "POST" ? address : undefined),
+    });
+    const attempt = () => login(limited, "other", JSON.stringify({ password }));
+    assert.equal((await attempt()).status, 200);
+    address = "2001:db8::2";
+    assert.equal((await attempt()).status, 429);
+    address = "2001:db8:0:1::1";
+    assert.equal((await attempt()).status, 200);
+    assert.equal(
+      (await pool.query("SELECT attempts FROM other_login_limits WHERE key='site'")).rows[0]
+        .attempts,
+      2,
+    );
+    const client = { key: "client-test", limit: 1 };
+    assert.equal(await consumeAttempts(pool, "inbox", "login", 60, client), true);
+    assert.equal(await consumeAttempts(pool, "inbox", "login", 60, client), false);
+    assert.equal(
+      (await pool.query("SELECT attempts FROM inbox_login_limits WHERE key='site'")).rows[0]
+        .attempts,
+      2,
+    );
+    await pool.query("UPDATE inbox_login_limits SET expires_at=now() WHERE key='client-test'");
+    assert.equal(await consumeAttempts(pool, "inbox", "login", 60, client), true);
     await pool.query("UPDATE inbox_login_limits SET attempts=59 WHERE key='site'");
     const attempts = await Promise.all(
       [1, 2, 3].map(() => login(auth("inbox"), "inbox", JSON.stringify({ password: "wrong" }))),

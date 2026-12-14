@@ -17,7 +17,7 @@ Use a Node.js server and PostgreSQL. The route handlers use Web `Request` and `R
 npm i @7ovr/core
 ```
 
-Set `DATABASE_URL` in the server environment. Create a pool once in a server module and reuse it across requests.
+Set `DATABASE_URL` to a [PostgreSQL connection string](docs/postgres/pools-and-migrations.md#private-database-access) in the server environment. Create a pool once in a server module and reuse it across requests.
 
 ```ts
 import { connect } from "@7ovr/core/postgres";

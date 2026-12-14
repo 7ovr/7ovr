@@ -42,7 +42,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        "border-b transition-colors hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted",
+        "border-b hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted",
         className,
       )}
       {...props}
@@ -63,11 +63,79 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
   );
 }
 
-function TableCell({ className, ...props }: React.ComponentProps<"td">) {
+function TableCell({
+  className,
+  mobileLabel,
+  children,
+  ...props
+}: React.ComponentProps<"td"> & { mobileLabel?: string }) {
   return (
     <td
       data-slot="table-cell"
       className={cn("p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0", className)}
+      {...props}
+    >
+      {mobileLabel ? (
+        <>
+          <span data-slot="cell-label" className="hidden">
+            {mobileLabel}
+          </span>
+          <div data-slot="cell-value" className="contents">
+            {children}
+          </div>
+        </>
+      ) : (
+        children
+      )}
+    </td>
+  );
+}
+
+export function ListTable({ className, ...props }: React.ComponentProps<"table">) {
+  return (
+    <Table
+      className={cn("ovr-document-table [&_td]:px-3 [&_td]:py-3 [&_th]:px-3", className)}
+      {...props}
+    />
+  );
+}
+
+export function ListTableHeader({
+  children,
+  actionsLabel,
+}: {
+  children: React.ReactNode;
+  actionsLabel: string;
+}) {
+  return (
+    <TableHeader className="bg-muted text-[0.8rem] leading-5 [&_th]:font-semibold [&_tr]:border-foreground/25">
+      <TableRow>
+        {children}
+        <TableHead scope="col" className="text-right">
+          {actionsLabel}
+        </TableHead>
+      </TableRow>
+    </TableHeader>
+  );
+}
+
+const rowTones = {
+  neutral: "odd:bg-muted/30 hover:bg-muted/60",
+  info: "bg-info/10 hover:bg-info/15",
+  warning: "bg-warning/5 hover:bg-warning/10",
+};
+
+export function ListTableRow({
+  tone = "neutral",
+  className,
+  onClick,
+  ...props
+}: React.ComponentProps<"tr"> & { tone?: keyof typeof rowTones }) {
+  return (
+    <TableRow
+      data-tone={tone}
+      className={cn(onClick && "cursor-pointer", rowTones[tone], className)}
+      onClick={onClick}
       {...props}
     />
   );

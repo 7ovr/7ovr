@@ -4,7 +4,7 @@
 
 ## Set the Language
 
-Supply both labels when changing the language. The spinner uses `loading` and the dialog close control uses `close`. Your app supplies the rest of the translated text.
+English and Polish include default labels. To override them, supply both labels. The spinner uses `loading` and the dialog close control uses `close`. Your app supplies the rest of the translated text.
 
 ```tsx
 "use client";
@@ -23,6 +23,8 @@ export function PolishAdmin({ children }: { children: ReactNode }) {
 ```
 
 Built-in dialogs inherit the provider settings. For a custom portal, spread the result of `usePortalProps()` onto its outer container to carry the language, theme and portal class outside the admin root.
+
+To follow an existing product’s settings, call `useAdminPreferences("cms", "en")` or `useAdminPreferences("crm", "en")` from `@7ovr/ui/provider`. Pass `language` and `themeKey` to the provider as `lang` and `storageKey`. Use `changeLanguage` in your language picker.
 
 ## Save a Theme
 
