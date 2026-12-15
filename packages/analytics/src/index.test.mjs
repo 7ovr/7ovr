@@ -872,44 +872,67 @@ test(
   },
 );
 
-test(
-  "unused path cleanup never orphans views recorded at the same time",
-  { skip: !database },
-  async (t) => {
-    const { pool } = await isolated(t, true);
-    const analytics = shared(pool, { retentionDays: 1, traffic: { concurrentRequests: 16 } });
-    const page = analytics.page("/again");
-    const cookies = await Promise.all(Array.from({ length: 8 }, () => consent(analytics)));
-    let cleaned = 0;
-    for (let round = 0; round < 40; round++) {
+for (const cleanupFirst of [true, false]) {
+  const order = cleanupFirst ? "cleanup first" : "view first";
+  test(
+    `unused path cleanup never orphans a concurrent view (${order})`,
+    { skip: !database },
+    async (t) => {
+      const { pool, open } = await isolated(t, true);
+      const analytics = shared(pool, { retentionDays: 1 });
+      const page = analytics.page("/again");
+      const cookie = await consent(analytics);
       await pool.query(
-        `INSERT INTO analytics_paths(path) VALUES ('/again') ON CONFLICT DO NOTHING;
+        `WITH old AS (INSERT INTO analytics_paths(path) VALUES ('/again') RETURNING id)
          INSERT INTO analytics_daily(day, views, path_id, visitor)
-         SELECT current_date - 3, 1, id, gen_random_uuid() FROM analytics_paths WHERE path = '/again'`,
+         SELECT current_date - 3, 1, id, gen_random_uuid() FROM old`,
       );
-      const [purged, ...responses] = await Promise.all([
-        analytics.purgeExpired({ apply: true }),
-        ...cookies.map((cookie, index) =>
-          new Promise((resolve) => setTimeout(resolve, (round % 8) * 2 + (index % 4))).then(() =>
-            view(analytics, page, cookie),
-          ),
-        ),
-      ]);
-      cleaned += purged.paths;
-      assert.deepEqual(new Set(responses.map((response) => response.status)), new Set([204]));
-      assert.equal(
-        await count(
-          pool,
-          `SELECT count(*)::int AS n FROM analytics_daily d
-           WHERE NOT EXISTS (SELECT 1 FROM analytics_paths p WHERE p.id = d.path_id)`,
-        ),
-        0,
+      const gate = await open(1).connect();
+      async function waitForLock(mode) {
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline) {
+          const { rowCount } = await gate.query(
+            `SELECT 1 FROM pg_locks WHERE relation = 'analytics_paths'::regclass
+             AND NOT granted AND mode = $1`,
+            [mode],
+          );
+          if (rowCount) return;
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        assert.fail(`No queued ${mode} on analytics_paths`);
+      }
+      let cleanup;
+      let writing;
+      try {
+        await gate.query("BEGIN; LOCK TABLE analytics_paths IN SHARE ROW EXCLUSIVE MODE");
+        if (cleanupFirst) {
+          cleanup = analytics.purgeExpired({ apply: true });
+          await waitForLock("ShareLock");
+          writing = view(analytics, page, cookie);
+          await waitForLock("RowExclusiveLock");
+        } else {
+          writing = view(analytics, page, cookie);
+          await waitForLock("RowExclusiveLock");
+          cleanup = analytics.purgeExpired({ apply: true });
+          await waitForLock("ShareLock");
+        }
+      } finally {
+        await gate.query("ROLLBACK");
+        gate.release();
+      }
+      const [purged, response] = await Promise.all([cleanup, writing]);
+      assert.equal(purged.deleted, 1);
+      assert.equal(purged.paths, cleanupFirst ? 1 : 0);
+      assert.equal(response.status, 204);
+      assert.equal(response.headers.get("x-7ovr-analytics"), null);
+      const { rows } = await pool.query(
+        `SELECT p.path, d.views FROM analytics_daily d
+         LEFT JOIN analytics_paths p ON p.id = d.path_id`,
       );
-      await pool.query("DELETE FROM analytics_daily WHERE day = current_date");
-    }
-    assert.ok(cleaned > 0);
-  },
-);
+      assert.deepEqual(rows, [{ path: "/again", views: 1 }]);
+    },
+  );
+}
 
 test(
   "the first view shares one transaction with storage, concurrent views count once each",
