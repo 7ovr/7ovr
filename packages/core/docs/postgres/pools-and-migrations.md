@@ -2,7 +2,7 @@
 
 ## Private database access
 
-Use one PostgreSQL database per site. CMS and CRM share the same database and keep their tables separate. A managed service such as Neon Free works over the internet. Private networking is optional.
+Use one PostgreSQL database per site. The CMS, CRM and Analytics can share the database. Each has its own tables and migration history. A managed service such as Neon Free works over the internet. Private networking is optional.
 
 1. Store the provider’s connection string in `DATABASE_URL` on the server. Keep it out of browser bundles, logs and version control. Require authentication at the provider and limit the application role to the tables it needs.
 2. Use the pooled URL for the app. For migrations, set `DATABASE_URL` on the runner to the **direct URL for the same database**, such as Neon’s `DATABASE_URL_UNPOOLED`. Use a role with migration privileges. See [Online upgrades](#online-upgrades).
@@ -14,6 +14,8 @@ Use one PostgreSQL database per site. CMS and CRM share the same database and ke
 Create a pool using the [Quick Start](../../README.md#quick-start) and pass it to the products that use the database. Closing a store or editor that borrowed a pool leaves the pool open. The creator calls `pool.end()` when the server shuts down.
 
 Use `connect()` from `@7ovr/core/postgres` for injected pools. A raw `pg.Pool` lacks the private socket checks and is rejected. Use `openDatabase(source)` in a library that accepts either a database URL or an existing pool. Its returned `close()` ends only the pool the helper created from a URL.
+
+For a site with all three products, [Share Sign-In and Connections](https://unpkg.com/@7ovr/analytics/dist/docs/setup/shared-access.html) shows where to pass the same pool. Sharing a pool alone does not share sessions. Choose one sign-in provider and run each product’s migration command against the same database.
 
 ## Run a Transaction
 
@@ -68,4 +70,4 @@ If interrupted, rerun the same package version and command. Completed batches st
 
 ## CLI database configuration
 
-The CMS and CRM commands call `databaseUrl()` from `@7ovr/core/cli` at startup. It checks `DATABASE_URL` first, then loads `.env.local` and `.env` from the working directory until the value is set. Importing the module does not read files. Keep this helper in Node.js command-line tools because loading these files updates the process environment.
+The CMS, CRM and Analytics migration commands call `databaseUrl()` from `@7ovr/core/cli` at startup. It checks `DATABASE_URL` first, then loads `.env.local` and `.env` from the working directory until the value is set. Importing the module does not read files. Keep this helper in Node.js command-line tools because loading these files updates the process environment.

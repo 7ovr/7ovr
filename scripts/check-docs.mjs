@@ -19,7 +19,7 @@ function read(path) {
 }
 
 for (const manifest of globSync("*/package.json", { cwd: packages })) {
-  const { name } = JSON.parse(readFileSync(join(packages, manifest), "utf8"));
+  const { name, version } = JSON.parse(readFileSync(join(packages, manifest), "utf8"));
   const slug = name.split("/").at(-1);
   const sources = globSync("docs/**/*.md", { cwd: join(packages, slug) }).map((path) =>
     path.replaceAll("\\", "/"),
@@ -36,6 +36,10 @@ for (const manifest of globSync("*/package.json", { cwd: packages })) {
       source === "README.md" ? "docs/quick-start.html" : source.replace(/\.md$/, ".html");
     const path = slug + "/dist/" + page;
     const html = read(path);
+    assert(
+      html.includes(`href="https://www.npmjs.com/package/${name}/v/${version}"`),
+      "Missing release link in " + path,
+    );
     pages++;
     for (const [, href] of html.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)) {
       const url = new URL(href, origin + prefix + path);

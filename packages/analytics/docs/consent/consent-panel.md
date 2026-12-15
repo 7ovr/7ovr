@@ -27,6 +27,8 @@ Render `ConsentPanel` inside `AnalyticsProvider` and import `@7ovr/analytics/con
 
 Allow and Decline have the same size, style and position weight. The panel is a labelled region that does not trap focus. It keeps 44px touch targets, follows safe-area insets, spans the width on narrow screens, supports forced colors and is hidden when printing.
 
+Before launch, leave the panel open and try the footer links and theme or language controls on desktop and a phone. Choose the opposite corner if a control is covered. On narrow screens, leave enough room to scroll the last controls above the panel. Check that visitors can reopen settings after both choices.
+
 Restyle it with CSS variables on `.ovr-consent`, such as `--ovr-consent-background`, `--ovr-consent-foreground`, `--ovr-consent-border`, `--ovr-consent-button`, `--ovr-consent-focus`, `--ovr-consent-radius` and `--ovr-consent-font`. You can also skip the stylesheet and style the `ovr-consent-*` classes yourself.
 
 ## Let Visitors Change Their Choice
