@@ -42,4 +42,11 @@ jobs:
           node-version: 26
       - run: npm install --global --ignore-scripts npm@12.2.3 pnpm@12.5.1
       - run: pnpm install --filter 7ovr-workspace --frozen-lockfile --ignore-scripts
+      - name: Check trusted connections without changing tags
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+        run: |
+          for package in core ui cms crm analytics; do
+            echo "@7ovr/$package"
+            npm dist-tag ls "@7ovr/$package" --registry=https://registry.npmjs.org/
+          done
       - run: npm run sync:next -- ${{ inputs.dry_run && '--dry-run' || '' }}
