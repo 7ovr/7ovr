@@ -181,6 +181,9 @@ importers:
       oxlint:
         specifier: 1.95.0
         version: 1.95.0
+      semver:
+        specifier: 7.8.6
+        version: 7.8.6
 
   packages/analytics:
     dependencies:

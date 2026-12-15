@@ -37,6 +37,14 @@ Pack with `npm run pack:crm`. Verify the exact Core and UI pins in the CRM manif
 
 Pack with `npm run pack:analytics`. Verify the exact Core and UI pins in the analytics manifest are already on npm. Check the archive in a standalone site with `analytics-migrate` and in a CMS site with `analytics-migrate --shared-auth`. Shared CRM installs need the CRM release that exposes `crm.authorizeAdmin`. Publish the tested archive by filename.
 
+## Keep next up to date
+
+The [tag workflow](../.github/workflows/npm-tags.yml) checks Core, UI, CMS, CRM and Analytics after a GitHub release is published. A daily check at 05:37 UTC also covers manual npm releases. It creates a missing `next` tag or advances a stale one to the stable `latest` version. A newer preview such as `0.0.4-next.1` stays ahead of `0.0.3`. Once `0.0.4` ships, both tags point to it.
+
+Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) on each package under Settings. Choose GitHub Actions, organization `7ovr`, repository `7ovr`, workflow filename `npm-tags.yml` and leave the environment blank. Enable **Allow npm dist-tag** and leave **Allow npm publish** unchecked. npm includes staging access. The workflow only updates `next` and uses short-lived OIDC credentials. Direct publication remains manual. Restrict changes to this workflow and its script because npm grants tag management across all tags on each package.
+
+For an immediate check, run **Sync npm next tags** on `develop` in GitHub Actions. Preview is on by default for manual runs. Clear it to apply changes. If a tag changed during a run, inspect the new versions and rerun. No npm token is needed in GitHub. Locally, run `npm run sync:next -- --dry-run` with dependencies installed. Omitting `--dry-run` uses your npm account and may prompt for verification per package.
+
 ## Test With next
 
 After CI passes, run `npm run publish:next` from a clean, up-to-date `develop` checkout with dependencies installed. Add `-- --dry-run` to rehearse. The command builds the package and assigns a unique prerelease version in a temporary directory. Only the `next` tag moves. Check both tags with `npm view @7ovr/cms dist-tags`.
