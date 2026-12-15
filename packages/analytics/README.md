@@ -1,7 +1,7 @@
 <p align="center"><img src="https://7ovr.com/apple-icon.png" alt="" width="56" height="56" /></p>
 <h1 align="center">7Ovr Analytics</h1>
 <p align="center">Consent-based page views and unique visitors for the sites you hand over to clients.</p>
-<p align="center"><a href="#how-it-works">How It Works</a> / <a href="#requirements">Requirements</a> / <a href="#quick-start">Quick Start</a> / <a href="https://unpkg.com/@7ovr/analytics/dist/docs/setup/next-integration.html">Next.js Guide</a> / <a href="https://unpkg.com/@7ovr/analytics/dist/docs/README.html">Documentation</a> / <a href="https://unpkg.com/@7ovr/analytics/LICENSE">MIT</a></p>
+<p align="center"><a href="https://www.npmjs.com/package/@7ovr/analytics">npm</a> / <a href="#how-it-works">How It Works</a> / <a href="#requirements">Requirements</a> / <a href="#quick-start">Quick Start</a> / <a href="https://unpkg.com/@7ovr/analytics/dist/docs/setup/next-integration.html">Next.js Guide</a> / <a href="https://unpkg.com/@7ovr/analytics/dist/docs/README.html">Documentation</a> / <a href="https://unpkg.com/@7ovr/analytics/LICENSE">MIT</a></p>
 
 ## How It Works
 

@@ -49,3 +49,7 @@ export const crm = createCrm(forms, { pool, authorizeAdmin: cms.authorizeAdmin }
 Point the route imports at this module. The pool owner calls `pool.end()` on shutdown. Each product keeps its own tables and migration history.
 
 Continue with [Accept Contact Messages](../routing/next-integration.md#accept-contact-messages) and [Mount the Inbox](../routing/next-integration.md#mount-the-inbox). Verify that you can open the inbox from the CMS without entering the password again.
+
+## Add Analytics
+
+When the CMS owns the session, give Analytics the same `cms.authorizeAdmin` callback and `authNamespace: "cms"`. If the CRM owns the session, use `crm.authorizeAdmin` and `authNamespace: "crm"`. Run `npx analytics-migrate --shared-auth` and follow [Share Sign-In and Connections](https://unpkg.com/@7ovr/analytics/dist/docs/setup/shared-access.html) to mount the dashboard. Use `<FolderLinks unread={false} />` on the dashboard to link to the inbox without polling for unread counts.

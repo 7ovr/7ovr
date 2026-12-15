@@ -14,3 +14,7 @@ Start with [Next.js Integration](routing/next-integration.md) to take a visitor 
 - [Browse Contacts](routing/next-integration.md#browse-contacts) and review a sender’s submission history.
 - [Share CMS Access](auth/share-cms-access.md) and optionally [Reuse a Connection Pool](auth/share-cms-access.md#reuse-a-connection-pool).
 - Review [Spam Controls and Retention](forms/submissions.md#spam-controls-and-retention) and [Customize Submission Limits](forms/submissions.md#customize-submission-limits).
+
+## Add a Dashboard
+
+[Share Sign-In and Connections](https://unpkg.com/@7ovr/analytics/dist/docs/setup/shared-access.html) shows how Analytics can use a standalone CRM login or the CMS session that already opens the inbox.

@@ -51,4 +51,4 @@ The password endpoint allows 60 checks per namespace per minute. A trusted addre
 
 ## Sharing authorization
 
-Use the `AuthorizeAdmin` type from `@7ovr/core/auth` for the callback shared by CMS and CRM. The callback receives the original request and the required method (`GET` or `POST`). It resolves with no value after verifying the origin, method and session. It must throw on denial. Pass the CMS callback directly when sharing its login.
+Use the `AuthorizeAdmin` type from `@7ovr/core/auth` for the callback used by the CMS, CRM and Analytics. The callback receives the original request and the required method (`GET` or `POST`). It resolves with no value after verifying the origin, method and session. It must throw on denial. Pass `cms.authorizeAdmin` directly when sharing the CMS login. For [Analytics](https://unpkg.com/@7ovr/analytics/dist/docs/setup/shared-access.html), set `authNamespace` to `"cms"` or `"crm"` to match the product that owns the session.

@@ -1,7 +1,7 @@
 <p align="center"><img src="https://7ovr.com/apple-icon.png" alt="" width="56" height="56" /></p>
 <h1 align="center">7Ovr CRM</h1>
 <p align="center">A private inbox for contact forms and newsletter signups on your own site.</p>
-<p align="center"><a href="#how-it-works">How It Works</a> / <a href="#requirements">Requirements</a> / <a href="#quick-start">Quick Start</a> / <a href="https://unpkg.com/@7ovr/crm/dist/docs/routing/next-integration.html">Next.js Guide</a> / <a href="https://unpkg.com/@7ovr/crm/dist/docs/README.html">Documentation</a> / <a href="https://unpkg.com/@7ovr/crm/LICENSE">MIT</a></p>
+<p align="center"><a href="https://www.npmjs.com/package/@7ovr/crm">npm</a> / <a href="#how-it-works">How It Works</a> / <a href="#requirements">Requirements</a> / <a href="#quick-start">Quick Start</a> / <a href="https://unpkg.com/@7ovr/crm/dist/docs/routing/next-integration.html">Next.js Guide</a> / <a href="https://unpkg.com/@7ovr/crm/dist/docs/README.html">Documentation</a> / <a href="https://unpkg.com/@7ovr/crm/LICENSE">MIT</a></p>
 
 ## How It Works
 

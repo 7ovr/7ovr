@@ -1,11 +1,11 @@
 <p align="center"><img src="https://7ovr.com/apple-icon.png" alt="" width="56" height="56" /></p>
 <h1 align="center">7Ovr UI</h1>
 <p align="center">React controls, layouts and themes for admin interfaces.</p>
-<p align="center"><a href="#how-it-works">How It Works</a> / <a href="#requirements">Requirements</a> / <a href="#quick-start">Quick Start</a> / <a href="https://unpkg.com/@7ovr/ui/dist/docs/layout/workspace.html">Workspace Guide</a> / <a href="https://unpkg.com/@7ovr/ui/dist/docs/README.html">Documentation</a> / <a href="https://unpkg.com/@7ovr/ui/LICENSE">MIT</a></p>
+<p align="center"><a href="https://www.npmjs.com/package/@7ovr/ui">npm</a> / <a href="#how-it-works">How It Works</a> / <a href="#requirements">Requirements</a> / <a href="#quick-start">Quick Start</a> / <a href="https://unpkg.com/@7ovr/ui/dist/docs/layout/workspace.html">Workspace Guide</a> / <a href="https://unpkg.com/@7ovr/ui/dist/docs/README.html">Documentation</a> / <a href="https://unpkg.com/@7ovr/ui/LICENSE">MIT</a></p>
 
 ## How It Works
 
-Build a custom admin page with the same controls as the CMS and CRM. Your app supplies the data, navigation and actions. If you already use either product's built-in admin, keep its existing component and stylesheet imports.
+Build a custom admin page with the same controls as the CMS, CRM and Analytics. Your app supplies the data, navigation and actions. If you already use a product's built-in admin, keep its existing component and stylesheet imports.
 
 ## Requirements
 

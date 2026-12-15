@@ -3,7 +3,7 @@
 <p align="center"><strong>A content editor, form inbox and consent-based visit counts for the websites you hand over to clients.</strong></p>
 <p align="center"><a href="packages/cms/docs/README.md">CMS Guides</a> / <a href="packages/crm/docs/README.md">CRM Guides</a> / <a href="packages/analytics/docs/README.md">Analytics Guides</a> / <a href="packages/crm/docs/auth/share-cms-access.md">Shared Login</a> / <a href="fixtures/next-site">Example Site</a></p>
 
-You build the routes, layouts and forms. Your client signs in at `/admin` to publish a page, translate a post, read a new enquiry or check how many people visited. Use each package on its own or give the client one login for all of them.
+You build the routes, layouts and forms. Your client signs in at `/admin` to publish a page, translate a post, read a new enquiry or see which pages consenting browsers viewed. Use each package on its own or give the client one login for all of them.
 
 ## Choose a Starting Point
 
@@ -12,14 +12,40 @@ You build the routes, layouts and forms. Your client signs in at `/admin` to pub
 | Edit pages, preview drafts and publish each language independently            | `@7ovr/cms`       | [CMS Quick Start](packages/cms/README.md#quick-start)             |
 | Read contact messages and record newsletter consent without an email provider | `@7ovr/crm`       | [CRM Quick Start](packages/crm/README.md#quick-start)             |
 | See unique visitors and page views after visitors consent                     | `@7ovr/analytics` | [Analytics Quick Start](packages/analytics/README.md#quick-start) |
-| Switch between editing and the inbox in one admin                             | Both              | [Share CMS Access](packages/crm/docs/auth/share-cms-access.md)    |
+| Switch between editing and the inbox in one admin                             | CMS + CRM         | [Share CMS Access](packages/crm/docs/auth/share-cms-access.md)    |
 
-> [!NOTE]
-> These guides follow `develop`. The CRM and shared packages are in development. For the published CMS, see the [npm README](https://www.npmjs.com/package/@7ovr/cms).
+## Install From npm
+
+Choose the products your site needs. The CMS, CRM and Analytics install Core and UI automatically. Add Core directly when you import its pool helpers, or UI when you build a custom admin page.
+
+| Package                                                            | Compatible version | Documentation                                                                                         |
+| ------------------------------------------------------------------ | ------------------ | ----------------------------------------------------------------------------------------------------- |
+| [`@7ovr/cms`](https://www.npmjs.com/package/@7ovr/cms)             | 0.0.3              | [Quick Start](packages/cms/README.md#quick-start) / [Guides](packages/cms/docs/README.md)             |
+| [`@7ovr/crm`](https://www.npmjs.com/package/@7ovr/crm)             | 0.0.2              | [Quick Start](packages/crm/README.md#quick-start) / [Guides](packages/crm/docs/README.md)             |
+| [`@7ovr/analytics`](https://www.npmjs.com/package/@7ovr/analytics) | 0.0.1              | [Quick Start](packages/analytics/README.md#quick-start) / [Guides](packages/analytics/docs/README.md) |
+| [`@7ovr/core`](https://www.npmjs.com/package/@7ovr/core)           | 0.0.2              | [Quick Start](packages/core/README.md#quick-start) / [Guides](packages/core/docs/README.md)           |
+| [`@7ovr/ui`](https://www.npmjs.com/package/@7ovr/ui)               | 0.0.2              | [Quick Start](packages/ui/README.md#quick-start) / [Guides](packages/ui/docs/README.md)               |
+
+For one admin with all three products, install the matching versions together.
+
+```sh
+npm install @7ovr/cms@0.0.3 @7ovr/crm@0.0.2 @7ovr/analytics@0.0.1 @7ovr/core@0.0.2
+npm ls @7ovr/core @7ovr/ui
+```
+
+Use one copy of each shared package so the sidebar keeps its language and theme across pages. For a CMS login, keep the CMS credentials, pass `cms.authorizeAdmin` to the other products and set `authNamespace: "cms"` on Analytics. Run the migrations against the same database.
+
+```sh
+npx cms-migrate
+npx crm-migrate --shared-auth
+npx analytics-migrate --shared-auth
+```
+
+[Share the CMS Login](packages/crm/docs/auth/share-cms-access.md) / [Connect the Dashboard](packages/analytics/docs/setup/shared-access.md) / [Mark Public Pages](packages/analytics/docs/setup/next-integration.md#mark-approved-pages)
 
 ## From Contact Form to Inbox
 
-With both packages installed, [Set Up Shared Access](packages/crm/docs/auth/share-cms-access.md) and define the contact form in `src/lib/crm.ts`. Passing `cms.authorizeAdmin` lets the inbox use the client's existing CMS login.
+With the CMS and CRM installed, [Set Up Shared Access](packages/crm/docs/auth/share-cms-access.md) and define the contact form in `src/lib/crm.ts`. Passing `cms.authorizeAdmin` lets the inbox use the client's existing CMS login.
 
 ```ts
 import { createCrm } from "@7ovr/crm";

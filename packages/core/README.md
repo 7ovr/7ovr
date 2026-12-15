@@ -1,11 +1,11 @@
 <p align="center"><img src="https://7ovr.com/apple-icon.png" alt="" width="56" height="56" /></p>
 <h1 align="center">7Ovr Core</h1>
 <p align="center">Single-admin authentication, request guards and PostgreSQL helpers for Node.js.</p>
-<p align="center"><a href="#how-it-works">How It Works</a> / <a href="#requirements">Requirements</a> / <a href="#quick-start">Quick Start</a> / <a href="https://unpkg.com/@7ovr/core/dist/docs/auth/admin-access.html">Admin Access</a> / <a href="https://unpkg.com/@7ovr/core/dist/docs/README.html">Documentation</a> / <a href="https://unpkg.com/@7ovr/core/LICENSE">MIT</a></p>
+<p align="center"><a href="https://www.npmjs.com/package/@7ovr/core">npm</a> / <a href="#how-it-works">How It Works</a> / <a href="#requirements">Requirements</a> / <a href="#quick-start">Quick Start</a> / <a href="https://unpkg.com/@7ovr/core/dist/docs/auth/admin-access.html">Admin Access</a> / <a href="https://unpkg.com/@7ovr/core/dist/docs/README.html">Documentation</a> / <a href="https://unpkg.com/@7ovr/core/LICENSE">MIT</a></p>
 
 ## How It Works
 
-The CMS and CRM use Core internally. Install it directly when you want to share a connection pool or build a custom admin tool. Each product can keep its own sessions and migration history on the same database.
+The CMS, CRM and Analytics use Core for database access and admin sign-in. Install it directly when you want to share a connection pool or build a custom admin tool. Each product can keep its own sessions and migration history on the same database.
 
 ## Requirements
 
