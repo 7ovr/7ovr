@@ -13,6 +13,8 @@
     "hooks:install": "lefthook install",
     "pack:cms": "cd packages/cms && npm pack",
     "publish:next": "node scripts/publish-next.mjs",
+    "sync:next": "node scripts/npm-release.mjs",
+    "test:release": "node --test scripts/npm-release.test.mjs",
     "pack:ui": "cd packages/ui && npm pack",
     "pack:core": "cd packages/core && npm pack",
     "pack:crm": "cd packages/crm && npm pack",
@@ -22,7 +24,8 @@
     "lefthook": "2.2.4",
     "markdown-it": "15.0.3",
     "oxfmt": "0.80.0",
-    "oxlint": "1.95.0"
+    "oxlint": "1.95.0",
+    "semver": "7.8.6"
   },
   "packageManager": "pnpm@12.5.1"
 }
