@@ -1,6 +1,6 @@
 {
   "name": "@7ovr/core",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Shared server-side authentication, request guards and PostgreSQL utilities for 7Ovr.",
   "license": "MIT",
   "repository": {

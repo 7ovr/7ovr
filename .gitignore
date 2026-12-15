@@ -5,3 +5,4 @@ dist/
 .env.*
 packages/cms/fonts/
 packages/crm/fonts/
+packages/analytics/fonts/

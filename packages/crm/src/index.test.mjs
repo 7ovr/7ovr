@@ -204,6 +204,14 @@ test(
       crm.adminHandler(new Request(origin + "/api/crm/inbox" + query, { headers: { cookie } }));
     const change = (action, id) => crm.adminHandler(post({ action, id }, { headers: { cookie } }));
     assert.equal((await crm.adminHandler(new Request(origin + "?view=unread"))).status, 401);
+    await crm.authorizeAdmin(
+      new Request(origin + "/api/analytics/stats", { headers: { cookie } }),
+      "GET",
+    );
+    await assert.rejects(
+      crm.authorizeAdmin(new Request(origin + "/api/analytics/stats"), "GET"),
+      AccessError,
+    );
     assert.deepEqual(await (await get("?view=unread")).json(), { unread: 2 });
     const search = (query, filter = "") =>
       crm.adminHandler(
@@ -662,3 +670,84 @@ test(
     assert.equal((await pool.query("SELECT * FROM crm_submissions")).rowCount, 2);
   },
 );
+
+test(
+  "duplicate admission rolls back if saving fails and accepts only one concurrent retry",
+  { skip: !database },
+  async (t) => {
+    const options = await isolated(t, true);
+    const { pool } = options;
+    const save = createCrm(forms, { ...options, authorizeAdmin: async () => {} }).submit("contact");
+    await pool.query("ALTER TABLE crm_submissions ADD CONSTRAINT block_save CHECK (false)");
+    assert.equal((await save(post(payload))).status, 503);
+    assert.equal(
+      (await pool.query("SELECT 1 FROM crm_limits WHERE key LIKE 'duplicate:%'")).rowCount,
+      0,
+    );
+    await pool.query("ALTER TABLE crm_submissions DROP CONSTRAINT block_save");
+    const retries = await Promise.all(Array.from({ length: 4 }, () => save(post(payload))));
+    assert.ok(retries.every((response) => response.status === 202));
+    assert.equal((await pool.query("SELECT 1 FROM crm_submissions")).rowCount, 1);
+  },
+);
+
+test(
+  "filtered recent contacts preserve global names, counts and pagination",
+  { skip: !database },
+  async (t) => {
+    const options = await isolated(t, true);
+    const { pool } = options;
+    await pool.query(`INSERT INTO crm_submissions(form,label,answers,is_read,archived,created_at)
+    SELECT form, form, jsonb_build_array(jsonb_build_object('name','email','value',i||'@example.test'),
+      jsonb_build_object('name','name','value',form||i)),form='newsletter',form='newsletter',now()-age
+    FROM generate_series(1,21) i CROSS JOIN (VALUES ('contact',interval '1 day'),('newsletter',interval '1 hour')) f(form,age)`);
+    const crm = createCrm(forms, { ...options, authorizeAdmin: async () => {} });
+    const page = async (form, status, offset, search) => {
+      const query = new URLSearchParams({
+        folder: "contacts",
+        pageSize: "10",
+        page: String(1 + offset / 10),
+        status,
+      });
+      if (form) query.set("form", form);
+      const path = "/inbox?" + query;
+      const response = await crm.adminHandler(
+        search ? post({ action: "search", query: search }, { path }) : new Request(origin + path),
+      );
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    for (const [form, status] of [
+      ["contact", "all"],
+      [undefined, "unread"],
+      ["newsletter", "archived"],
+    ]) {
+      for (const offset of [0, 10, 20]) {
+        const result = await page(form, status, offset);
+        assert.deepEqual(result, await page(form, status, offset, "@example.test"));
+        assert.equal(result.items.length, offset === 20 ? 1 : 10);
+        for (const item of result.items) {
+          assert.match(item.contactName, /^newsletter/);
+          assert.equal(item.submissions, 2);
+          assert.equal(item.form, form ?? "contact");
+        }
+      }
+    }
+  },
+);
+
+test("shared inboxes pass the CMS authorization to other products", async () => {
+  const calls = [];
+  const crm = createCrm(forms, {
+    async authorizeAdmin(request, method) {
+      calls.push([new URL(request.url).pathname, method]);
+      if (method === "POST") throw new AccessError(401);
+    },
+  });
+  await crm.authorizeAdmin(new Request(origin + "/api/analytics/stats"), "GET");
+  await assert.rejects(crm.authorizeAdmin(new Request(origin + "/x"), "POST"), AccessError);
+  assert.deepEqual(calls, [
+    ["/api/analytics/stats", "GET"],
+    ["/x", "POST"],
+  ]);
+});

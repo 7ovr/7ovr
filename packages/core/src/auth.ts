@@ -129,7 +129,11 @@ export function createAdminAuth(pool: Pool, options: AdminCredentials & { namesp
                 throw new APIError("UNAUTHORIZED");
               const user = await ctx.context.internalAdapter.findUserById("site-editor");
               if (!user) throw new Error("Missing admin migration");
-              const session = await ctx.context.internalAdapter.createSession(user.id);
+              // Rate limiting uses a keyed digest. Keep raw request metadata out of editor sessions.
+              const session = await ctx.context.internalAdapter.createSession(user.id, false, {
+                ipAddress: null,
+                userAgent: null,
+              });
               await setSessionCookie(ctx, { session, user });
               return ctx.json({ signedIn: true });
             },

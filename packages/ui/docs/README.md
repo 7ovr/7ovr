@@ -10,4 +10,4 @@ Start with the [Quick Start](../README.md#quick-start) to render a standalone Re
 
 ## Use the Built-In Admin
 
-The CMS and CRM include the shared components and styles. Follow [Mount the Editor](https://unpkg.com/@7ovr/cms/dist/docs/routing/next-integration.html#4-mount-the-editor) or [Mount the Inbox](https://unpkg.com/@7ovr/crm/dist/docs/routing/next-integration.html#mount-the-inbox) to use the ready-made interface.
+The CMS, CRM and Analytics include the shared components and styles. Follow [Mount the Editor](https://unpkg.com/@7ovr/cms/dist/docs/routing/next-integration.html#4-mount-the-editor), [Mount the Inbox](https://unpkg.com/@7ovr/crm/dist/docs/routing/next-integration.html#mount-the-inbox) or [Mount the Dashboard](https://unpkg.com/@7ovr/analytics/dist/docs/setup/next-integration.html#mount-the-dashboard) to use the ready-made interface.

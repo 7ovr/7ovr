@@ -1,3 +1,4 @@
+import { createAnalytics } from "@7ovr/analytics";
 import { createCms } from "@7ovr/cms/next";
 import { connect } from "@7ovr/core/postgres";
 import { createCrm } from "@7ovr/crm";
@@ -17,4 +18,10 @@ export const crm = createCrm(
   },
   { pool, authorizeAdmin: editor.authorizeAdmin },
 );
+export const analytics = createAnalytics({
+  pool,
+  authorizeAdmin: editor.authorizeAdmin,
+  authNamespace: "cms",
+  excludedPaths: ["/en/news"],
+});
 export const adminHandler = editor.adminHandler;

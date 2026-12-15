@@ -189,8 +189,7 @@ export function createCrm<const F extends Forms>(definitions: F, options: CrmOpt
       return json({ error: "method_not_allowed" }, 405);
     try {
       createOriginGuard(origin())(request);
-      const authorize = options.authorizeAdmin ?? auth().authorize;
-      if ((await authorize(request, request.method)) !== undefined) throw new AccessError(403);
+      if ((await authorizeAdmin(request, request.method)) !== undefined) throw new AccessError(403);
       let search: string | undefined;
       if (request.method === "POST") {
         if (
@@ -295,8 +294,14 @@ export function createCrm<const F extends Forms>(definitions: F, options: CrmOpt
       return json({ error: "unavailable" }, 503);
     }
   }
+  const authorizeAdmin: AuthorizeAdmin = (request, method) =>
+    options.authorizeAdmin
+      ? options.authorizeAdmin(request, method)
+      : auth().authorize(request, method);
+
   return {
     submit,
+    authorizeAdmin,
     purgeArchived: (policy: ArchiveCleanup) => purgeArchived(pool(), policy),
     adminHandler,
     async authHandler(request: Request) {

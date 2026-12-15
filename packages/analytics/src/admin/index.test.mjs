@@ -1,0 +1,233 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createElement as element } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Admin, AnalyticsLink } from "@7ovr/analytics/admin";
+import { AdminProvider } from "@7ovr/ui/provider";
+import {
+  initial,
+  loadReport,
+  loadReportOrDefault,
+  readLocation,
+  reportParams,
+  sortPaths,
+  validCustomRange,
+  viewUrl,
+  visiblePaths,
+} from "../../dist/admin/client.js";
+import { TrafficChart, linePath, niceMaximum } from "../../dist/admin/chart.js";
+
+test("the dashboard opens with a branded, localized loading state", () => {
+  const markup = renderToStaticMarkup(
+    element(Admin, { brand: { name: "Tall Order", logoSrc: "/l.svg" } }),
+  );
+  assert.match(markup, /role="status"/);
+  assert.match(markup, /alt="Tall Order"/);
+  assert.match(markup, /visit statistics/);
+  assert.match(
+    renderToStaticMarkup(element(Admin, { defaultLanguage: "pl" })),
+    /statystyki odwiedzin/,
+  );
+});
+
+test("a hidden dashboard waits until visible and drops abandoned loads", async (t) => {
+  const tab = Object.assign(new EventTarget(), { visibilityState: "hidden" });
+  globalThis.document = tab;
+  t.after(() => {
+    delete globalThis.document;
+  });
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 401 }));
+  const controller = new AbortController();
+  const cancelled = loadReport(initial, controller.signal);
+  controller.abort();
+  await assert.rejects(cancelled, { name: "AbortError" });
+  const pending = loadReport(initial);
+  assert.equal(fetch.mock.callCount(), 0);
+  tab.visibilityState = "visible";
+  tab.dispatchEvent(new Event("visibilitychange"));
+  tab.dispatchEvent(new Event("visibilitychange"));
+  await assert.rejects(pending, { status: 401 });
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("dashboard URLs round-trip ranges, sorting and pages", () => {
+  const base = new URL("https://example.test/admin/analytics?site=demo");
+  assert.equal(viewUrl(base, initial).href, base.href);
+  const view = {
+    ...initial,
+    range: "custom",
+    from: "2026-01-01",
+    to: "2026-01-31",
+    sort: "path",
+    direction: "asc",
+    page: 3,
+    pageSize: 50,
+  };
+  const url = viewUrl(base, view);
+  assert.equal(
+    url.search,
+    "?site=demo&from=2026-01-01&to=2026-01-31&sort=path&direction=asc&pageSize=50&page=3",
+  );
+  assert.deepEqual(readLocation(url), view);
+  assert.equal(
+    viewUrl(new URL("https://example.test/x"), { ...initial, range: "7d" }, "/studio").href,
+    "https://example.test/studio/analytics?range=7d",
+  );
+  assert.deepEqual(
+    readLocation(
+      new URL("https://e.test/?from=2026-02-30&to=2026-03-01&range=9d&pageSize=7&page=-1"),
+    ),
+    initial,
+  );
+  assert.equal(
+    reportParams(view).toString(),
+    "sort=path&direction=asc&page=3&pageSize=50&from=2026-01-01&to=2026-01-31",
+  );
+  assert.equal(
+    reportParams(initial).toString(),
+    "sort=views&direction=desc&page=1&pageSize=25&preset=30d",
+  );
+  assert.equal(readLocation(new URL("https://e.test/?range=yesterday")).range, "yesterday");
+});
+
+test("custom ranges stay inside retained history and end by today", () => {
+  const bounds = { min: "2026-01-10", max: "2026-02-01" };
+  assert.equal(validCustomRange("2026-01-10", "2026-02-01", bounds), true);
+  assert.equal(validCustomRange("2026-01-09", "2026-02-01", bounds), false);
+  assert.equal(validCustomRange("2026-01-10", "2026-02-02", bounds), false);
+  assert.equal(validCustomRange("2026-01-20", "2026-01-19", bounds), false);
+  assert.equal(validCustomRange("2026-01-09", "2026-02-02"), true);
+});
+
+test("small path lists sort and page locally", () => {
+  const items = [
+    { path: "/b", visitors: 2, views: 9 },
+    { path: "/a", visitors: 2, views: 3 },
+    { path: "/c", visitors: 5, views: 5 },
+  ];
+  assert.deepEqual(
+    sortPaths(items, "visitors", "desc").map((i) => i.path),
+    ["/c", "/b", "/a"],
+  );
+  assert.deepEqual(
+    sortPaths(items, "views", "asc").map((i) => i.path),
+    ["/a", "/c", "/b"],
+  );
+  assert.deepEqual(
+    sortPaths(items, "path", "desc").map((i) => i.path),
+    ["/c", "/b", "/a"],
+  );
+  const data = { paths: { items, total: 3, complete: true } };
+  assert.deepEqual(
+    visiblePaths(data, { ...initial, pageSize: 10, page: 1, sort: "path", direction: "asc" }).map(
+      (i) => i.path,
+    ),
+    ["/a", "/b", "/c"],
+  );
+  const mixed = ["/p001", "/_under", "/P-upper"].map((path) => ({ path, visitors: 1, views: 1 }));
+  assert.deepEqual(
+    sortPaths(mixed, "path", "asc").map((i) => i.path),
+    ["/P-upper", "/_under", "/p001"],
+  );
+  assert.deepEqual(
+    sortPaths(mixed, "views", "desc").map((i) => i.path),
+    ["/P-upper", "/_under", "/p001"],
+  );
+  const partial = { paths: { items: items.slice(0, 1), total: 900, complete: false } };
+  assert.equal(visiblePaths(partial, { ...initial, page: 2 }).length, 1);
+});
+
+test("the chart draws two labelled series with a table view", () => {
+  assert.equal(niceMaximum(0), 4);
+  assert.equal(niceMaximum(37), 40);
+  assert.equal(niceMaximum(1234), 2000);
+  assert.equal(linePath([0, 4], 4), "M0.00 300.00L1000.00 0.00");
+  const days = [
+    { day: "2026-01-01", visitors: 1, views: 3 },
+    { day: "2026-01-02", visitors: 0, views: 0 },
+  ];
+  const markup = renderToStaticMarkup(
+    element(AdminProvider, { lang: "pl" }, element(TrafficChart, { days })),
+  );
+  assert.match(markup, /Unikalni odwiedzający/);
+  assert.match(markup, /Wyświetlenia stron/);
+  assert.match(markup, /<table/);
+  assert.match(markup, /stroke-dasharray="6 5"/);
+  assert.equal((markup.match(/<tr/g) ?? []).length, 3);
+});
+
+test("a single day chart draws visible levels and shows its values", () => {
+  assert.equal(linePath([2], 4), "M0.00 150.00L1000.00 150.00");
+  const markup = renderToStaticMarkup(
+    element(
+      AdminProvider,
+      { lang: "en" },
+      element(TrafficChart, { days: [{ day: "2026-01-01", visitors: 3, views: 7 }] }),
+    ),
+  );
+  assert.match(markup, /aria-live="polite" class="pointer-events-none absolute/);
+  assert.match(markup, /<strong[^>]*>3<\/strong>/);
+  assert.match(markup, /<strong[^>]*>7<\/strong>/);
+  assert.equal((markup.match(/rounded-full ring-2/g) ?? []).length, 2);
+});
+
+test("the analytics link joins shared admin sidebars", () => {
+  const markup = renderToStaticMarkup(element(AnalyticsLink, { basePath: "/studio" }));
+  assert.match(markup, /href="\/studio\/analytics"/);
+  assert.match(markup, />Analytics</);
+  assert.doesNotMatch(markup, /aria-current/);
+  assert.match(
+    renderToStaticMarkup(element(AnalyticsLink, { current: true })),
+    /aria-current="page"/,
+  );
+});
+
+test("a stale bookmarked range falls back to the default range once", async (t) => {
+  const report = {
+    auth: "analytics",
+    enabled: true,
+    timeZone: "UTC",
+    today: "2026-12-15",
+    retentionDays: 365,
+    retainedFrom: "2025-12-16",
+    range: { from: "2026-11-16", to: "2026-12-15", preset: "30d", clamped: false },
+    totals: { visitors: 0, views: 0 },
+    days: [],
+    paths: { items: [], total: 0, complete: true },
+    gaps: [],
+    storage: { bytes: 0, allocatedBytes: 0, budgetBytes: 1, state: "ok" },
+  };
+  let status = 400;
+  const fetch = t.mock.method(globalThis, "fetch", async (url) =>
+    /from=|preset=yesterday/.test(String(url)) || status !== 400
+      ? Response.json({ error: "invalid_request" }, { status })
+      : Response.json(report),
+  );
+  const stale = {
+    ...initial,
+    range: "custom",
+    from: "2020-01-01",
+    to: "2020-01-31",
+    sort: "path",
+    page: 3,
+  };
+  const recovered = await loadReportOrDefault(stale);
+  assert.deepEqual(recovered.view, { ...stale, range: "30d", from: "", to: "", page: 1 });
+  assert.equal(recovered.data.range.preset, "30d");
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.deepEqual(await loadReportOrDefault(initial), { view: initial, data: report });
+  assert.equal(fetch.mock.callCount(), 3);
+  const yesterday = await loadReportOrDefault({ ...initial, range: "yesterday" });
+  assert.equal(yesterday.view.range, "30d");
+  assert.equal(fetch.mock.callCount(), 5);
+  status = 503;
+  await assert.rejects(loadReportOrDefault(stale), { status: 503 });
+  assert.equal(fetch.mock.callCount(), 6);
+  status = 400;
+  fetch.mock.mockImplementation(async () =>
+    Response.json({ error: "invalid_request" }, { status }),
+  );
+  await assert.rejects(loadReportOrDefault(stale), { status: 400 });
+  await assert.rejects(loadReportOrDefault(initial), { status: 400 });
+  assert.equal(fetch.mock.callCount(), 9);
+});

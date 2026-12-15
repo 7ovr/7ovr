@@ -1,0 +1,263 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+
+export async function checkAnalytics(origin, password, screenshots) {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const userAgent = (
+      await browser.newContext().then(async (probe) => {
+        const page = await probe.newPage();
+        const value = await page.evaluate(() => navigator.userAgent);
+        await probe.close();
+        return value;
+      })
+    ).replace("HeadlessChrome", "Chrome");
+    const context = await browser.newContext({ userAgent });
+    context.setDefaultTimeout(15000);
+    const page = await context.newPage();
+    const views = [];
+    const consent = [];
+    const unread = [];
+    const referrers = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith("/api/analytics/")) referrers.push(request.headers().referer);
+      if (url.pathname === "/api/analytics/view") views.push(JSON.parse(request.postData()).path);
+      if (url.pathname === "/api/analytics/consent") consent.push(request.method());
+      if (url.searchParams.get("view") === "unread") unread.push(url.pathname);
+    });
+    const soft = async (name, counted) => {
+      await page.evaluate(() => (window.softNavigation = true));
+      const before = views.length;
+      const link = page.getByRole("navigation").getByRole("link", { name, exact: true });
+      const href = await link.getAttribute("href");
+      const sent =
+        counted && page.waitForRequest((request) => request.url().endsWith("/api/analytics/view"));
+      await link.click();
+      await page.waitForURL((url) => url.pathname + url.search === href);
+      await sent;
+      await page.waitForTimeout(400);
+      assert.equal(await page.evaluate(() => window.softNavigation), true, "soft " + href);
+      assert.equal(views.length - before, counted ? 1 : 0, href);
+    };
+    await page.goto(origin + "/");
+    const panel = page.getByRole("region", { name: "Statystyki odwiedzin" });
+    await panel.waitFor();
+    assert.equal(await panel.getAttribute("data-position"), "bottom-right");
+    const allow = panel.getByRole("button", { name: "Zezwól" });
+    const decline = panel.getByRole("button", { name: "Odrzuć" });
+    const [allowBox, declineBox] = [await allow.boundingBox(), await decline.boundingBox()];
+    assert.equal(Math.round(allowBox.height), Math.round(declineBox.height));
+    assert.ok(Math.abs(allowBox.width - declineBox.width) < 1);
+    assert.equal(
+      await allow.evaluate((el) => getComputedStyle(el).backgroundColor),
+      await decline.evaluate((el) => getComputedStyle(el).backgroundColor),
+    );
+    assert.ok(allowBox.height >= 44);
+    await page.waitForTimeout(300);
+    assert.deepEqual(views, []);
+    assert.deepEqual(
+      (await context.cookies()).filter((cookie) => cookie.name.includes("analytics")),
+      [],
+    );
+    await allow.click();
+    await panel.waitFor({ state: "hidden" });
+    await page.waitForFunction(() =>
+      performance.getEntriesByType("resource").some((e) => e.name.endsWith("/api/analytics/view")),
+    );
+    const [visitor] = (await context.cookies()).filter(
+      (cookie) => cookie.name === "7ovr-analytics",
+    );
+    assert.ok(visitor.httpOnly);
+    assert.equal(visitor.sameSite, "Lax");
+    assert.equal(visitor.path, "/");
+    assert.ok(visitor.expires * 1000 > Date.now() + 364 * 86400000);
+    assert.equal(
+      await page
+        .evaluate(() => localStorage.getItem("7ovr-analytics-consent"))
+        .then((v) => JSON.parse(v).decision),
+      "granted",
+    );
+    const counted = (navigate) =>
+      Promise.all([
+        page.waitForRequest((request) => request.url().endsWith("/api/analytics/view")),
+        navigate(),
+      ]);
+    await counted(() => page.goto(origin + "/en?utm_source=newsletter#top"));
+    await page.evaluate(() => {
+      location.hash = "later";
+      history.pushState(null, "", "/en?page=2");
+    });
+    await counted(() => page.goto(origin + "/wpis"));
+    await counted(() => page.goBack());
+    assert.equal(page.url(), origin + "/en?page=2");
+    await page.goto(origin + "/blog");
+    await page.goto(origin + "/admin");
+    await counted(() => page.goto(origin + "/"));
+    await page.waitForTimeout(300);
+    assert.deepEqual(views, ["/", "/en", "/wpis", "/en", "/"]);
+    await soft("English", true);
+    await soft("News", false);
+    await soft("English", true);
+    await soft("English tab", false);
+    await soft("Start", true);
+    assert.deepEqual(views, ["/", "/en", "/wpis", "/en", "/", "/en", "/en", "/"]);
+    await page.getByRole("button", { name: "Ustawienia statystyk" }).click();
+    await panel.waitFor();
+    assert.equal(await panel.evaluate((el) => el === document.activeElement), true);
+    assert.equal(await allow.getAttribute("aria-pressed"), "true");
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "Ustawienia statystyk" }).click();
+    await decline.click();
+    await page.waitForTimeout(300);
+    assert.deepEqual(consent, ["POST", "DELETE"]);
+    assert.equal(
+      (await context.cookies()).some((cookie) => cookie.name === "7ovr-analytics"),
+      false,
+    );
+    await page.goto(origin + "/en");
+    await page.waitForTimeout(300);
+    assert.equal(views.length, 8);
+    assert.equal(await panel.count(), 0);
+    await soft("News", false);
+    await page.getByRole("button", { name: "Analytics settings" }).click();
+    const english = page.getByRole("region", { name: "Visit statistics" });
+    await Promise.all([
+      page.waitForResponse((response) => response.url().endsWith("/api/analytics/consent")),
+      english.getByRole("button", { name: "Allow" }).click(),
+    ]);
+    await english.waitFor({ state: "hidden" });
+    await page.waitForTimeout(400);
+    assert.equal(views.length, 8);
+    await soft("English", true);
+    assert.deepEqual(consent, ["POST", "DELETE", "POST"]);
+
+    // A server cookie can outlive the browser's local consent record.
+    await page.evaluate(() => localStorage.removeItem("7ovr-analytics-consent"));
+    await page.reload();
+    await english.waitFor();
+    assert.ok((await context.cookies()).some((cookie) => cookie.name === "7ovr-analytics"));
+    await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url().endsWith("/api/analytics/consent") &&
+          response.request().method() === "DELETE",
+      ),
+      english.getByRole("button", { name: "Decline" }).click(),
+    ]);
+    await page.waitForFunction(
+      () => JSON.parse(localStorage.getItem("7ovr-analytics-consent"))?.pending === false,
+    );
+    assert.ok(!(await context.cookies()).some((cookie) => cookie.name === "7ovr-analytics"));
+    await page.reload();
+    await page.getByRole("button", { name: "Analytics settings" }).waitFor();
+    assert.equal(views.length, 9);
+    assert.deepEqual(consent, ["POST", "DELETE", "POST", "DELETE"]);
+
+    const robot = await browser.newContext({
+      userAgent: "ExampleBot/1.0 (+https://example.test/bot)",
+    });
+    const crawler = await robot.newPage();
+    await crawler.goto(origin + "/");
+    await crawler.getByRole("button", { name: "Zezwól" }).click();
+    await crawler.waitForTimeout(300);
+    await robot.close();
+
+    const stats = await context.request.get(origin + "/api/analytics/stats");
+    assert.equal(stats.status(), 401);
+    assert.equal((await stats.json()).auth, "cms");
+    const login = await context.request.post(origin + "/api/cms/auth/password", {
+      headers: { origin },
+      data: { password },
+    });
+    assert.equal(login.status(), 200);
+    const report = await (
+      await context.request.get(origin + "/api/analytics/stats?preset=7d")
+    ).json();
+    assert.deepEqual(report.totals, { visitors: 2, views: 9 });
+    assert.deepEqual(
+      report.paths.items.map((item) => [item.path, item.visitors, item.views]),
+      [
+        ["/en", 2, 5],
+        ["/", 1, 3],
+        ["/wpis", 1, 1],
+      ],
+    );
+    assert.equal(report.days.length, 7);
+    const today = await (
+      await context.request.get(origin + "/api/analytics/stats?preset=today")
+    ).json();
+    assert.deepEqual(today.days, [{ day: today.today, visitors: 2, views: 9 }]);
+    assert.equal(
+      (
+        await context.request.get(origin + "/api/analytics/stats?from=2000-01-01&to=2000-01-02")
+      ).status(),
+      400,
+    );
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(origin + "/admin/analytics");
+    await page.getByRole("heading", { name: "Analytics", level: 1 }).waitFor();
+    await page.waitForFunction(() => document.title === "Analytics - 7Ovr");
+    const sidebar = page.locator("aside");
+    for (const name of ["Pages", "Inbox", "Analytics"])
+      await sidebar.getByRole("link", { name, exact: true }).waitFor();
+    assert.equal(
+      await sidebar.getByRole("link", { name: "Analytics" }).getAttribute("aria-current"),
+      "page",
+    );
+    const table = page.getByRole("table", { name: "Pages" });
+    await table.getByRole("link", { name: "/en" }).waitFor();
+    await page.getByRole("button", { name: "Page", exact: true }).click();
+    await page.waitForURL(/sort=path&direction=asc/);
+    assert.equal(await table.locator("tbody tr").first().getByRole("link").textContent(), "/");
+    const chart = page.getByRole("group", { name: /Daily chart/ });
+    await chart.focus();
+    await page.keyboard.press("End");
+    await chart
+      .getByText(/Unique visitors\s*2/)
+      .first()
+      .waitFor();
+    await page.getByText("Show chart data as a table").click();
+    await page.getByRole("combobox", { name: "Date range" }).click();
+    await page.getByRole("option", { name: "Today" }).click();
+    await page.waitForURL(/range=today/);
+    await page.getByRole("button", { name: "Refresh" }).waitFor();
+    await chart
+      .getByText(/Page views\s*9/)
+      .first()
+      .waitFor();
+    if (screenshots)
+      await page.screenshot({ path: screenshots + "/analytics-today.png", fullPage: true });
+    await page.getByRole("combobox", { name: "Date range" }).click();
+    await page.getByRole("option", { name: "Last 90 days" }).click();
+    await page.waitForURL(/range=90d/);
+    await page.getByRole("button", { name: "Refresh" }).waitFor();
+    if (screenshots)
+      await page.screenshot({ path: screenshots + "/analytics-desktop.png", fullPage: true });
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.reload();
+    await page.getByRole("heading", { name: "Analytics", level: 1 }).waitFor();
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      true,
+    );
+    if (screenshots)
+      await page.screenshot({ path: screenshots + "/analytics-mobile.png", fullPage: true });
+    await page.goBack();
+    await page.waitForURL((url) => !url.search.includes("range=90d"));
+    await page.getByRole("button", { name: "Account settings" }).click();
+    await page.getByRole("combobox", { name: "Interface language" }).click();
+    await page.getByRole("option", { name: "Polish" }).click();
+    await page.getByRole("heading", { name: "Statystyki", level: 1 }).waitFor();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    for (const name of ["Strony", "Skrzynka", "Statystyki"])
+      await sidebar.getByRole("link", { name, exact: true }).waitFor();
+    assert.deepEqual(unread, []);
+    assert.ok(referrers.length > 10);
+    assert.ok(referrers.every((referrer) => !referrer));
+  } finally {
+    await browser.close();
+  }
+}

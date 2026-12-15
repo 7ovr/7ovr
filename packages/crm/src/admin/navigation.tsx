@@ -8,9 +8,10 @@ import { workspacePath, type WorkspaceBase } from "@7ovr/ui/workspace-path";
 import { fetchUnread } from "@/admin/client";
 import { useCopy, Count } from "@/admin/presentation";
 
-function useUnreadCount() {
+function useUnreadCount(enabled = true) {
   const [count, setCount] = useState<number>();
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
     let pending = false;
     async function refresh() {
@@ -35,8 +36,8 @@ function useUnreadCount() {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, []);
-  return count;
+  }, [enabled]);
+  return enabled ? count : undefined;
 }
 
 export function useFolders() {
@@ -60,9 +61,12 @@ export function UnreadBadge({ count }: { count: number }) {
   );
 }
 
-export function FolderLinks({ basePath = "/admin" }: { basePath?: WorkspaceBase } = {}) {
+export function FolderLinks({
+  basePath = "/admin",
+  unread = true,
+}: { basePath?: WorkspaceBase; unread?: boolean } = {}) {
   const t = useCopy();
-  const count = useUnreadCount();
+  const count = useUnreadCount(unread);
   const folders = useFolders();
   return (
     <WorkspaceNavigation

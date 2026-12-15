@@ -84,6 +84,10 @@ test(
     const auth = (namespace) => createAdminAuth(pool, { ...credentials, namespace });
     const response = await login(auth("inbox"), "inbox", JSON.stringify({ password }));
     assert.equal(response.status, 200);
+    assert.deepEqual(
+      (await pool.query('SELECT "ipAddress", "userAgent" FROM inbox_session')).rows,
+      [{ ipAddress: null, userAgent: null }],
+    );
     const cookie = response.headers
       .getSetCookie()
       .map((value) => value.split(";")[0])
@@ -131,6 +135,27 @@ test(
       [1, 2, 3].map(() => login(auth("inbox"), "inbox", JSON.stringify({ password: "wrong" }))),
     );
     assert.deepEqual(attempts.map((r) => r.status).sort(), [401, 429, 429]);
+    const fresh = { key: "fresh", limit: 1 };
+    assert.equal(await consumeAttempts(pool, "inbox", "login", 60, fresh), false);
+    assert.equal(
+      (await pool.query("SELECT 1 FROM inbox_login_limits WHERE key='fresh'")).rowCount,
+      0,
+    );
+    await pool.query("UPDATE inbox_login_limits SET expires_at=now()");
+    assert.equal(await consumeAttempts(pool, "inbox", "login", 60, client), true);
+    assert.deepEqual(
+      (await pool.query("SELECT key, attempts FROM inbox_login_limits ORDER BY key")).rows,
+      [
+        { key: "client-test", attempts: 1 },
+        { key: "site", attempts: 1 },
+      ],
+    );
+    await pool.query("UPDATE inbox_login_limits SET expires_at=now()");
+    assert.equal(await consumeAttempts(pool, "inbox", "login", 1), true);
+    assert.equal(await consumeAttempts(pool, "inbox", "login", 1), false);
+    assert.deepEqual((await pool.query("SELECT key, attempts FROM inbox_login_limits")).rows, [
+      { key: "site", attempts: 1 },
+    ]);
     assert.equal((await login(auth("other"), "other", JSON.stringify({ password }))).status, 200);
   },
 );

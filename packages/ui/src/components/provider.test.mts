@@ -1,5 +1,6 @@
 import type { ComponentProps } from "react";
-import { AdminProvider, useAdminUI } from "@7ovr/ui/provider";
+import { AdminProvider, useAdminUI, useAdminPreferences } from "@7ovr/ui/provider";
+import { workspacePath } from "@7ovr/ui/workspace-path";
 import { Button } from "@7ovr/ui/button";
 import { WorkspaceRoot } from "@7ovr/ui/shell";
 import { Calendar } from "@7ovr/ui/calendar";
@@ -25,4 +26,8 @@ export type Contracts = [
   Assert<Rejects<ComponentProps<typeof WorkspaceRoot>, { hidden: number }>>,
   Assert<Rejects<ComponentProps<typeof Calendar>, { mode: "invalid" }>>,
   Assert<Rejects<ComponentProps<typeof DialogContent>, { showCloseButton: string }>>,
+  Assert<Accepts<Parameters<typeof useAdminPreferences>[0], "analytics">>,
+  Assert<Rejects<Parameters<typeof useAdminPreferences>[0], "reports">>,
+  Assert<Accepts<Parameters<typeof workspacePath>[1], "analytics">>,
+  Assert<Rejects<Parameters<typeof workspacePath>[1], "stats">>,
 ];

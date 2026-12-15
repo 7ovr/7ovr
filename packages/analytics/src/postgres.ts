@@ -1,0 +1,478 @@
+import { adminMigration } from "@7ovr/core/auth";
+import {
+  openDatabase,
+  runMigrations,
+  type Migration,
+  type Pool,
+  type PoolClient,
+} from "@7ovr/core/postgres";
+import type { Direction, GapReason, SortColumn } from "@/contract";
+import type { HoldWork } from "@/work";
+
+export const migrations: readonly Migration[] = [
+  {
+    name: "001-page-views.sql",
+    sql: `CREATE TABLE analytics_paths (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  path text NOT NULL UNIQUE CHECK (left(path, 1) = '/' AND octet_length(path) <= 512)
+);
+CREATE TABLE analytics_daily (
+  day date NOT NULL,
+  views integer NOT NULL CHECK (views > 0),
+  path_id integer NOT NULL,
+  visitor uuid NOT NULL,
+  PRIMARY KEY (day, path_id, visitor)
+);
+CREATE TABLE analytics_gaps (
+  day date NOT NULL,
+  reason text NOT NULL CHECK (reason IN ('overloaded', 'unavailable', 'storage')),
+  PRIMARY KEY (day, reason)
+);`,
+  },
+];
+
+export async function migrate(
+  source: string | Pool,
+  options: { sharedAuth?: boolean; progress?: (message: string) => void } = {},
+) {
+  const { pool, close } = openDatabase(source);
+  try {
+    await runMigrations(pool, "analytics", migrations, options.progress);
+    if (!options.sharedAuth)
+      await runMigrations(pool, "analytics_auth", [adminMigration("analytics")]);
+  } finally {
+    await close();
+  }
+}
+
+export class DeadlineError extends Error {
+  constructor() {
+    super("Analytics database deadline exceeded");
+  }
+}
+
+const minimumStatementMs = 50;
+const unresponsiveGraceMs = 1000;
+
+export function within<T>(work: Promise<T>, deadline: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new DeadlineError()), Math.max(0, deadline - Date.now()));
+  });
+  return Promise.race([work, expired]).finally(() => clearTimeout(timer));
+}
+
+export function acquire(pool: Pool, deadline: number, hold?: HoldWork): Promise<PoolClient> {
+  if (deadline - Date.now() < minimumStatementMs) return Promise.reject(new DeadlineError());
+  const pending = pool.connect();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new DeadlineError()), Math.max(0, deadline - Date.now()));
+  });
+  return Promise.race([pending, expired]).then(
+    (client) => {
+      clearTimeout(timer);
+      return client;
+    },
+    (error: unknown) => {
+      clearTimeout(timer);
+      // pg cannot cancel pool.connect(). Keep the slot until the late checkout is returned.
+      const cleanup = pending.then(
+        (late) => late.release(),
+        () => {},
+      );
+      hold?.(cleanup);
+      throw error;
+    },
+  );
+}
+
+export interface BoundedOptions {
+  hold?: HoldWork;
+  readOnly?: boolean;
+}
+
+export async function bounded<T>(
+  pool: Pool,
+  deadline: number,
+  work: (client: PoolClient) => Promise<T>,
+  { readOnly = false, hold }: BoundedOptions = {},
+): Promise<T> {
+  const client = await acquire(pool, deadline, hold);
+  const statementMs = Math.floor(deadline - Date.now());
+  if (!Number.isSafeInteger(statementMs) || statementMs < minimumStatementMs) {
+    client.release();
+    throw new DeadlineError();
+  }
+  let released = false;
+  function release(discard: boolean) {
+    if (released) return;
+    released = true;
+    client.release(discard);
+  }
+  const transaction = (async () => {
+    let discard = false;
+    try {
+      await client.query(
+        `BEGIN${readOnly ? " READ ONLY" : ""}; SET LOCAL statement_timeout = ${statementMs}`,
+      );
+      const result = await work(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      if (!released)
+        try {
+          await client.query("ROLLBACK");
+        } catch {
+          discard = true;
+        }
+      throw error;
+    } finally {
+      release(discard);
+    }
+  })();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const unresponsive = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      release(true);
+      reject(new DeadlineError());
+    }, statementMs + unresponsiveGraceMs);
+  });
+  try {
+    return await Promise.race([transaction, unresponsive]);
+  } finally {
+    clearTimeout(timer);
+    transaction.catch(() => {});
+  }
+}
+
+export type Gap = readonly [day: string, reason: GapReason];
+
+function gapColumns(gaps: readonly Gap[]) {
+  return [gaps.map(([day]) => day), gaps.map(([, reason]) => reason)];
+}
+
+const insertGaps = (includeStorage: boolean) => `gaps AS (
+  INSERT INTO analytics_gaps(day, reason)
+  SELECT * FROM unnest($4::date[], $5::text[])
+  ${includeStorage ? "UNION ALL SELECT $1::date, 'storage' FROM measured WHERE used >= $6::float8" : ""}
+  ON CONFLICT DO NOTHING
+)`;
+
+interface View {
+  day: string;
+  path: string;
+  visitor: string;
+}
+
+const resolvePath = (allowed: string) => `existing AS (
+  SELECT id FROM analytics_paths WHERE path = $2 AND ${allowed}
+), created AS (
+  INSERT INTO analytics_paths(path) SELECT $2 WHERE ${allowed} AND NOT EXISTS (SELECT 1 FROM existing)
+  ON CONFLICT (path) DO UPDATE SET path = excluded.path RETURNING id
+)`;
+
+const upsert = `INSERT INTO analytics_daily AS daily (day, views, path_id, visitor)
+SELECT $1::date, 1, id, $3::uuid FROM (SELECT id FROM existing UNION ALL SELECT id FROM created) target
+ON CONFLICT (day, path_id, visitor) DO UPDATE SET views = daily.views + 1
+WHERE daily.views < 2147483647`;
+
+export async function recordView(client: PoolClient, view: View, gaps: readonly Gap[]) {
+  const pending = gaps.length > 0;
+  await client.query(
+    `WITH ${pending ? insertGaps(false) + "," : ""} ${resolvePath("true")} ${upsert}`,
+    [view.day, view.path, view.visitor, ...(pending ? gapColumns(gaps) : [])],
+  );
+}
+
+export const estimatedRowBytes = 110;
+export const nearBudget = 0.8;
+
+const measured = (budget: string) => `sizes AS MATERIALIZED (
+  SELECT pg_total_relation_size('analytics_daily'::regclass)::float8 AS daily,
+    (pg_total_relation_size('analytics_paths'::regclass)
+      + pg_total_relation_size('analytics_gaps'::regclass))::float8 AS other
+), measured AS (
+  SELECT daily + other AS allocated, CASE WHEN daily + other < ${budget}::float8 * ${nearBudget}
+    THEN daily + other ELSE other + least(daily, ${estimatedRowBytes} *
+      (SELECT CASE WHEN c.reltuples < 0 THEN 'Infinity'::float8
+        ELSE greatest(pg_stat_get_live_tuples(c.oid)::float8, c.reltuples::float8) END
+       FROM pg_class c WHERE c.oid = 'analytics_daily'::regclass)) END AS used
+  FROM sizes
+)`;
+
+export interface StorageMeasurement {
+  allocated: number;
+  used: number;
+}
+
+export async function recordMeasuredView(
+  client: PoolClient,
+  view: View,
+  gaps: readonly Gap[],
+  budgetBytes: number,
+): Promise<StorageMeasurement> {
+  const { rows } = await client.query<StorageMeasurement>(
+    `WITH ${measured("$6")}, ${insertGaps(true)},
+${resolvePath("(SELECT used < $6::float8 FROM measured)")}, recorded AS (${upsert})
+SELECT allocated, used FROM measured`,
+    [view.day, view.path, view.visitor, ...gapColumns(gaps), budgetBytes],
+  );
+  const row = rows[0];
+  if (!row) throw new Error("Missing storage measurement");
+  return row;
+}
+
+const orders = {
+  visitors: (d: string) => `r.visitors ${d}, r.views ${d}, p.path COLLATE "C"`,
+  views: (d: string) => `r.views ${d}, r.visitors ${d}, p.path COLLATE "C"`,
+  path: (d: string) => `p.path COLLATE "C" ${d}`,
+} satisfies Record<SortColumn, (direction: string) => string>;
+
+export interface ReportRequest {
+  from: string;
+  to: string;
+  sort: SortColumn;
+  direction: Direction;
+  pageSize: number;
+  offset: number;
+  localLimit: number;
+  budgetBytes: number;
+}
+
+interface ReportRow {
+  visitors: number;
+  views: number;
+  days: { day: string; visitors: number; views: number }[];
+  path_total: number;
+  paths: { path: string; visitors: number; views: number }[];
+  gaps: { day: string; reason: GapReason }[];
+}
+
+interface SavedReport {
+  key: string;
+  snapshot: string;
+  data: ReportRow;
+}
+
+interface ReportResult extends StorageMeasurement {
+  snapshot: string | null;
+  data: ReportRow | null;
+}
+
+export function createReportReader() {
+  let saved: SavedReport | undefined;
+  return async (client: PoolClient, request: ReportRequest) => {
+    const key = JSON.stringify(request);
+    const previous = saved?.key === key ? saved : undefined;
+    const order = orders[request.sort](request.direction === "asc" ? "ASC" : "DESC");
+    const { rows } = await client.query<ReportResult>(
+      `WITH version AS MATERIALIZED (
+  SELECT CASE WHEN NOT pg_is_in_recovery() THEN json_build_array(
+    pg_current_snapshot()::text, pg_postmaster_start_time(), current_database(), current_user,
+    'analytics_daily'::regclass::oid, 'analytics_paths'::regclass::oid, 'analytics_gaps'::regclass::oid
+  )::text END AS snapshot
+), grouped AS MATERIALIZED (
+  SELECT day, path_id, grouping(day, path_id) AS level,
+    count(DISTINCT visitor)::int AS visitors, coalesce(sum(views), 0)::float8 AS views
+  FROM analytics_daily WHERE day BETWEEN $1::date AND $2::date
+  GROUP BY GROUPING SETS ((), (day), (path_id))
+), per_path AS (
+  SELECT path_id, visitors, views FROM grouped WHERE level = 2
+), path_count AS (
+  SELECT count(*)::int AS total FROM per_path
+), ranked AS (
+  SELECT row_number() OVER (ORDER BY ${order}) AS position, p.path, r.visitors, r.views
+  FROM per_path r JOIN analytics_paths p ON p.id = r.path_id
+  ORDER BY ${order}
+  LIMIT CASE WHEN (SELECT total FROM path_count) <= $5 THEN $5 ELSE $3 END
+  OFFSET CASE WHEN (SELECT total <= $5 OR total <= $4 FROM path_count) THEN 0 ELSE $4 END
+), ${measured("$6")}, metrics AS (
+SELECT
+  coalesce((SELECT visitors FROM grouped WHERE level = 3), 0) AS visitors,
+  coalesce((SELECT views FROM grouped WHERE level = 3), 0) AS views,
+  (SELECT json_agg(json_build_object('day', to_char(g.day, 'YYYY-MM-DD'),
+     'visitors', coalesce(d.visitors, 0), 'views', coalesce(d.views, 0)) ORDER BY g.day)
+   FROM (SELECT generate_series($1::date, $2::date, interval '1 day')::date AS day) g
+   LEFT JOIN grouped d ON d.level = 1 AND d.day = g.day) AS days,
+  (SELECT total FROM path_count) AS path_total,
+  (SELECT coalesce(json_agg(json_build_object('path', path, 'visitors', visitors, 'views', views)
+     ORDER BY position), '[]') FROM ranked) AS paths,
+  (SELECT coalesce(json_agg(json_build_object('day', to_char(day, 'YYYY-MM-DD'), 'reason', reason)
+     ORDER BY day, reason), '[]') FROM analytics_gaps WHERE day BETWEEN $1::date AND $2::date) AS gaps
+WHERE (SELECT snapshot IS NULL OR snapshot IS DISTINCT FROM $7::text FROM version)
+)
+SELECT snapshot, allocated, used, (SELECT row_to_json(m) FROM metrics m) AS data
+FROM measured CROSS JOIN version`,
+      [
+        request.from,
+        request.to,
+        request.pageSize,
+        request.offset,
+        request.localLimit,
+        request.budgetBytes,
+        previous?.snapshot ?? null,
+      ],
+    );
+    const result = rows[0];
+    const row = result?.data ?? (result?.snapshot === previous?.snapshot ? previous?.data : null);
+    if (!result || !row) throw new Error("Missing report");
+    if (result.data && result.snapshot)
+      saved = { key, snapshot: result.snapshot, data: result.data };
+    return {
+      totals: { visitors: row.visitors, views: row.views },
+      days: row.days,
+      paths: {
+        items: row.paths,
+        total: row.path_total,
+        complete: row.path_total <= request.localLimit,
+      },
+      gaps: row.gaps,
+      storage: { allocated: result.allocated, used: result.used },
+    };
+  };
+}
+
+export interface RetentionCleanup {
+  limit?: number;
+  apply?: boolean;
+}
+
+export interface RetentionResult {
+  cutoff: string;
+  matched: number;
+  deleted: number;
+  gaps: number;
+  paths: number;
+  more: boolean;
+  remaining: boolean;
+}
+
+const maintenanceTimeoutMs = 30000;
+const pathCleanupTimeoutMs = 10000;
+const pathLockTimeoutMs = 1000;
+const pathStatementTimeoutMs = 1000;
+export const pathCleanupBatch = 100;
+const unusedPath = (id: string) => `NOT EXISTS (
+  SELECT 1 FROM generate_series((SELECT max(day) FROM analytics_daily),
+    (SELECT min(day) FROM analytics_daily), interval '-1 day') g(day)
+  WHERE EXISTS (SELECT 1 FROM analytics_daily d WHERE d.day = g.day::date AND d.path_id = ${id})
+)`;
+
+export async function purgeBefore(
+  pool: Pool,
+  cutoff: string,
+  { limit = 1000, apply = false }: RetentionCleanup,
+): Promise<RetentionResult> {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10000 || typeof apply !== "boolean")
+    throw new RangeError("Invalid retention cleanup policy");
+  if (!apply) {
+    const preview = await bounded(
+      pool,
+      Date.now() + maintenanceTimeoutMs,
+      async (client) =>
+        (
+          await client.query<{ found: number; gaps: number }>(
+            `SELECT (SELECT count(*) FROM (SELECT 1 FROM analytics_daily WHERE day < $1::date
+                LIMIT $2::int + 1) eligible)::int AS found,
+              (SELECT count(*) FROM analytics_gaps WHERE day < $1::date)::int AS gaps`,
+            [cutoff, limit],
+          )
+        ).rows[0],
+      { readOnly: true },
+    );
+    const found = preview?.found ?? 0;
+    return {
+      cutoff,
+      matched: Math.min(found, limit),
+      deleted: 0,
+      gaps: preview?.gaps ?? 0,
+      paths: 0,
+      more: found > limit,
+      remaining: found > 0,
+    };
+  }
+  const removed = await bounded(pool, Date.now() + maintenanceTimeoutMs, async (client) => {
+    const { rows } = await client.query<{
+      matched: number;
+      gaps: number;
+      candidates: number[];
+      more: boolean;
+      locked: boolean;
+    }>(
+      `WITH eligible AS (
+    SELECT ctid, day FROM analytics_daily WHERE day < $1::date ORDER BY day LIMIT $2::int + 1
+    FOR UPDATE SKIP LOCKED
+  ),
+  batch AS (SELECT ctid FROM eligible ORDER BY day LIMIT $2),
+  removed AS (DELETE FROM analytics_daily WHERE ctid IN (SELECT ctid FROM batch) RETURNING path_id),
+  old_gaps AS (DELETE FROM analytics_gaps WHERE day < $1::date RETURNING 1)
+SELECT (SELECT count(*) FROM removed)::int AS matched, (SELECT count(*) FROM old_gaps)::int AS gaps,
+  coalesce((SELECT array_agg(DISTINCT path_id) FROM removed), '{}') AS candidates,
+  (SELECT count(*) FROM eligible) > $2 AS more,
+  EXISTS (SELECT 1 FROM analytics_daily d WHERE d.day < $1::date
+    AND d.ctid NOT IN (SELECT ctid FROM eligible) ORDER BY d.day LIMIT 1) AS locked`,
+      [cutoff, limit],
+    );
+    return rows[0];
+  });
+  const matched = removed?.matched ?? 0;
+  const candidates = removed?.candidates ?? [];
+  let paths = 0;
+  for (let start = 0; start < candidates.length; start += pathCleanupBatch)
+    paths += await deleteUnusedPaths(pool, candidates.slice(start, start + pathCleanupBatch));
+  const more = removed?.more === true;
+  return {
+    cutoff,
+    matched,
+    deleted: matched,
+    gaps: removed?.gaps ?? 0,
+    paths,
+    more,
+    remaining: more || removed?.locked === true,
+  };
+}
+
+async function deleteUnusedPaths(pool: Pool, candidates: readonly number[]) {
+  try {
+    return await bounded(pool, Date.now() + pathCleanupTimeoutMs, async (client) => {
+      const { rows: unused } = await client.query<{ id: number }>(
+        `SELECT id FROM unnest($1::int[]) AS candidate(id) WHERE ${unusedPath("candidate.id")}`,
+        [candidates],
+      );
+      if (!unused.length) return 0;
+      await client.query(
+        `SET LOCAL lock_timeout = ${pathLockTimeoutMs}; SET LOCAL statement_timeout = ${pathStatementTimeoutMs};
+LOCK TABLE analytics_paths IN SHARE MODE`,
+      );
+      const { rowCount } = await client.query(
+        `DELETE FROM analytics_paths p WHERE p.id = ANY($1::int[]) AND ${unusedPath("p.id")}`,
+        [unused.map(({ id }) => id)],
+      );
+      return rowCount ?? 0;
+    });
+  } catch {
+    return 0;
+  }
+}
+
+export async function refreshStatistics(pool: Pool) {
+  try {
+    return await bounded(pool, Date.now() + maintenanceTimeoutMs, async (client) => {
+      // PostgreSQL reports a skipped ANALYZE as a warning with a successful command tag.
+      let warned = false;
+      const onWarning = () => {
+        warned = true;
+      };
+      client.on("notice", onWarning);
+      try {
+        await client.query("SET LOCAL client_min_messages = warning; ANALYZE analytics_daily");
+        return !warned;
+      } finally {
+        client.off("notice", onWarning);
+      }
+    });
+  } catch {
+    return false;
+  }
+}

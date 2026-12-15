@@ -4,6 +4,7 @@ import { createElement as element } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { InboxIcon } from "lucide-react";
 import { WorkspaceNavigation, WorkspaceContent, WorkspaceError } from "@7ovr/ui/workspace";
+import { workspacePath } from "@7ovr/ui/workspace-path";
 test("the shared sidebar renders flat collection links and marks the active collection", () => {
   const markup = renderToStaticMarkup(
     element(WorkspaceNavigation, {
@@ -62,4 +63,11 @@ test("request errors use a destructive alert with an accessible dismiss control"
   assert.match(markup, /border-destructive/);
   assert.match(markup, /Failed &lt;request&gt;/);
   assert.match(markup, /aria-label="Dismiss"/);
+});
+
+test("workspace paths place every product section under the shared admin base", () => {
+  assert.equal(workspacePath("/admin", "analytics"), "/admin/analytics");
+  assert.equal(workspacePath("/admin/", "inbox"), "/admin/inbox");
+  assert.equal(workspacePath("/", "analytics"), "/analytics");
+  assert.equal(workspacePath("/studio/site", "pages"), "/studio/site/pages");
 });

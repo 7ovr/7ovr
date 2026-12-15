@@ -1,0 +1,46 @@
+# Share Sign-In and Connections
+
+Use this setup when the site already has a CMS or CRM admin on the same origin. The client signs in once and finds Analytics beside Pages, Posts, Inbox and Contacts. Each product keeps its own tables and migration history in the same database.
+
+## Reuse the Existing Sign-In
+
+Keep the existing `BETTER_AUTH_SECRET` and the CMS or CRM auth route. Run `npx analytics-migrate --shared-auth` on deployment. It creates only the analytics tables. Do not mount `/api/analytics/auth/[...path]`.
+
+Pass the product's `authorizeAdmin` and name the product that owns the session. The dashboard uses that product's sign-in routes when the session expires.
+
+```ts
+import { connect } from "@7ovr/core/postgres";
+import { createAnalytics } from "@7ovr/analytics";
+import { createCms } from "@7ovr/cms/next";
+import { createCrm } from "@7ovr/crm";
+import { forms } from "@/lib/forms";
+import { site } from "@/lib/site";
+
+const url = process.env.DATABASE_URL;
+if (!url) throw new Error("Missing DATABASE_URL");
+const pool = connect(url);
+export const cms = createCms(site, { pool });
+export const crm = createCrm(forms, { pool, authorizeAdmin: cms.authorizeAdmin });
+export const analytics = createAnalytics({
+  pool,
+  authorizeAdmin: cms.authorizeAdmin,
+  authNamespace: "cms",
+});
+```
+
+For a site with only the CRM, use `authorizeAdmin: crm.authorizeAdmin` and `authNamespace: "crm"`. Use `@7ovr/cms` 0.0.3 and `@7ovr/crm` 0.0.2 with Analytics 0.0.1. All three pin `@7ovr/ui` 0.0.2 and `@7ovr/core` 0.0.2 so the sidebar shares the language and theme context and the server shares the pool. Check for a single UI installation with `npm ls @7ovr/ui`. In shared installs without `SITE_URL`, the origin follows the CMS fallback to `https://` plus `VERCEL_PROJECT_PRODUCTION_URL`, then `CMS_ORIGIN`.
+
+## Reuse a Connection Pool
+
+Pass the same verified pool from `connect()` in `@7ovr/core/postgres` to every factory, as above. The pool owner calls `pool.end()` on shutdown. `analytics.close()` only ends a pool that analytics opened from `databaseUrl`. Use `pool` or `databaseUrl`, never both.
+
+## Share the Sidebar
+
+Mount the dashboard at `/admin/analytics` with the same `basePath` as the other products.
+
+- On the analytics page, render `<Admin basePath="/admin" navigation={<><CollectionLinks /><FolderLinks unread={false} /></>} />` with `CollectionLinks` from `@7ovr/cms/admin` and `FolderLinks` from `@7ovr/crm/admin`. `unread={false}` keeps plain links, so an open dashboard never polls the inbox count. Requires `@7ovr/crm` 0.0.2 or later.
+- On the CMS and CRM pages, add `<AnalyticsLink />` from `@7ovr/analytics/admin` to their `navigation`. Pass `basePath` for a custom mount.
+
+Each admin page keeps its own stylesheet import.
+
+[Next.js Integration](next-integration.md) / [Verify the Setup](next-integration.md#verify-the-setup)

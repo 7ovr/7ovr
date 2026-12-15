@@ -1,4 +1,5 @@
-import { editor as cms } from "../../editor";
+import { PageView } from "@7ovr/analytics/react";
+import { analytics, editor as cms } from "../../editor";
 import { Document } from "../../document";
 
 export const dynamic = "force-static";
@@ -14,5 +15,11 @@ export async function generateMetadata({ params }) {
 }
 
 export default async function Page({ params }) {
-  return <Document page={await cms.resolve(params)} />;
+  const page = await cms.resolve(params);
+  return (
+    <>
+      <Document page={page} />
+      <PageView page={analytics.page(page.pathname)} />
+    </>
+  );
 }
