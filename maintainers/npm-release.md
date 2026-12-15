@@ -45,7 +45,9 @@ Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) o
 
 Only `olewandowski1` can start or rerun the tag job in the original repository. The job checks the repository and actor IDs and the triggering account before requesting npm access. Keep the GitHub branch and tag rules restricted to the owner. A change to the schedule or default branch can change the scheduled actor. If the job is skipped, check the actor and repository settings. Review npm team access before adding members to the organization.
 
-For an immediate check, run **Sync npm next tags** on `develop` in GitHub Actions. Preview is on by default for manual runs. Clear it to apply changes. If a tag changed during a run, inspect the new versions and rerun. No npm token is needed in GitHub. Locally, run `npm run sync:next -- --dry-run` with dependencies installed. Omitting `--dry-run` uses your npm account and may prompt for verification per package.
+After adding a connection, run **Sync npm next tags** on `develop` in GitHub Actions with the default preview enabled. This runs `npm dist-tag ls` through OIDC even for packages whose tags are already aligned. Check for **Valid** in each package's trusted publisher settings within two days. Public tag reads can succeed without authentication, so check the status on npm even when the job succeeds.
+
+Clear the preview checkbox to apply changes. If a tag changed during a run, inspect the new versions and rerun. No npm token is needed in GitHub. Locally, run `npm run sync:next -- --dry-run` with dependencies installed. Omitting `--dry-run` uses your npm account and may prompt for verification per package.
 
 ## Test With next
 
