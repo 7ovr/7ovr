@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { entries, initial, readLocation, pageUrl } from "../../dist/admin/client.js";
-import { Admin } from "@7ovr/crm/admin";
+import { Admin, FolderLinks } from "@7ovr/crm/admin";
 import { AdminProvider } from "@7ovr/ui/provider";
 import { Timestamp } from "../../dist/admin/presentation.js";
 
@@ -34,6 +34,21 @@ test("the inbox opens with a branded, localized workspace loading state", () => 
   assert.match(polish, /Wczytywanie panelu/);
   assert.match(polish, /skrzynkę oraz kontakty/);
   assert.match(polish, /aria-label="7Ovr"/);
+});
+
+test("folder links render translated static links when the unread count is turned off", () => {
+  const markup = renderToStaticMarkup(
+    createElement(
+      AdminProvider,
+      { lang: "pl" },
+      createElement(FolderLinks, { basePath: "/studio", unread: false }),
+    ),
+  );
+  assert.match(markup, /href="\/studio\/inbox"/);
+  assert.match(markup, /href="\/studio\/contacts"/);
+  assert.match(markup, />Skrzynka</);
+  assert.match(markup, />Kontakty</);
+  assert.doesNotMatch(markup, /Nieprzeczytane/);
 });
 
 test("CRM URLs round-trip filters and pagination without persisting personal data from records", () => {

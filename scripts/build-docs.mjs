@@ -4,7 +4,7 @@ import MarkdownIt from "markdown-it";
 
 const { name } = JSON.parse(readFileSync("package.json", "utf8"));
 const slug = name.split("/").at(-1);
-const product = "7Ovr " + (slug === "core" ? "Core" : slug.toUpperCase());
+const product = "7Ovr " + ({ core: "Core", analytics: "Analytics" }[slug] ?? slug.toUpperCase());
 const markdown = new MarkdownIt({ html: true });
 const destination = resolve("dist/docs");
 const files = ["README.md", ...globSync("docs/**/*.md")];

@@ -34,15 +34,18 @@ jobs:
           npm run pack:ui -- --pack-destination "$archive"
           npm run pack:cms -- --pack-destination "$archive"
           npm run pack:crm -- --pack-destination "$archive"
+          npm run pack:analytics -- --pack-destination "$archive"
           crm=$(realpath "$archive"/7ovr-crm-*.tgz)
+          analytics=$(realpath "$archive"/7ovr-analytics-*.tgz)
           core=$(realpath "$archive"/7ovr-core-*.tgz)
           ui=$(realpath "$archive"/7ovr-ui-*.tgz)
           cms=$(realpath "$archive"/7ovr-cms-*.tgz)
-          test -f "$crm" && test -f "$core" && test -f "$ui" && test -f "$cms"
+          test -f "$crm" && test -f "$core" && test -f "$ui" && test -f "$cms" && test -f "$analytics"
           echo "CRM_ARCHIVE=$crm" >> "$GITHUB_ENV"
           echo "CORE_ARCHIVE=$core" >> "$GITHUB_ENV"
           echo "UI_ARCHIVE=$ui" >> "$GITHUB_ENV"
           echo "CMS_ARCHIVE=$cms" >> "$GITHUB_ENV"
+          echo "ANALYTICS_ARCHIVE=$analytics" >> "$GITHUB_ENV"
       - name: Verify packed Core without CMS, UI or Next.js
         env:
           CMS_TEST_DATABASE_URL: postgresql://postgres:cms_test@localhost:5432/postgres
@@ -111,6 +114,45 @@ jobs:
           assert.match(renderToStaticMarkup(createElement(Admin)), /role="status"/);
           JS
           node --test *.test.mjs
+      - name: Verify packed Analytics without CMS, CRM or Next.js
+        env:
+          CMS_TEST_DATABASE_URL: postgresql://postgres:cms_test@localhost:5432/postgres
+          DATABASE_URL: postgresql://postgres:cms_test@localhost:5432/postgres
+        run: |
+          consumer=$(mktemp -d)
+          tsc="$PWD/packages/analytics/node_modules/typescript/bin/tsc"
+          cp packages/analytics/src/index.test.mjs packages/analytics/src/client.test.mjs packages/analytics/src/index.test.mts "$consumer/"
+          cp packages/analytics/src/react/index.test.mjs "$consumer/react.test.mjs"
+          cd "$consumer"
+          npm init -y
+          npm install --ignore-scripts --no-audit --no-fund "$ANALYTICS_ARCHIVE" "$CORE_ARCHIVE" "$UI_ARCHIVE" @types/react@19 @types/react-dom@19
+          test ! -e node_modules/@7ovr/cms
+          test ! -e node_modules/@7ovr/crm
+          test ! -e node_modules/next
+          npm audit --omit=dev --audit-level=high
+          test -f node_modules/@7ovr/analytics/LICENSE
+          test -s node_modules/@7ovr/analytics/dist/admin/admin.css
+          test -s node_modules/@7ovr/analytics/dist/react/consent.css
+          test -f node_modules/@7ovr/analytics/fonts/geist.woff2
+          test -s node_modules/@7ovr/analytics/dist/docs/quick-start.html
+          test -s node_modules/@7ovr/analytics/dist/docs/operations/vercel-firewall.html
+          ./node_modules/.bin/analytics-credentials > /dev/null
+          ./node_modules/.bin/analytics-migrate
+          ./node_modules/.bin/analytics-prune
+          node "$tsc" --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --module nodenext --noEmit index.test.mts
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          import { gzipSync } from "node:zlib";
+          import { createElement } from "react";
+          import { renderToStaticMarkup } from "react-dom/server";
+          import { Admin } from "@7ovr/analytics/admin";
+          assert.match(renderToStaticMarkup(createElement(Admin)), /role="status"/);
+          const client = ["client.js", "react/index.js"].map((file) => readFileSync("node_modules/@7ovr/analytics/dist/" + file, "utf8")).join("");
+          assert.ok(gzipSync(client, { level: 9 }).byteLength <= 5120);
+          assert.doesNotMatch(client, /from "(?:node:|zod|pg|better-auth|next|@7ovr\/)/);
+          JS
+          node --test *.test.mjs
       - name: Verify packed CMS in a clean consumer
         env:
           DATABASE_URL: postgresql://postgres:cms_test@localhost:5432/postgres
@@ -151,7 +193,7 @@ jobs:
           cd "$consumer"
           npm install --ignore-scripts --no-audit --no-fund "$CMS_ARCHIVE" "$CORE_ARCHIVE" "$UI_ARCHIVE"
           node --test upgrade.test.mjs
-      - name: Submit a form and publish a translation in a production Next.js app
+      - name: Submit a form, count a consenting visit and publish a translation in a production Next.js app
         env:
           CMS_TEST_DATABASE_URL: postgresql://postgres:cms_test@localhost:5432/postgres
         run: |
@@ -159,7 +201,7 @@ jobs:
           consumer=$(mktemp -d)
           cp -R fixtures/next-site/. "$consumer/"
           cd "$consumer"
-          npm install --no-audit --no-fund "$CRM_ARCHIVE" "$CMS_ARCHIVE" "$CORE_ARCHIVE" "$UI_ARCHIVE"
+          npm install --no-audit --no-fund "$ANALYTICS_ARCHIVE" "$CRM_ARCHIVE" "$CMS_ARCHIVE" "$CORE_ARCHIVE" "$UI_ARCHIVE"
           node "$docs" node_modules/@7ovr
           npx playwright install --with-deps chromium --only-shell
           node --test site.test.mjs

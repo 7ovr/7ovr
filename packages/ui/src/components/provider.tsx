@@ -12,7 +12,9 @@ import {
 
 export type AdminLanguage = "en" | "pl";
 
-export function useAdminPreferences(namespace: "cms" | "crm", defaultLanguage: AdminLanguage) {
+export type AdminNamespace = "cms" | "crm" | "analytics";
+
+export function useAdminPreferences(namespace: AdminNamespace, defaultLanguage: AdminLanguage) {
   const key = "7ovr-" + namespace + "-language";
   const [language, setLanguage] = useState(defaultLanguage);
   useEffect(() => {

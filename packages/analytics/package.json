@@ -1,0 +1,84 @@
+{
+  "name": "@7ovr/analytics",
+  "version": "0.0.1",
+  "description": "Consent-based page view and unique visitor counts for Next.js and React sites.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/7ovr/7ovr.git",
+    "directory": "packages/analytics"
+  },
+  "bin": {
+    "analytics-credentials": "./dist/credentials-cli.js",
+    "analytics-migrate": "./dist/migrate-cli.js",
+    "analytics-prune": "./dist/prune-cli.js"
+  },
+  "files": [
+    "dist",
+    "fonts",
+    "docs"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.js"
+    },
+    "./react": {
+      "types": "./dist/react/index.d.ts",
+      "import": "./dist/react/index.js"
+    },
+    "./consent.css": "./dist/react/consent.css",
+    "./admin": {
+      "types": "./dist/admin/index.d.ts",
+      "import": "./dist/admin/index.js"
+    },
+    "./admin.css": "./dist/admin/admin.css"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "pnpm run clean && tsc && tsc-alias --resolve-full-paths && pnpm run build:css && node -e \"require('node:fs').cpSync('../ui/fonts','fonts',{recursive:true})\"",
+    "test": "pnpm build && node --test \"src/**/*.test.mjs\"",
+    "typecheck": "tsc --noEmit",
+    "prepack": "pnpm --filter @7ovr/core --filter @7ovr/ui build && pnpm run build && node ../../scripts/build-docs.mjs",
+    "build:css": "tailwindcss --input src/admin/admin.css --output dist/admin/admin.css --minify && node -e \"require('node:fs').cpSync('src/react/consent.css','dist/react/consent.css')\"",
+    "benchmark": "node scripts/benchmark-paths.mjs",
+    "benchmark:report": "pnpm run build && node scripts/benchmark-report.mjs",
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@7ovr/core": "0.0.2",
+    "@7ovr/ui": "0.0.2",
+    "lucide-react": "^1.83.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "tailwindcss": "^4.3.5",
+    "tsc-alias": "^1.9.12",
+    "typescript": "7.0.2"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  }
+}

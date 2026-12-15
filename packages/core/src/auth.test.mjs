@@ -84,6 +84,10 @@ test(
     const auth = (namespace) => createAdminAuth(pool, { ...credentials, namespace });
     const response = await login(auth("inbox"), "inbox", JSON.stringify({ password }));
     assert.equal(response.status, 200);
+    assert.deepEqual(
+      (await pool.query('SELECT "ipAddress", "userAgent" FROM inbox_session')).rows,
+      [{ ipAddress: null, userAgent: null }],
+    );
     const cookie = response.headers
       .getSetCookie()
       .map((value) => value.split(";")[0])

@@ -1,0 +1,176 @@
+# Next.js Integration
+
+Count consenting visits to the public pages of a Next.js site and give the client a dashboard at `/admin/analytics`. The examples use the App Router, React 19, a Node.js server, PostgreSQL and `@/*` mapped to `./src/*`. The public pages, API routes and dashboard share one origin. Next.js is optional: the handlers take a Web `Request` and return a `Response`.
+
+## Install
+
+```sh
+npm i @7ovr/analytics
+```
+
+Set these values in your untracked `.env.local` and in the deployment environment. Keep them on the server.
+
+| Variable                        | Required   | Purpose                                                                                                                                                            |
+| ------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`                  | Yes        | [PostgreSQL connection string](https://unpkg.com/@7ovr/core/dist/docs/postgres/pools-and-migrations.html#private-database-access). Omit it when you pass a `pool`. |
+| `SITE_URL`                      | Yes        | Exact site origin, such as `http://localhost:3000` or `https://example.com`.                                                                                       |
+| `BETTER_AUTH_SECRET`            | Yes        | Signs page descriptors and visitor cookies. At least 32 characters.                                                                                                |
+| `ANALYTICS_PREVIOUS_SECRET`     | No         | The secret before a planned rotation. See [Rotate the Secret](#rotate-the-secret).                                                                                 |
+| `ANALYTICS_ADMIN_PASSWORD_HASH` | Standalone | Dashboard password hash from `npx analytics-credentials`.                                                                                                          |
+| `ANALYTICS_ENABLED`             | No         | Set to `false` to stop collection without a code change.                                                                                                           |
+| `ANALYTICS_TIME_ZONE`           | No         | IANA zone for calendar days, such as `Europe/Warsaw`. Defaults to `UTC`. `analytics-prune --apply` requires it or `--time-zone`.                                   |
+| `ANALYTICS_RETENTION_DAYS`      | No         | Days of history kept by cleanup. Defaults to 365. `analytics-prune --apply` requires it or `--retention-days`.                                                     |
+| `ANALYTICS_CONSENT_DAYS`        | No         | Lifetime of a consent and its cookie, up to 400. Defaults to 365.                                                                                                  |
+| `ANALYTICS_STORAGE_BUDGET_MB`   | No         | Soft storage budget. Defaults to 250.                                                                                                                              |
+
+Options passed to `createAnalytics` take precedence over the variables. The `analytics-prune` command reads only the variables and its own flags, so keep retention and time zone in the environment or prune through the site's instance as described in [Delete Old History](../operations/retention-and-costs.md#delete-old-history).
+
+### Rotate the Secret
+
+New page descriptors and visitor cookies are always signed with the current `BETTER_AUTH_SECRET`. The previous secret is only ever used to verify.
+
+- **Planned rotation.** Set `ANALYTICS_PREVIOUS_SECRET`, or `previousSecret`, to the old value together with the new secret. Cached pages signed with the old secret keep counting, and visitors whose cookie was issued with it keep their identifier, so they are not asked again. Remove it once cached pages have been rebuilt and you accept that visitors with older cookies are asked again.
+- **Compromised secret.** Replace the secret and leave `ANALYTICS_PREVIOUS_SECRET` unset. Anyone holding the old value could forge page descriptors and visitor cookies. Every visitor is asked again, and pages cached with the old secret stop counting until they are rebuilt.
+
+In shared installs the same secret also signs CMS or CRM sessions, so a rotation signs editors out there too.
+
+## Choose Who Signs In
+
+| Setup                | Credentials                                    | Run on deployment                     | Sign-in route                         |
+| -------------------- | ---------------------------------------------- | ------------------------------------- | ------------------------------------- |
+| Standalone dashboard | Generate once with `npx analytics-credentials` | `npx analytics-migrate`               | `/api/analytics/auth/[...path]` below |
+| Existing CMS or CRM  | Keep that product's credentials and secret     | `npx analytics-migrate --shared-auth` | Keep only the existing auth route     |
+
+For a shared login, follow [Share Sign-In and Connections](shared-access.md) and skip the standalone module below.
+
+Create `src/lib/analytics.ts`.
+
+```ts
+import { createAnalytics } from "@7ovr/analytics";
+
+export const analytics = createAnalytics({ timeZone: "Europe/Warsaw" });
+```
+
+## Mount the Routes
+
+| Route                                           | Methods          | Export                                   |
+| ----------------------------------------------- | ---------------- | ---------------------------------------- |
+| `src/app/api/analytics/view/route.ts`           | `POST`           | `analytics.viewHandler`                  |
+| `src/app/api/analytics/consent/route.ts`        | `POST`, `DELETE` | `analytics.consentHandler`               |
+| `src/app/api/analytics/stats/route.ts`          | `GET`            | `analytics.adminHandler`                 |
+| `src/app/api/analytics/auth/[...path]/route.ts` | `GET`, `POST`    | `analytics.authHandler`, standalone only |
+
+```ts
+import { analytics } from "@/lib/analytics";
+
+export const POST = analytics.consentHandler;
+export const DELETE = analytics.consentHandler;
+```
+
+The view handler checks the method, origin, `Sec-Fetch-Site`, content type, consent cookie, 1 KB body limit, request schema and signed page before querying PostgreSQL. Rejected, prefetched, bot and disabled views skip the database. Consent requests never use the database. Decline can send `DELETE` to clear a cookie even if the stored preference is missing.
+
+Successful collection returns `204`, overload can return `429`, and database failures can return `503`. The client never retries a view. When collection is off, the storage budget is full or the database fails, the response tells the browser to pause. Each server instance admits four concurrent database operations by default, including at most two reports. Withdrawal works even without a configured secret. Timeouts and storage checks are described in [Retention and Costs](../operations/retention-and-costs.md#database-failures-and-incomplete-days).
+
+If a proxy or middleware matcher runs on every path, exclude `api/` as the CMS matcher already does.
+
+## Mark Approved Pages
+
+`analytics.page(pathname)` returns a small signed descriptor for one canonical pathname. Render it with `PageView`. Without a descriptor nothing is counted, so a forged request for an unknown path is rejected without a lookup.
+
+For CMS pages, call it after `cms.resolve` so only published routes are counted.
+
+```tsx
+import { PageView } from "@7ovr/analytics/react";
+import { analytics } from "@/lib/analytics";
+import { cms } from "@/lib/cms";
+
+export default async function Page({ params }: { params: Promise<{ cmsPath?: string[] }> }) {
+  const page = await cms.resolve(params);
+  return (
+    <>
+      <h1>{page.content.title}</h1>
+      <PageView page={analytics.page(page.pathname)} />
+    </>
+  );
+}
+```
+
+For fixed routes, pass the literal path, such as `analytics.page("/contact")`. The descriptor rejects input containing a query string or fragment, removes a trailing slash and limits paths to 512 bytes. Percent-encoded letters, digits and dots are decoded first, so `/%61dmin` is treated as `/admin`. Encoded slashes, backslashes and control characters are rejected. It returns `null` for `/admin`, `/api`, `/cms-preview` and `/_next`, for invalid paths, when `ANALYTICS_ENABLED=false` or when the secret is missing. A `null` descriptor renders nothing and never blocks the page. Never call it for draft previews. Pass `excludedPaths`, such as `["/private"]`, to exclude more prefixes. The defaults always stay excluded.
+
+Create `src/components/analytics-settings.tsx` so visitors can change their choice at any time.
+
+```tsx
+"use client";
+
+import { useAnalyticsConsent } from "@7ovr/analytics/react";
+
+export function AnalyticsSettings() {
+  const { reopen } = useAnalyticsConsent();
+  return (
+    <button type="button" onClick={reopen}>
+      Analytics settings
+    </button>
+  );
+}
+```
+
+Keep the provider, settings button and panel in a persistent public layout such as `src/app/(public)/layout.tsx`. Leave admin pages outside that layout.
+
+```tsx
+import type { ReactNode } from "react";
+import { AnalyticsProvider, ConsentPanel } from "@7ovr/analytics/react";
+import { AnalyticsSettings } from "@/components/analytics-settings";
+import "@7ovr/analytics/consent.css";
+
+export default function PublicLayout({ children }: { children: ReactNode }) {
+  return (
+    <AnalyticsProvider>
+      {children}
+      <AnalyticsSettings />
+      <ConsentPanel language="en" policyUrl="/privacy" />
+    </AnalyticsProvider>
+  );
+}
+```
+
+`PageView` counts the first displayed page and each navigation to a different visible page, including `next/link` transitions and back and forward. A background tab waits until it becomes visible, then checks consent again and counts only the page still displayed. If the visitor accepts in another tab, a background tab counts its current page once when it is shown, and a decline or expiry in the meantime cancels that view. Switching tabs alone does not count another view. If the tab first becomes visible after midnight, the view belongs to the new day in the site's time zone. An open page also notices an expired decision when the tab is shown or the visitor navigates, and shows the panel again.
+
+Leaving a page and returning to it counts again, also through a page without `PageView`. Re-renders, Strict Mode effects, query or fragment changes, prefetches and prerendered pages that are never shown do not add views. A page restored from the back-forward cache counts again. When `PageView` unmounts or receives `null`, the page is forgotten, so accepting the panel later on another page never counts it. Keep `AnalyticsProvider` in a layout that stays mounted across navigations. See [Consent Panel](../consent/consent-panel.md) for the options.
+
+## Mount the Dashboard
+
+Create `src/app/admin/analytics/page.tsx`.
+
+```tsx
+"use client";
+
+import { Admin } from "@7ovr/analytics/admin";
+import "@7ovr/analytics/admin.css";
+
+export default function AnalyticsPage() {
+  return <Admin basePath="/admin" />;
+}
+```
+
+For standalone sign-in, add the auth route.
+
+```ts
+import { analytics } from "@/lib/analytics";
+
+export const GET = analytics.authHandler;
+export const POST = analytics.authHandler;
+```
+
+The dashboard opens on the last 30 days, including today, in the configured time zone. Choose today, yesterday, 7, 90 or 365 days, or a custom inclusive range. Ranges never reach past today or before the oldest kept day, and a longer preset starts at that day with a note. It shows unique visitors and page views for the whole range, a daily chart with a table view and a table of pages sorted by page views, 25 rows at a time. Each number is an exact distinct count for its own scope, so the daily figures do not add up to the range total when a visitor returns. Days without views show zero. Up to 500 pages are sorted and paged in the browser. Larger lists are sorted and paged by PostgreSQL in the same order. The dashboard loads data on open, on filter changes and on Refresh. It never polls. Back and forward restore earlier filters and cancel a report that is still loading. Every report request is authorized and answered with `Cache-Control: private, no-store`.
+
+Pass `brand` for your logo, `defaultLanguage="pl"` for Polish and `navigation` for links to other products. Language and theme are saved under `7ovr-analytics-language` and `7ovr-analytics-theme`.
+
+## Verify the Setup
+
+1. Open a public page in a private window. The panel appears and the network panel shows no request to `/api/analytics/view`.
+2. Choose Allow. One `view` request returns `204`, and the browser has an HttpOnly cookie named `__Host-7ovr-analytics` on HTTPS or `7ovr-analytics` on localhost.
+3. Reload twice, visit another approved page and go back. Each load or navigation sends one request.
+4. Open `/admin/analytics` and sign in. Today shows one unique visitor and the page views you made.
+5. Reopen the panel from your settings link and choose Decline. A `DELETE` request clears the cookie and later navigations send nothing.
+
+[Share Sign-In and Connections](shared-access.md) / [Vercel Firewall](../operations/vercel-firewall.md) / [Retention and Costs](../operations/retention-and-costs.md)

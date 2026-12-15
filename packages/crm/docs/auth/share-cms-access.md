@@ -16,7 +16,7 @@ export const crm = createCrm(forms, { authorizeAdmin: cms.authorizeAdmin });
 
 For a shared sidebar, mount the CMS at `/admin`, `/admin/pages` and `/admin/posts`, and the CRM at `/admin/inbox` and [`/admin/contacts`](../routing/next-integration.md#give-contacts-its-own-url). Each pair of child routes can reuse its product’s admin page.
 
-- On the CMS page, import `FolderLinks` from `@7ovr/crm/admin` and render `<Admin basePath="/admin" navigation={<FolderLinks />} />`.
+- On the CMS page, import `FolderLinks` from `@7ovr/crm/admin` and render `<Admin basePath="/admin" navigation={<FolderLinks />} />`. The Inbox badge fetches the unread count on mount, on return to the tab and once a minute while visible. Pass `unread={false}` for plain links without requests.
 - On the CRM page, import `CollectionLinks` from `@7ovr/cms/admin` and render `<Admin basePath="/admin" navigation={<CollectionLinks />} />`. If the site only has pages, pass `collections={["pages"]}` to `CollectionLinks`.
 - For a custom mount, pass the same `basePath` to the admin and the links.
 
@@ -25,6 +25,8 @@ For single-page installs, keep the existing routes.
 - In the CMS admin page, import `{ InboxLink }` from `@7ovr/crm/admin` and add `navigation={<InboxLink />}` to the existing `<Admin />`. Pass `href` for a custom inbox path. The badge fetches only the unread count on mount, on return to the tab and once a minute while visible. Use a plain link if you prefer no count.
 - In the CRM inbox page, add `navigation={<a href="/admin">Content</a>}` to `<Admin />`.
 - If Next.js owns `/contact`, exclude that path from the CMS proxy. For the standard CMS matcher, insert `contact(?:/|$)|` immediately after `(?!`. A contact form on an existing CMS page needs no matcher change.
+
+To add visit statistics to the same sidebar, see [Share Sign-In and Connections](https://unpkg.com/@7ovr/analytics/dist/docs/setup/shared-access.html). A CRM-only site can pass `crm.authorizeAdmin` to other products. It checks the CMS session in shared installs and the CRM session otherwise.
 
 ## Reuse a Connection Pool
 

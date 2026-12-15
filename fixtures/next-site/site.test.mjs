@@ -10,8 +10,10 @@ import { Client } from "pg";
 import { hashEditorPassword, openEditor } from "@7ovr/cms/editor";
 import { migrate, openStore } from "@7ovr/cms/postgres";
 import { migrate as migrateCrm } from "@7ovr/crm";
+import { migrate as migrateAnalytics } from "@7ovr/analytics";
 import { site } from "./site.mjs";
 import { checkAdmin } from "./admin-flow.mjs";
+import { checkAnalytics } from "./analytics-flow.mjs";
 
 async function availablePort() {
   const socket = createServer();
@@ -38,6 +40,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
   database.searchParams.set("options", "-c search_path=" + schema);
   await migrate(database.href);
   await migrateCrm(database.href, { sharedAuth: true });
+  await migrateAnalytics(database.href, { sharedAuth: true });
   const store = openStore(site, database.href);
   const entryId = await store.createEntry("pages", "home");
   const articleId = await store.createEntry("posts", "article");
@@ -203,6 +206,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
     const sitemap = await markup("/sitemap.xml");
     assert.ok(sitemap.includes("<loc>" + origin + "/en/news</loc>"));
     assert.ok(!sitemap.includes(origin + "/en/article"));
+    await checkAnalytics(origin, password, process.env.ANALYTICS_SCREENSHOTS);
     const failingEditor = openEditor(site, {
       databaseUrl: database.href,
       origin,

@@ -182,13 +182,53 @@ importers:
         specifier: 1.95.0
         version: 1.95.0
 
+  packages/analytics:
+    dependencies:
+      '@7ovr/core':
+        specifier: 0.0.2
+        version: link:../core
+      '@7ovr/ui':
+        specifier: 0.0.2
+        version: link:../ui
+      lucide-react:
+        specifier: ^1.83.0
+        version: 1.83.0(@types/react@19.3.3)(react@19.3.1)
+      react:
+        specifier: ^19.0.0
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.3.1(react@19.3.1)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@tailwindcss/cli':
+        specifier: ^4.3.5
+        version: 4.3.5
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      '@types/react':
+        specifier: ^19.3.3
+        version: 19.3.3
+      tailwindcss:
+        specifier: ^4.3.5
+        version: 4.3.5
+      tsc-alias:
+        specifier: ^1.9.12
+        version: 1.9.12
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   packages/cms:
     dependencies:
       '@7ovr/core':
-        specifier: 0.0.1
+        specifier: 0.0.2
         version: link:../core
       '@7ovr/ui':
-        specifier: 0.0.1
+        specifier: 0.0.2
         version: link:../ui
       '@tanstack/react-table':
         specifier: ^8.21.3
@@ -313,10 +353,10 @@ importers:
   packages/crm:
     dependencies:
       '@7ovr/core':
-        specifier: 0.0.1
+        specifier: 0.0.2
         version: link:../core
       '@7ovr/ui':
-        specifier: 0.0.1
+        specifier: 0.0.2
         version: link:../ui
       lucide-react:
         specifier: ^1.83.0

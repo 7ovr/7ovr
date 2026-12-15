@@ -204,6 +204,14 @@ test(
       crm.adminHandler(new Request(origin + "/api/crm/inbox" + query, { headers: { cookie } }));
     const change = (action, id) => crm.adminHandler(post({ action, id }, { headers: { cookie } }));
     assert.equal((await crm.adminHandler(new Request(origin + "?view=unread"))).status, 401);
+    await crm.authorizeAdmin(
+      new Request(origin + "/api/analytics/stats", { headers: { cookie } }),
+      "GET",
+    );
+    await assert.rejects(
+      crm.authorizeAdmin(new Request(origin + "/api/analytics/stats"), "GET"),
+      AccessError,
+    );
     assert.deepEqual(await (await get("?view=unread")).json(), { unread: 2 });
     const search = (query, filter = "") =>
       crm.adminHandler(
@@ -727,3 +735,19 @@ test(
     }
   },
 );
+
+test("shared inboxes pass the CMS authorization to other products", async () => {
+  const calls = [];
+  const crm = createCrm(forms, {
+    async authorizeAdmin(request, method) {
+      calls.push([new URL(request.url).pathname, method]);
+      if (method === "POST") throw new AccessError(401);
+    },
+  });
+  await crm.authorizeAdmin(new Request(origin + "/api/analytics/stats"), "GET");
+  await assert.rejects(crm.authorizeAdmin(new Request(origin + "/x"), "POST"), AccessError);
+  assert.deepEqual(calls, [
+    ["/api/analytics/stats", "GET"],
+    ["/x", "POST"],
+  ]);
+});

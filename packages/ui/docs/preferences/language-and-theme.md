@@ -24,7 +24,7 @@ export function PolishAdmin({ children }: { children: ReactNode }) {
 
 Built-in dialogs inherit the provider settings. For a custom portal, spread the result of `usePortalProps()` onto its outer container to carry the language, theme and portal class outside the admin root.
 
-To follow an existing product’s settings, call `useAdminPreferences("cms", "en")` or `useAdminPreferences("crm", "en")` from `@7ovr/ui/provider`. Pass `language` and `themeKey` to the provider as `lang` and `storageKey`. Use `changeLanguage` in your language picker.
+To follow an existing product’s settings, call `useAdminPreferences("cms", "en")`, `useAdminPreferences("crm", "en")` or `useAdminPreferences("analytics", "en")` from `@7ovr/ui/provider`. Pass `language` and `themeKey` to the provider as `lang` and `storageKey`. Use `changeLanguage` in your language picker.
 
 ## Save a Theme
 

@@ -4,20 +4,38 @@ Use Node.js 26, pnpm, npm, and an npm account with 2FA and publish access to the
 
 ## Release Shared Packages First
 
-The CMS and CRM pin exact versions of Core and UI. When changing a shared package, update its version and the matching dependencies in the product manifests, then run `pnpm install`. Check that the lockfile links the dependencies to `../core` and `../ui`. CI tests the four archives together. Product-only changes can reuse existing shared releases.
+The CMS, CRM and Analytics pin exact versions of Core and UI. When changing a shared package, update its version and the matching dependencies in the product manifests, then run `pnpm install`. Check that the lockfile links the dependencies to `../core` and `../ui`. CI tests the five archives together. Product-only changes can reuse existing shared releases. Before reusing a version, compare its published JavaScript and declarations with the tested build. A matching version string alone cannot detect an unpublished runtime change.
 
 Before releasing a product, pack any new dependency from the tested checkout. Inspect the compiled modules, declarations and licenses. Check the UI stylesheet and fonts. Use the actual versioned archive names in these examples.
 
 | Package | Pack                | Publish                                                                                                 | Verify                              |
 | ------- | ------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| Core    | `npm run pack:core` | `npm publish ./packages/core/7ovr-core-0.0.1.tgz --access public --registry=https://registry.npmjs.org` | `npm view @7ovr/core@0.0.1 version` |
-| UI      | `npm run pack:ui`   | `npm publish ./packages/ui/7ovr-ui-0.0.1.tgz --access public --registry=https://registry.npmjs.org`     | `npm view @7ovr/ui@0.0.1 version`   |
+| Core    | `npm run pack:core` | `npm publish ./packages/core/7ovr-core-0.0.2.tgz --access public --registry=https://registry.npmjs.org` | `npm view @7ovr/core@0.0.2 version` |
+| UI      | `npm run pack:ui`   | `npm publish ./packages/ui/7ovr-ui-0.0.2.tgz --access public --registry=https://registry.npmjs.org`     | `npm view @7ovr/ui@0.0.2 version`   |
 
-Use `--tag next` for prereleases. The CMS prerelease command checks both pins against npm before packaging.
+Use `--tag next` for prereleases. The CMS prerelease command checks both pins against npm before packaging, so publish Core 0.0.2 and UI 0.0.2 before running it.
+
+## Release Order
+
+CMS 0.0.2 is already on npm and depends on UI 0.0.1. Published versions are immutable, so the CMS that depends on UI 0.0.2 is released as 0.0.3. Publish in this order and confirm each version with `npm view` before the next step.
+
+| Step | Package           | Version | Needs on npm first                                       |
+| ---- | ----------------- | ------- | -------------------------------------------------------- |
+| 1    | `@7ovr/core`      | 0.0.2   | Publish the updated PostgreSQL rate limiter first.       |
+| 2    | `@7ovr/ui`        | 0.0.2   | Nothing                                                  |
+| 3    | `@7ovr/cms`       | 0.0.3   | Core 0.0.2 and UI 0.0.2                                  |
+| 4    | `@7ovr/crm`       | 0.0.2   | Core 0.0.2 and UI 0.0.2                                  |
+| 5    | `@7ovr/analytics` | 0.0.1   | Core 0.0.2 and UI 0.0.2, and CRM 0.0.2 for a CRM sign-in |
+
+Test the five archives together in CI before publishing any of them.
 
 ## CRM Releases
 
 Pack with `npm run pack:crm`. Verify the exact Core and UI pins in the CRM manifest are already on npm. Check the CRM archive in a standalone site with `crm-migrate` and in a CMS site with `crm-migrate --shared-auth`. Publish the tested CRM archive by filename. The `publish:next` script below targets only the CMS.
+
+## Analytics Releases
+
+Pack with `npm run pack:analytics`. Verify the exact Core and UI pins in the analytics manifest are already on npm. Check the archive in a standalone site with `analytics-migrate` and in a CMS site with `analytics-migrate --shared-auth`. Shared CRM installs need the CRM release that exposes `crm.authorizeAdmin`. Publish the tested archive by filename.
 
 ## Test With next
 
@@ -31,12 +49,12 @@ When testing is complete, cut a stable version from the tested code on `develop`
 
 1. Include the new `packages/cms/package.json` version in `develop`. Merge the release pull request from `develop` into `master` using a merge commit to preserve their shared history. Check out the merged commit, verify CI passed for it, and confirm `git status --short` is empty.
 2. From the private workspace root, run `pnpm install --frozen-lockfile`, then `npm run pack:cms`. This builds the CMS and writes its tarball to `packages/cms`. Change to that directory and use the printed filename below.
-3. Inspect the archive with `tar -tf 7ovr-cms-0.0.1.tgz`. Check the compiled entry points, migrations, docs, `LICENSE`, `THIRD_PARTY_NOTICES`, and `fonts/license.txt`. Install the tarball by absolute path in a clean Next.js test site and run `npx cms-migrate` against a disposable PostgreSQL database.
+3. Inspect the archive with `tar -tf 7ovr-cms-0.0.3.tgz`. Check the compiled entry points, migrations, docs, `LICENSE`, `THIRD_PARTY_NOTICES`, and `fonts/license.txt`. Install the tarball by absolute path in a clean Next.js test site and run `npx cms-migrate` against a disposable PostgreSQL database.
 4. Run `npm login --registry=https://registry.npmjs.org`, then `npm whoami --registry=https://registry.npmjs.org` to check the publishing identity.
 5. From the directory containing the tested tarball, publish that exact file and complete npm's authentication prompt:
 
 ```sh
-npm publish ./7ovr-cms-0.0.1.tgz --access public --tag latest --registry=https://registry.npmjs.org
+npm publish ./7ovr-cms-0.0.3.tgz --access public --tag latest --registry=https://registry.npmjs.org
 ```
 
 Verify `npm view @7ovr/cms dist-tags.latest --registry=https://registry.npmjs.org` reports the release version. In a fresh project without npm credentials, run `npm i @7ovr/cms`. Published versions are immutable. Use a new version for corrections. [npm Publishing Guide](https://docs.npmjs.com/creating-and-publishing-scoped-public-packages/)

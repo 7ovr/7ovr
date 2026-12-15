@@ -41,7 +41,7 @@ export function Workspace({ children }: { children: ReactNode }) {
 }
 ```
 
-Use an anchor for a destination and a button for an action. Pass your active page as `children` to keep the provider mounted. Existing layouts with `WorkspaceSidebar` as a direct child of `WorkspaceRoot` keep their own menu row. Choose one navigation pattern per workspace.
+To link to a built-in product, call `workspacePath(basePath, section)` from `@7ovr/ui/workspace-path` with `pages`, `posts`, `inbox`, `contacts` or `analytics`. For example, `workspacePath("/admin", "analytics")` returns `/admin/analytics`. Use an anchor for a destination and a button for an action. Pass your active page as `children` to keep the provider mounted. Existing layouts with `WorkspaceSidebar` as a direct child of `WorkspaceRoot` keep their own menu row. Choose one navigation pattern per workspace.
 
 ## Build a List
 
