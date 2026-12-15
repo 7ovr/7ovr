@@ -20,3 +20,7 @@ Start with the [Next.js integration guide](routing/next-integration.md) to take 
 - [Manage editor access](auth/editor-access.md) and rotate the password.
 - [Upgrade the CMS](operations/upgrade.md) and [check route changes](routing/configuration-changes.md).
 - [Back up and restore](operations/backup-and-restore.md) the site and [retain images from earlier versions](media/history-retention.md).
+
+## Connect the Admin
+
+[Add a Form Inbox](routing/next-integration.md#add-a-form-inbox) or [Add Analytics](routing/next-integration.md#add-analytics) using the existing CMS sign-in.

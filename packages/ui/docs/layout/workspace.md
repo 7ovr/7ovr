@@ -62,3 +62,7 @@ Inside `WorkspacePane`, use `WorkspaceContent` to center a list. The pane forwar
 Use `TableToolbar` with `TableToolbarFilters` for paired filters and `TableToolbarActions` for grouped actions. On narrow screens the group moves below the title. Give its primary button `data-grow=""` to fill the available space. Pass a lone icon button directly as `actions`.
 
 Import `ListTable`, `ListTableHeader` and `ListTableRow` from `@7ovr/ui/table`. Pass column headings as children of `ListTableHeader` and a localized `actionsLabel` for its final column. Set each cell's `mobileLabel` for the card layout. Choose a row tone of `neutral`, `info` or `warning` and include the status in text. Keep a keyboard-accessible link or button in clickable rows.
+
+## Connect Product Sidebars
+
+Install matching product versions and check `npm ls @7ovr/ui` for a single UI version. Two copies can leave embedded links in the default language when the rest of the admin changes language. Pass `<AnalyticsLink />` from `@7ovr/analytics/admin` to the CMS or CRM admin’s `navigation` prop. See [Share Sign-In and Connections](https://unpkg.com/@7ovr/analytics/dist/docs/setup/shared-access.html) for the links back to the editor and inbox.

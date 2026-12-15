@@ -228,6 +228,10 @@ If your client also needs contact messages, [Set Up the CRM](https://unpkg.com/@
 
 With both products mounted under `/admin`, import `{ FolderLinks }` from `@7ovr/crm/admin` and add `navigation={<FolderLinks />}` to the CMS `<Admin />`. This adds Inbox and Contacts with a live unread count. On the CRM side, import `{ CollectionLinks }` from `@7ovr/cms/admin` and pass `navigation={<CollectionLinks />}`. For a single-page CRM install, use `navigation={<InboxLink />}` from `@7ovr/crm/admin` instead. If Next.js owns a separate `/contact` page, add `contact(?:/|$)|` immediately after `(?!` in the proxy matcher above. A form embedded in a CMS page can keep the existing matcher.
 
+## Add Analytics
+
+Use [Shared Access](https://unpkg.com/@7ovr/analytics/dist/docs/setup/shared-access.html) to mount the dashboard at `/admin/analytics` with `cms.authorizeAdmin` and `authNamespace: "cms"`. Run `npx analytics-migrate --shared-auth`. Keep the consent provider in the public layout. On [approved public pages](https://unpkg.com/@7ovr/analytics/dist/docs/setup/next-integration.html#mark-approved-pages), pass the published `page.pathname` to `analytics.page()` after `cms.resolve()` succeeds. This covers new publications without a separate list of URLs. Exclude previews and private pages.
+
 ## Name Pages in the Editor
 
 The editor labels pages by title. Use `<Admin pageNames="path" />` to label them by path instead, such as **Work / Ferrow** for `/work/ferrow`. For custom names, a client component can pass `pageNames({ model, path, locale })` and return `undefined` to keep the default. The collection uses the interface language and the document uses its editing language. Posts always use their article titles.
