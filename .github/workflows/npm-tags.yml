@@ -21,7 +21,12 @@ concurrency:
 
 jobs:
   sync:
-    if: github.repository == '7ovr/7ovr' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/develop')
+    if: >-
+      github.repository == '7ovr/7ovr' &&
+      github.repository_id == '1476025771' &&
+      github.actor_id == '109145288' &&
+      github.triggering_actor == 'olewandowski1' &&
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/develop')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

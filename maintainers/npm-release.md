@@ -43,6 +43,8 @@ The [tag workflow](../.github/workflows/npm-tags.yml) checks Core, UI, CMS, CRM 
 
 Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) on each package under Settings. Choose GitHub Actions, organization `7ovr`, repository `7ovr`, workflow filename `npm-tags.yml` and leave the environment blank. Enable **Allow npm dist-tag** and leave **Allow npm publish** unchecked. npm includes staging access. The workflow only updates `next` and uses short-lived OIDC credentials. Direct publication remains manual. Restrict changes to this workflow and its script because npm grants tag management across all tags on each package.
 
+Only `olewandowski1` can start or rerun the tag job in the original repository. The job checks the repository and actor IDs and the triggering account before requesting npm access. Keep the GitHub branch and tag rules restricted to the owner. A change to the schedule or default branch can change the scheduled actor. If the job is skipped, check the actor and repository settings. Review npm team access before adding members to the organization.
+
 For an immediate check, run **Sync npm next tags** on `develop` in GitHub Actions. Preview is on by default for manual runs. Clear it to apply changes. If a tag changed during a run, inspect the new versions and rerun. No npm token is needed in GitHub. Locally, run `npm run sync:next -- --dry-run` with dependencies installed. Omitting `--dry-run` uses your npm account and may prompt for verification per package.
 
 ## Test With next
