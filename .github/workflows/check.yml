@@ -151,7 +151,7 @@ jobs:
           assert.match(renderToStaticMarkup(createElement(Admin)), /role="status"/);
           const client = ["client.js", "react/index.js"].map((file) => readFileSync("node_modules/@7ovr/analytics/dist/" + file, "utf8")).join("");
           assert.ok(gzipSync(client, { level: 9 }).byteLength <= 5120);
-          assert.doesNotMatch(client, /from "(?:node:|zod|pg|better-auth|next|@7ovr\/)/);
+          assert.doesNotMatch(client, /from\s*"(?:node:|zod|pg|better-auth|next|@7ovr\/)/);
           JS
           node --test *.test.mjs
       - name: Verify packed CMS in a clean consumer

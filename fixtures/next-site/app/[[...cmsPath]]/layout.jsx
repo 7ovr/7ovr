@@ -1,9 +1,8 @@
 import Link from "next/link";
-import { AnalyticsProvider, ConsentPanel } from "@7ovr/analytics/react";
+import { AnalyticsProvider, ConsentPanel, ConsentSettings } from "@7ovr/analytics/react";
 import "@7ovr/analytics/consent.css";
 import { site } from "../../site.mjs";
 import { Html } from "../../html";
-import { ConsentSettings } from "../../consent-settings";
 
 export default async function Layout({ children, params }) {
   const { cmsPath = [] } = await params;
@@ -17,10 +16,29 @@ export default async function Layout({ children, params }) {
           <Link href="/">Start</Link> <Link href="/en">English</Link>{" "}
           <Link href="/en?tab=2">English tab</Link> <Link href="/en/news">News</Link>
         </nav>
-        <ConsentSettings
-          label={language === "pl" ? "Ustawienia statystyk" : "Analytics settings"}
+        <footer>
+          <ConsentSettings language={language} variant="outline" className="settings-button" />
+        </footer>
+        <ConsentPanel
+          language={language}
+          policyUrl="/privacy"
+          components={
+            language === "en"
+              ? {
+                  card: <article data-card="" />,
+                  title: <h2 data-heading="" />,
+                  description: <p data-copy="" />,
+                  policy: <Link href="/privacy" prefetch={false} />,
+                  badge: <strong data-badge="" />,
+                  accept: <button data-choice="yes" />,
+                  reject: <button data-choice="no" />,
+                }
+              : undefined
+          }
+          classNames={{ policy: "privacy-link", button: "choice" }}
+          variants={{ close: "secondary", policy: "link" }}
+          styles={{ button: { borderRadius: 16 }, accept: { borderRadius: 20 } }}
         />
-        <ConsentPanel language={language} policyUrl="/privacy" />
       </AnalyticsProvider>
     </Html>
   );
