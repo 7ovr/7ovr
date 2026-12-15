@@ -5,6 +5,7 @@ linkWorkspacePackages: true
 
 allowBuilds:
   "@parcel/watcher": false
+  esbuild: false
   lefthook: true
 
 # The shadcn CLI brings in an affected minimatch through ts-morph.

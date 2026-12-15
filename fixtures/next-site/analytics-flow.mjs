@@ -44,9 +44,30 @@ export async function checkAnalytics(origin, password, screenshots) {
     const panel = page.getByRole("region", { name: "Statystyki odwiedzin" });
     await panel.waitFor();
     assert.equal(await panel.getAttribute("data-position"), "bottom-right");
+    const settings = page.getByRole("button", { name: "Ustawienia statystyk" });
+    assert.equal(await settings.locator("svg").count(), 1);
+    assert.equal(await settings.getAttribute("data-variant"), "outline");
+    assert.equal(await panel.locator("h2 svg").count(), 1);
+    assert.equal(await panel.locator(".ovr-consent-active").count(), 0);
+    assert.equal(await panel.locator("a.privacy-link").count(), 1);
+    assert.equal(await panel.locator("button.choice").count(), 2);
+    await settings.click();
+    await panel.getByRole("button", { name: "Zamknij" }).waitFor();
+    assert.equal(
+      await panel.locator(".ovr-consent-close").getAttribute("data-variant"),
+      "secondary",
+    );
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.classList.contains("settings-button"));
+    assert.deepEqual(consent, []);
+    await settings.click();
+    await panel.waitFor();
     const allow = panel.getByRole("button", { name: "Zezwól" });
     const decline = panel.getByRole("button", { name: "Odrzuć" });
     const [allowBox, declineBox] = [await allow.boundingBox(), await decline.boundingBox()];
+    assert.equal(await allow.evaluate((el) => getComputedStyle(el).borderRadius), "20px");
+    assert.equal(await decline.evaluate((el) => getComputedStyle(el).borderRadius), "16px");
     assert.equal(Math.round(allowBox.height), Math.round(declineBox.height));
     assert.ok(Math.abs(allowBox.width - declineBox.width) < 1);
     assert.equal(
@@ -106,6 +127,8 @@ export async function checkAnalytics(origin, password, screenshots) {
     await panel.waitFor();
     assert.equal(await panel.evaluate((el) => el === document.activeElement), true);
     assert.equal(await allow.getAttribute("aria-pressed"), "true");
+    assert.equal(await allow.locator(".ovr-consent-active").textContent(), "Aktywne");
+    assert.equal(await decline.locator(".ovr-consent-active").count(), 0);
     await page.keyboard.press("Escape");
     await panel.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Ustawienia statystyk" }).click();
@@ -123,6 +146,17 @@ export async function checkAnalytics(origin, password, screenshots) {
     await soft("News", false);
     await page.getByRole("button", { name: "Analytics settings" }).click();
     const english = page.getByRole("region", { name: "Visit statistics" });
+    await english.locator("article[data-card] h2[data-heading]").waitFor();
+    assert.equal(await english.locator("p[data-copy] a").getAttribute("href"), "/privacy");
+    assert.equal(
+      await english.locator("button[data-choice=no] strong[data-badge]").textContent(),
+      "Active",
+    );
+    assert.equal(
+      await english.locator("button[data-choice=yes]").getAttribute("aria-pressed"),
+      "false",
+    );
+    assert.equal(await english.locator(".ovr-consent-button").count(), 0);
     await Promise.all([
       page.waitForResponse((response) => response.url().endsWith("/api/analytics/consent")),
       english.getByRole("button", { name: "Allow" }).click(),

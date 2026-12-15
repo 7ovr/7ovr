@@ -5,9 +5,9 @@ import {
   type ReportQuery,
   type RetentionResult,
 } from "@7ovr/analytics";
-import { ConsentPanel, PageView } from "@7ovr/analytics/react";
+import { ConsentPanel, ConsentSettings, PageView } from "@7ovr/analytics/react";
 import { createAnalyticsClient } from "@7ovr/analytics/client";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactElement } from "react";
 
 type Assert<T extends true> = T;
 type Accepts<Props, Value> = Value extends Props ? true : false;
@@ -46,6 +46,40 @@ export type Contracts = [
   Assert<Accepts<typeof leave, () => void>>,
   Assert<Accepts<ComponentProps<typeof PageView>, { page: typeof page }>>,
   Assert<Rejects<ComponentProps<typeof ConsentPanel>, { position: "center" }>>,
+  Assert<Accepts<ComponentProps<typeof ConsentSettings>, { render: ReactElement }>>,
+  Assert<Rejects<ComponentProps<typeof ConsentSettings>, { render: string }>>,
+  Assert<
+    Accepts<
+      ComponentProps<typeof ConsentPanel>,
+      {
+        components: {
+          card: ReactElement;
+          badge: ReactElement;
+          policy: ReactElement;
+          accept: ReactElement;
+        };
+      }
+    >
+  >,
+  Assert<Rejects<ComponentProps<typeof ConsentPanel>, { components: { reject: string } }>>,
+  Assert<
+    Accepts<
+      ComponentProps<typeof ConsentSettings>,
+      { variant: "outline"; style: { borderRadius: number } }
+    >
+  >,
+  Assert<Rejects<ComponentProps<typeof ConsentSettings>, { variant: "unknown" }>>,
+  Assert<Rejects<ComponentProps<typeof ConsentPanel>, { variants: { close: "unknown" } }>>,
+  Assert<
+    Accepts<
+      ComponentProps<typeof ConsentPanel>,
+      {
+        theme: "inherit";
+        variants: { close: "ghost"; accept: "default"; policy: "link" };
+        styles: { reject: { borderRadius: string }; active: { fontSize: number } };
+      }
+    >
+  >,
   Assert<Accepts<ReportQuery, {}>>,
   Assert<Accepts<ReportQuery, { preset: "7d"; page: 2; pageSize: 50; sort: "path" }>>,
   Assert<Accepts<ReportQuery, { from: string; to: string; direction: "asc" }>>,
