@@ -1,15 +1,28 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CircleAlertIcon, DatabaseIcon, PauseCircleIcon, RefreshCwIcon } from "lucide-react";
+import {
+  CalendarRangeIcon,
+  CircleAlertIcon,
+  DatabaseIcon,
+  GlobeIcon,
+  HistoryIcon,
+  InfoIcon,
+  PauseCircleIcon,
+} from "lucide-react";
 import type { AdminBrand } from "@7ovr/ui/brand";
 import { maxPasswordLength } from "@7ovr/core/limits";
 import { AdminProvider, useAdminPreferences, useAdminUI } from "@7ovr/ui/provider";
 import { WorkspaceRoot } from "@7ovr/ui/shell";
-import { Button } from "@7ovr/ui/button";
 import { SignIn, AccountMenu } from "@7ovr/ui/account";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@7ovr/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@7ovr/ui/alert";
-import { Spinner } from "@7ovr/ui/spinner";
+import { Badge } from "@7ovr/ui/badge";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@7ovr/ui/popover";
 import {
   useWorkspaceTitle,
   WorkspaceBrand,
@@ -39,7 +52,7 @@ import { TrafficChart } from "@/admin/chart";
 import { PathsTable } from "@/admin/paths-table";
 import { RangeFilter } from "@/admin/range-filter";
 import { AnalyticsLink } from "@/admin/navigation";
-import { formatBytes, formatDay, formatNumber, useCopy } from "@/admin/presentation";
+import { formatBytes, formatDay, useCopy } from "@/admin/presentation";
 
 export { AnalyticsLink } from "@/admin/navigation";
 
@@ -146,7 +159,8 @@ function Dashboard({
     setLogin(false);
   }
   async function restore(signal: AbortSignal) {
-    await load(readLocation(new URL(window.location.href)), true, signal, true);
+    // History changes to local sorting and pagination need no new report.
+    await load(readLocation(new URL(window.location.href)), true, signal);
   }
   const latest = useRef({ run, restore });
   useEffect(() => {
@@ -213,7 +227,7 @@ function Dashboard({
   const rangeLabel =
     data.range.from === data.range.to
       ? formatDay(data.range.from, lang, true)
-      : formatDay(data.range.from, lang, true) + " / " + formatDay(data.range.to, lang, true);
+      : formatDay(data.range.from, lang, true) + " – " + formatDay(data.range.to, lang, true);
   const used = formatBytes(data.storage.bytes, lang);
   const budget = formatBytes(data.storage.budgetBytes, lang);
   const allocated = formatBytes(data.storage.allocatedBytes, lang);
@@ -251,10 +265,19 @@ function Dashboard({
           />
         )}
         <WorkspaceContent>
-          <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-col gap-1">
               <h1 className="text-document-title">{title}</h1>
-              <p className="text-sm text-muted-foreground">{rangeLabel + " / " + data.timeZone}</p>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                <Badge variant="secondary" className="h-auto min-h-6 gap-1.5">
+                  <CalendarRangeIcon data-icon="inline-start" aria-hidden="true" />
+                  {rangeLabel}
+                </Badge>
+                <Badge variant="secondary" className="h-auto min-h-6 gap-1.5">
+                  <GlobeIcon data-icon="inline-start" aria-hidden="true" />
+                  {data.timeZone}
+                </Badge>
+              </div>
               {data.range.clamped && (
                 <p className="text-sm text-muted-foreground">
                   {t(
@@ -264,26 +287,14 @@ function Dashboard({
                 </p>
               )}
             </div>
-            <div className="flex min-w-0 flex-wrap items-end gap-2 max-sm:w-full">
-              <RangeFilter
-                key={loaded ? JSON.stringify([loaded.range, loaded.from, loaded.to]) : "initial"}
-                view={view}
-                data={data}
-                busy={busy}
-                onChange={change}
-              />
-              <Button
-                variant="secondary"
-                size="icon"
-                className="size-9 max-md:size-11"
-                aria-label={t("Refresh", "Odśwież")}
-                title={t("Refresh", "Odśwież")}
-                disabled={busy}
-                onClick={() => void run((signal) => load(view, true, signal, true))}
-              >
-                {busy ? <Spinner /> : <RefreshCwIcon aria-hidden="true" />}
-              </Button>
-            </div>
+            <RangeFilter
+              key={loaded ? JSON.stringify([loaded.range, loaded.from, loaded.to]) : "initial"}
+              view={view}
+              data={data}
+              busy={busy}
+              onChange={change}
+              onRefresh={() => void run((signal) => load(view, true, signal, true))}
+            />
           </div>
           {!data.enabled && (
             <Alert className="border-warning/40 bg-warning/5">
@@ -314,8 +325,8 @@ function Dashboard({
               </AlertTitle>
               <AlertDescription>
                 {t(
-                  `Statistics use about ${used} of ${budget}, with ${allocated} allocated in the database. ${data.storage.state === "full" ? "New visits are paused until you prune old history or raise the budget." : "Prune old history or raise the budget before collection pauses."}`,
-                  `Statystyki zajmują około ${used} z ${budget}, a w bazie przydzielono ${allocated}. ${data.storage.state === "full" ? "Nowe wizyty są wstrzymane, dopóki nie usuniesz starej historii lub nie zwiększysz limitu." : "Usuń starą historię lub zwiększ limit, zanim zbieranie zostanie wstrzymane."}`,
+                  `Statistics use about ${used} of ${budget}. ${data.storage.state === "full" ? "New visits are paused until you prune old history or raise the budget." : "Prune old history or raise the budget before collection pauses."}`,
+                  `Statystyki zajmują około ${used} z ${budget}. ${data.storage.state === "full" ? "Nowe wizyty są wstrzymane, dopóki nie usuniesz starej historii lub nie zwiększysz limitu." : "Usuń starą historię lub zwiększ limit, zanim zbieranie zostanie wstrzymane."}`,
                 )}
               </AlertDescription>
             </Alert>
@@ -356,55 +367,48 @@ function Dashboard({
               </AlertDescription>
             </Alert>
           )}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {(
-              [
-                [
-                  "visitors",
-                  t("Unique visitors", "Unikalni odwiedzający"),
-                  t(
-                    "Consenting browsers counted once in this range.",
-                    "Przeglądarki ze zgodą liczone raz w tym okresie.",
-                  ),
-                ],
-                [
-                  "views",
-                  t("Page views", "Wyświetlenia stron"),
-                  t(
-                    "Approved public pages viewed with consent.",
-                    "Wyświetlenia zatwierdzonych stron publicznych ze zgodą.",
-                  ),
-                ],
-              ] as const
-            ).map(([key, label, description]) => (
-              <Card key={key} className="border bg-card p-4">
-                <CardHeader className="gap-1">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">
-                    {label}
-                  </CardTitle>
-                  <CardDescription className="sr-only">{description}</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-3xl font-semibold tabular-nums">
-                    {formatNumber(data.totals[key], lang)}
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground" aria-hidden="true">
-                    {description}
-                  </p>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-          <Card className="border bg-card p-4">
-            <TrafficChart key={data.range.from + data.range.to} days={data.days} />
-          </Card>
+          <TrafficChart
+            key={data.range.from + data.range.to}
+            days={data.days}
+            totals={data.totals}
+          />
           <PathsTable data={data} view={view} busy={busy} onChange={change} />
-          <p className="text-xs text-muted-foreground">
-            {t(
-              `Days follow the ${data.timeZone} time zone. History is kept for ${data.retentionDays} days. Storage: about ${used} of ${budget} (${usage}%), ${allocated} allocated.`,
-              `Dni liczone są w strefie ${data.timeZone}. Historia jest przechowywana przez ${data.retentionDays} dni. Miejsce: około ${used} z ${budget} (${usage}%), przydzielono ${allocated}.`,
-            )}
-          </p>
+          <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+            <Badge variant="secondary" className="h-auto min-h-6 gap-1.5">
+              <HistoryIcon data-icon="inline-start" aria-hidden="true" />
+              {t(
+                `${data.retentionDays}-day retention`,
+                `Historia · ${data.retentionDays} ${data.retentionDays === 1 ? "dzień" : "dni"}`,
+              )}
+            </Badge>
+            <Popover>
+              <PopoverTrigger
+                openOnHover
+                render={
+                  <Badge
+                    variant="secondary"
+                    className="h-auto min-h-6 max-w-full cursor-pointer gap-1.5 whitespace-normal"
+                    render={<button type="button" />}
+                  />
+                }
+              >
+                <DatabaseIcon data-icon="inline-start" aria-hidden="true" />
+                {t("Storage", "Miejsce")} ≈ {used} / {budget} · {usage}%
+                <InfoIcon data-icon="inline-end" aria-hidden="true" />
+              </PopoverTrigger>
+              <PopoverContent side="top" className="max-w-(--available-width)">
+                <PopoverTitle>
+                  {t(`${allocated} allocated`, `Przydzielone miejsce · ${allocated}`)}
+                </PopoverTitle>
+                <PopoverDescription>
+                  {t(
+                    "This includes space PostgreSQL can reuse after old statistics are deleted.",
+                    "Ta wartość obejmuje miejsce, które PostgreSQL może ponownie wykorzystać po usunięciu starych statystyk.",
+                  )}
+                </PopoverDescription>
+              </PopoverContent>
+            </Popover>
+          </div>
         </WorkspaceContent>
       </WorkspacePane>
     </WorkspaceRoot>

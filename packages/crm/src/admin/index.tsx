@@ -47,6 +47,8 @@ export interface AdminProps {
   basePath?: WorkspaceBase;
   brand?: AdminBrand;
   navigation?: ReactNode;
+  /** Sidebar groups following Inbox and Contacts, such as Analytics reports. */
+  afterFolders?: ReactNode;
   defaultLanguage?: "en" | "pl";
 }
 
@@ -66,6 +68,7 @@ function Inbox({
   basePath,
   brand,
   navigation,
+  afterFolders,
   mode,
   setMode,
   changeInterfaceLanguage,
@@ -375,6 +378,7 @@ function Inbox({
                 ) : null,
             }))}
           />
+          {afterFolders}
         </>
       }
     >

@@ -143,13 +143,13 @@ try {
       "SELECT count(*)::int AS rows FROM analytics_daily WHERE day BETWEEN $1 AND $2",
       [from, to],
     );
-    const run = (readReport) =>
+    const run = (readReport, start = from) =>
       bounded(
         pool,
         Date.now() + 60000,
         (client) =>
           readReport(client, {
-            from,
+            from: start,
             to,
             sort: "views",
             direction: "desc",
@@ -165,6 +165,17 @@ try {
     await run(readAgain);
     const repeat = await timed(() => run(readAgain), 9);
     assert.deepEqual(repeat.result, shipped.result);
+    // Measure the cost of returning to a range after looking at the last day.
+    // Only the return trip is timed. Writes can invalidate the saved snapshot.
+    const revisits = [];
+    if (from !== to) {
+      for (let i = 0; i < 3; i++) {
+        await run(readAgain, to);
+        const revisit = await timed(() => run(readAgain), 1);
+        assert.deepEqual(revisit.result, shipped.result);
+        revisits.push(revisit.ms);
+      }
+    }
     const reference = await timed(() => pool.query(referenceReport, [from, to]));
     verify(label, shipped.result, reference.result.rows[0]);
     report.push({
@@ -173,6 +184,7 @@ try {
       "unique visitors": shipped.result.totals.visitors,
       "first ms": +shipped.ms.toFixed(2),
       "repeat ms": +repeat.ms.toFixed(2),
+      "revisit ms": revisits.length ? +median(revisits).toFixed(2) : null,
       "repeat speedup": +(shipped.ms / repeat.ms).toFixed(1),
       "reference ms": +reference.ms.toFixed(2),
       "within 5 s": shipped.ms < reportDeadlineMs,

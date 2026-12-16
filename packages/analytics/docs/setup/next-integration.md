@@ -161,7 +161,11 @@ export const GET = analytics.authHandler;
 export const POST = analytics.authHandler;
 ```
 
-The dashboard opens on the last 30 days, including today, in the configured time zone. Choose today, yesterday, 7, 90 or 365 days, or a custom inclusive range. Ranges never reach past today or before the oldest kept day, and a longer preset starts at that day with a note. It shows unique visitors and page views for the whole range, a daily chart with a table view and a table of pages sorted by page views, 25 rows at a time. Each number is an exact distinct count for its own scope, so the daily figures do not add up to the range total when a visitor returns. Days without views show zero. Up to 500 pages are sorted and paged in the browser. Larger lists are sorted and paged by PostgreSQL in the same order. The dashboard loads data on open, on filter changes and on Refresh. It never polls. Back and forward restore earlier filters and cancel a report that is still loading. Every report request is authorized and answered with `Cache-Control: private, no-store`.
+The dashboard opens on the last 30 days, including today, in the configured time zone. Choose today, yesterday, 7, 90 or 365 days, or a custom inclusive range. Ranges never reach past today or before the oldest kept day, and a longer preset starts at that day with a note. The badges below the title show the actual range and time zone.
+
+Traffic shows unique visitors and page views for the whole range. Select **Table** to see five days at a time, newest first. Sort by date, unique visitors or page views without reloading the report. Each visitor counts once per selected range, even if they visited on several days. Days without views show zero.
+
+Pages lists 25 paths at a time, sorted by page views. Select a path badge to open the page in a new tab. Up to 500 pages are sorted and paged in the browser. Larger lists are sorted and paged by PostgreSQL in the same order. The dashboard loads data on open, on filter changes and on Refresh. It never polls. Back and forward restore earlier filters and cancel a report that is still loading. Every report request is authorized and answered with `Cache-Control: private, no-store`.
 
 Pass `brand` for your logo, `defaultLanguage="pl"` for Polish and `navigation` for links to other products. Language and theme are saved under `7ovr-analytics-language` and `7ovr-analytics-theme`.
 

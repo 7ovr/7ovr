@@ -6,6 +6,41 @@ import { entries, initial, readLocation, pageUrl } from "../../dist/admin/client
 import { Admin, FolderLinks } from "@7ovr/crm/admin";
 import { AdminProvider } from "@7ovr/ui/provider";
 import { Timestamp } from "../../dist/admin/presentation.js";
+import { InboxTable } from "../../dist/admin/inbox-table.js";
+
+test("the contact cell follows the inbox sender format without duplicating an address", () => {
+  const email = "maya@example.test";
+  for (const contactName of ["Maya Reed", email, null]) {
+    const item = {
+      id: "1",
+      contactName,
+      senderEmail: email,
+      preview: email,
+      submissions: 1,
+      createdAt: "2026-03-19T14:37:00.000Z",
+    };
+    const markup = renderToStaticMarkup(
+      createElement(
+        AdminProvider,
+        { lang: "en" },
+        createElement(InboxTable, {
+          folderLabel: "Contacts",
+          page: { ...initial, folder: "contacts", status: "all" },
+          data: { items: [item], forms: [] },
+        }),
+      ),
+    );
+    const row = markup.split(/<tbody[^>]*>/)[1].split("</tbody>")[0];
+    assert.equal((row.match(/<td /g) ?? []).length, 4);
+    const contact = row.split("</td>")[0].replace(/<[^>]*>/g, "");
+    assert.equal(
+      contact,
+      contactName === "Maya Reed"
+        ? "ContactMaya Reed (maya@example.test)"
+        : "Contactmaya@example.test",
+    );
+  }
+});
 
 test("submission dates use the active admin language across renders", () => {
   const date = "2026-03-19T14:37:00.000Z";

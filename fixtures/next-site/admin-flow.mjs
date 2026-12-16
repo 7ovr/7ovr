@@ -129,9 +129,16 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.keyboard.press("Escape");
     await page.setViewportSize({ width: 1280, height: 720 });
     const inbox = page.getByRole("link", { name: /Inbox/ });
+    const sidebarOrder = () =>
+      page
+        .locator("aside nav[aria-label]")
+        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
+    const order = ["Collections", "Folders", "Reports"];
     await inbox.getByText("1", { exact: true }).waitFor();
+    assert.deepEqual(await sidebarOrder(), order);
     await inbox.click();
     await page.getByRole("heading", { name: "Inbox" }).waitFor();
+    assert.deepEqual(await sidebarOrder(), order);
     const search = page.getByRole("searchbox");
     // A bookmarked detail must persist the same read state as a row click.
     const getInbox = async () => (await context.request.get(origin + "/api/crm/inbox")).json();
@@ -164,6 +171,15 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.waitForURL(origin + "/admin/contacts");
     await page.reload();
     await page.getByRole("heading", { name: "Contacts", exact: true }).waitFor();
+    assert.deepEqual(await sidebarOrder(), order);
+    const contacts = page.locator('table[data-collection="contacts"]');
+    await contacts.getByRole("button", { name: "reader@example.test", exact: true }).waitFor();
+    assert.equal(await contacts.locator("thead th").count(), 4);
+    await contacts.getByRole("button", { name: "Contact", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Email", exact: true }).click();
+    await page.waitForURL(/sort=email/);
+    await page.goBack();
+    await page.waitForURL(origin + "/admin/contacts");
     await page.goBack();
     await page.getByRole("button", { name: "reader@example.test", exact: true }).waitFor();
     assert.equal(await search.inputValue(), "");

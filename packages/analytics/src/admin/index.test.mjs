@@ -15,7 +15,7 @@ import {
   viewUrl,
   visiblePaths,
 } from "../../dist/admin/client.js";
-import { TrafficChart, linePath, niceMaximum } from "../../dist/admin/chart.js";
+import { TrafficChart, DailyTable } from "../../dist/admin/chart.js";
 
 test("the dashboard opens with a branded, localized loading state", () => {
   const markup = renderToStaticMarkup(
@@ -137,38 +137,63 @@ test("small path lists sort and page locally", () => {
   assert.equal(visiblePaths(partial, { ...initial, page: 2 }).length, 1);
 });
 
-test("the chart draws two labelled series with a table view", () => {
-  assert.equal(niceMaximum(0), 4);
-  assert.equal(niceMaximum(37), 40);
-  assert.equal(niceMaximum(1234), 2000);
-  assert.equal(linePath([0, 4], 4), "M0.00 300.00L1000.00 0.00");
+test("traffic displays range uniques without adding the daily counts and defers the chart and table", () => {
   const days = [
-    { day: "2026-01-01", visitors: 1, views: 3 },
-    { day: "2026-01-02", visitors: 0, views: 0 },
+    { day: "2026-01-01", visitors: 3, views: 7 },
+    { day: "2026-01-02", visitors: 2, views: 4 },
   ];
   const markup = renderToStaticMarkup(
-    element(AdminProvider, { lang: "pl" }, element(TrafficChart, { days })),
+    element(
+      AdminProvider,
+      { lang: "pl" },
+      element(TrafficChart, { days, totals: { visitors: 4, views: 11 } }),
+    ),
   );
   assert.match(markup, /Unikalni odwiedzający/);
   assert.match(markup, /Wyświetlenia stron/);
-  assert.match(markup, /<table/);
-  assert.match(markup, /stroke-dasharray="6 5"/);
-  assert.equal((markup.match(/<tr/g) ?? []).length, 3);
+  assert.match(markup, /<dd[^>]*>4<\/dd>/);
+  assert.match(markup, /<dd[^>]*>11<\/dd>/);
+  assert.match(markup, /Tabela/);
+  assert.doesNotMatch(markup, /<table/);
 });
 
-test("a single day chart draws visible levels and shows its values", () => {
-  assert.equal(linePath([2], 4), "M0.00 150.00L1000.00 150.00");
+test("the accessible daily table shows zero and single-day values", () => {
   const markup = renderToStaticMarkup(
     element(
       AdminProvider,
       { lang: "en" },
-      element(TrafficChart, { days: [{ day: "2026-01-01", visitors: 3, views: 7 }] }),
+      element(DailyTable, {
+        days: [{ day: "2026-01-01", visitors: 0, views: 0 }],
+      }),
     ),
   );
-  assert.match(markup, /aria-live="polite" class="pointer-events-none absolute/);
-  assert.match(markup, /<strong[^>]*>3<\/strong>/);
-  assert.match(markup, /<strong[^>]*>7<\/strong>/);
-  assert.equal((markup.match(/rounded-full ring-2/g) ?? []).length, 2);
+  assert.match(markup, /Daily traffic/);
+  assert.match(markup, /Unique visitors/);
+  assert.equal((markup.match(/>0<\/span>/g) ?? []).length, 2);
+  assert.doesNotMatch(markup, /NaN|Infinity|Next page/);
+});
+
+test("daily reports start with the latest five days and scale bars to the entire range", () => {
+  const days = Array.from({ length: 6 }, (_, index) => ({
+    day: `2026-01-0${index + 1}`,
+    visitors: index ? 1 : 4,
+    views: index ? 4 : 8,
+  }));
+  const markup = renderToStaticMarkup(
+    element(AdminProvider, { lang: "pl" }, element(DailyTable, { days })),
+  );
+  assert.deepEqual(
+    [...markup.matchAll(/dateTime="([^"]+)"/gi)].map((m) => m[1]),
+    days
+      .slice(1)
+      .reverse()
+      .map((row) => row.day),
+  );
+  assert.match(markup, /aria-sort="descending"/);
+  assert.match(markup, /width:25%/);
+  assert.match(markup, /width:50%/);
+  assert.match(markup, /1–5 z 6 dni/);
+  assert.match(markup, /Następna strona/);
 });
 
 test("the analytics link joins shared admin sidebars", () => {

@@ -235,6 +235,24 @@ export async function checkAnalytics(origin, password, screenshots) {
     await page.getByRole("heading", { name: "Analytics", level: 1 }).waitFor();
     await page.waitForFunction(() => document.title === "Analytics - 7Ovr");
     const sidebar = page.locator("aside");
+    const checkToolbar = async () => {
+      const range = await page.getByRole("combobox", { name: "Date range" }).boundingBox();
+      const refresh = page.getByRole("button", { name: "Refresh" });
+      const button = await refresh.boundingBox();
+      assert.ok(range && button);
+      assert.ok(Math.abs(range.y + range.height / 2 - button.y - button.height / 2) < 1);
+      assert.equal(
+        await refresh.evaluate((el) => getComputedStyle(el).backgroundColor),
+        "rgba(0, 0, 0, 0)",
+      );
+    };
+    await checkToolbar();
+    assert.deepEqual(
+      await sidebar
+        .locator("nav[aria-label]")
+        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label"))),
+      ["Collections", "Folders", "Reports"],
+    );
     for (const name of ["Pages", "Inbox", "Analytics"])
       await sidebar.getByRole("link", { name, exact: true }).waitFor();
     assert.equal(
@@ -243,8 +261,25 @@ export async function checkAnalytics(origin, password, screenshots) {
     );
     const table = page.getByRole("table", { name: "Pages" });
     await table.getByRole("link", { name: "/en" }).waitFor();
+    let statsLoads = 0;
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/analytics/stats") statsLoads++;
+    });
+    await page.getByText(report.timeZone, { exact: true }).waitFor();
+    await page.getByText(`${report.retentionDays}-day retention`).waitFor();
+    const storage = page.getByRole("button", { name: /^Storage/ });
+    await storage.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("dialog", { name: /MB allocated/ }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog", { name: /MB allocated/ }).waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Page", exact: true }).click();
     await page.waitForURL(/sort=path&direction=asc/);
+    await page.goBack();
+    await table.locator('th[aria-sort="descending"]').filter({ hasText: "Page views" }).waitFor();
+    await page.goForward();
+    await table.locator('th[aria-sort="ascending"]').filter({ hasText: "Page" }).waitFor();
+    assert.equal(statsLoads, 0, "table-only history should stay local");
     assert.equal(await table.locator("tbody tr").first().getByRole("link").textContent(), "/");
     const chart = page.getByRole("group", { name: /Daily chart/ });
     await chart.focus();
@@ -253,11 +288,27 @@ export async function checkAnalytics(origin, password, screenshots) {
       .getByText(/Unique visitors\s*2/)
       .first()
       .waitFor();
-    await page.getByText("Show chart data as a table").click();
+    await chart.locator(".recharts-area-area").first().waitFor();
+    assert.equal(await chart.locator(".recharts-area-area").count(), 2);
+    await page.getByRole("button", { name: "Table", exact: true }).click();
+    const daily = page.getByRole("table", { name: "Daily traffic" });
+    await daily.waitFor();
+    assert.equal(await daily.locator("tbody tr").count(), 5);
+    await page.getByRole("button", { name: "Next page of days" }).click();
+    await page.getByText("6–10 of 30 days").waitFor();
+    await daily.getByRole("button", { name: "Page views" }).click();
+    await page.getByText("1–5 of 30 days").waitFor();
+    assert.equal(await daily.locator("tbody tr").first().locator("td").last().textContent(), "9");
+    await page.getByRole("button", { name: "Chart", exact: true }).click();
+    await chart.waitFor();
+    assert.equal(statsLoads, 0);
     await page.getByRole("combobox", { name: "Date range" }).click();
     await page.getByRole("option", { name: "Today" }).click();
     await page.waitForURL(/range=today/);
+    assert.equal(statsLoads, 1, "a different range should load fresh data");
     await page.getByRole("button", { name: "Refresh" }).waitFor();
+    await chart.focus();
+    await page.keyboard.press("End");
     await chart
       .getByText(/Page views\s*9/)
       .first()
@@ -273,6 +324,14 @@ export async function checkAnalytics(origin, password, screenshots) {
     await page.setViewportSize({ width: 320, height: 720 });
     await page.reload();
     await page.getByRole("heading", { name: "Analytics", level: 1 }).waitFor();
+    await chart.locator(".recharts-area-area").first().waitFor();
+    await chart.hover();
+    await checkToolbar();
+    await chart
+      .locator(".recharts-tooltip-wrapper")
+      .getByText("Unique visitors", { exact: true })
+      .waitFor();
+    await page.mouse.move(0, 0);
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
       true,
@@ -285,6 +344,9 @@ export async function checkAnalytics(origin, password, screenshots) {
     await page.getByRole("combobox", { name: "Interface language" }).click();
     await page.getByRole("option", { name: "Polish" }).click();
     await page.getByRole("heading", { name: "Statystyki", level: 1 }).waitFor();
+    await page.getByRole("button", { name: /^Miejsce/ }).click();
+    await page.getByRole("dialog", { name: /Przydzielone miejsce/ }).waitFor();
+    await page.keyboard.press("Escape");
     await page.setViewportSize({ width: 1280, height: 900 });
     for (const name of ["Strony", "Skrzynka", "Statystyki"])
       await sidebar.getByRole("link", { name, exact: true }).waitFor();

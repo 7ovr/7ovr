@@ -1,39 +1,112 @@
 <p align="center"><img src="https://7ovr.com/apple-icon.png" alt="" width="56" height="56" /></p>
 <h1 align="center">7Ovr</h1>
-<p align="center"><strong>A content editor, form inbox and consent-based visit counts for the websites you hand over to clients.</strong></p>
-<p align="center"><a href="packages/cms/docs/README.md">CMS Guides</a> / <a href="packages/crm/docs/README.md">CRM Guides</a> / <a href="packages/analytics/docs/README.md">Analytics Guides</a> / <a href="packages/crm/docs/auth/share-cms-access.md">Shared Login</a> / <a href="fixtures/next-site">Example Site</a></p>
+<p align="center"><strong>Give clients one place to publish content, read enquiries and see which pages get visits.</strong></p>
+<p align="center"><a href="#cms">CMS</a> · <a href="#crm">CRM</a> · <a href="#analytics">Analytics</a> · <a href="#core">Core</a> · <a href="#ui">UI</a> · <a href="fixtures/next-site">Example site</a></p>
 
-You build the routes, layouts and forms. Your client signs in at `/admin` to publish a page, translate a post, read a new enquiry or see which pages consenting browsers viewed. Use each package on its own or give the client one login for all of them.
+7Ovr is a set of self-hosted TypeScript packages for client websites. You build the public site in Next.js. Your client signs in at `/admin` to edit a translation, read a form submission or check last month's traffic.
 
-## Choose a Starting Point
+Start with one product or [connect all three](#one-login-for-all-three). Each owns its tables and migrations. They can share one PostgreSQL database per site, one connection pool and one admin session.
 
-| Your client wants to                                                          | Package           | Start here                                                        |
-| ----------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------- |
-| Edit pages, preview drafts and publish each language independently            | `@7ovr/cms`       | [CMS Quick Start](packages/cms/README.md#quick-start)             |
-| Read contact messages and record newsletter consent without an email provider | `@7ovr/crm`       | [CRM Quick Start](packages/crm/README.md#quick-start)             |
-| See unique visitors and page views after visitors consent                     | `@7ovr/analytics` | [Analytics Quick Start](packages/analytics/README.md#quick-start) |
-| Switch between editing and the inbox in one admin                             | CMS + CRM         | [Share CMS Access](packages/crm/docs/auth/share-cms-access.md)    |
+## CMS
 
-## Install From npm
+Define the fields in TypeScript. An editor can preview a draft and publish the English homepage while the Polish translation is still in progress.
 
-Choose the products your site needs. The CMS, CRM and Analytics install Core and UI automatically. Add Core directly when you import its pool helpers, or UI when you build a custom admin page.
+```ts
+import { createCms } from "@7ovr/cms/next";
 
-| Package                                                            | Compatible version | Documentation                                                                                         |
-| ------------------------------------------------------------------ | ------------------ | ----------------------------------------------------------------------------------------------------- |
-| [`@7ovr/cms`](https://www.npmjs.com/package/@7ovr/cms)             | 0.0.3              | [Quick Start](packages/cms/README.md#quick-start) / [Guides](packages/cms/docs/README.md)             |
-| [`@7ovr/crm`](https://www.npmjs.com/package/@7ovr/crm)             | 0.0.2              | [Quick Start](packages/crm/README.md#quick-start) / [Guides](packages/crm/docs/README.md)             |
-| [`@7ovr/analytics`](https://www.npmjs.com/package/@7ovr/analytics) | 0.0.1              | [Quick Start](packages/analytics/README.md#quick-start) / [Guides](packages/analytics/docs/README.md) |
-| [`@7ovr/core`](https://www.npmjs.com/package/@7ovr/core)           | 0.0.2              | [Quick Start](packages/core/README.md#quick-start) / [Guides](packages/core/docs/README.md)           |
-| [`@7ovr/ui`](https://www.npmjs.com/package/@7ovr/ui)               | 0.0.2              | [Quick Start](packages/ui/README.md#quick-start) / [Guides](packages/ui/docs/README.md)               |
+export const cms = createCms({
+  locales: ["en", "pl"],
+  defaultLocale: "en",
+  pages: {
+    home: { title: { type: "text", localized: true, required: true } },
+  },
+});
+```
 
-For one admin with all three products, install the matching versions together.
+[Quick start](packages/cms/README.md#quick-start) · [CMS guides](packages/cms/docs/README.md) · [@7ovr/cms on npm](https://www.npmjs.com/package/@7ovr/cms)
+
+## CRM
+
+Send a contact form to a private inbox. Clients can search and archive messages, and newsletter forms can record consent. Submissions go straight to PostgreSQL without an email provider.
+
+```ts
+import { createCrm } from "@7ovr/crm";
+
+const crm = createCrm({
+  contact: {
+    label: "Contact",
+    fields: {
+      email: { type: "email", label: "Email", required: true },
+      message: { type: "textarea", label: "Message", required: true },
+    },
+  },
+});
+
+export const POST = crm.submit("contact");
+```
+
+[Quick start](packages/crm/README.md#quick-start) · [CRM guides](packages/crm/docs/README.md) · [@7ovr/crm on npm](https://www.npmjs.com/package/@7ovr/crm)
+
+## Analytics
+
+Mark the public pages you want to count. The dashboard shows page views and unique consenting browsers by date and path. A browser that visits three pages on two days still counts once for the whole range.
+
+After adding the [consent panel and provider](packages/analytics/README.md#quick-start) to your public layout, mark a page with its canonical path.
+
+```tsx
+import { PageView } from "@7ovr/analytics/react";
+import { analytics } from "@/lib/analytics";
+
+export default function Pricing() {
+  return (
+    <>
+      <h1>Pricing</h1>
+      <PageView page={analytics.page("/pricing")} />
+    </>
+  );
+}
+```
+
+[What gets counted](packages/analytics/docs/privacy/what-is-counted.md) · [Analytics guides](packages/analytics/docs/README.md) · [@7ovr/analytics on npm](https://www.npmjs.com/package/@7ovr/analytics)
+
+## Core
+
+Share a PostgreSQL pool across the products. Core also handles admin authentication, request checks and migrations. Create the pool once in a server module.
+
+```ts
+import { connect } from "@7ovr/core/postgres";
+
+const url = process.env.DATABASE_URL;
+if (!url) throw new Error("Missing DATABASE_URL");
+export const pool = connect(url);
+```
+
+[Quick start](packages/core/README.md#quick-start) · [Core guides](packages/core/docs/README.md) · [@7ovr/core on npm](https://www.npmjs.com/package/@7ovr/core)
+
+## UI
+
+Add a custom React admin screen with the same theme, language settings and controls as the editor and inbox. For example, show an empty state inside an existing admin layout.
+
+```tsx
+import { StatePanel } from "@7ovr/ui/state-panel";
+
+export function EmptyInbox() {
+  return <StatePanel title="No messages" description="New enquiries will appear here." />;
+}
+```
+
+[Quick start](packages/ui/README.md#quick-start) · [UI guides](packages/ui/docs/README.md) · [@7ovr/ui on npm](https://www.npmjs.com/package/@7ovr/ui)
+
+## One login for all three
+
+Install the products together. They include Core and UI automatically. Add a direct dependency when you import one yourself, as in the shared pool example above.
 
 ```sh
-npm install @7ovr/cms@0.0.3 @7ovr/crm@0.0.2 @7ovr/analytics@0.0.1 @7ovr/core@0.0.2
+npm install @7ovr/cms @7ovr/crm @7ovr/analytics @7ovr/core
 npm ls @7ovr/core @7ovr/ui
 ```
 
-Use one copy of each shared package so the sidebar keeps its language and theme across pages. For a CMS login, keep the CMS credentials, pass `cms.authorizeAdmin` to the other products and set `authNamespace: "cms"` on Analytics. Run the migrations against the same database.
+Use the [CMS credentials](packages/cms/README.md#quick-start) and pass `cms.authorizeAdmin` to CRM and Analytics. Set `authNamespace: "cms"` on Analytics. With `DATABASE_URL` set for the site, run the migrations in order.
 
 ```sh
 npx cms-migrate
@@ -41,51 +114,13 @@ npx crm-migrate --shared-auth
 npx analytics-migrate --shared-auth
 ```
 
-[Share the CMS Login](packages/crm/docs/auth/share-cms-access.md) / [Connect the Dashboard](packages/analytics/docs/setup/shared-access.md) / [Mark Public Pages](packages/analytics/docs/setup/next-integration.md#mark-approved-pages)
+[Share the CMS login](packages/crm/docs/auth/share-cms-access.md) · [Connect the dashboard](packages/analytics/docs/setup/shared-access.md) · [Explore the Next.js example](fixtures/next-site)
 
-## From Contact Form to Inbox
+The install command uses stable npm releases. Use `npm install @7ovr/analytics@next` to try the [customizable consent controls](packages/analytics/docs/consent/consent-panel.md). The `next` tag can point to a prerelease.
 
-With the CMS and CRM installed, [Set Up Shared Access](packages/crm/docs/auth/share-cms-access.md) and define the contact form in `src/lib/crm.ts`. Passing `cms.authorizeAdmin` lets the inbox use the client's existing CMS login.
+## Deployment and upgrades
 
-```ts
-import { createCrm } from "@7ovr/crm";
-import { cms } from "@/lib/cms";
-
-export const crm = createCrm(
-  {
-    contact: {
-      label: "Contact",
-      fields: {
-        email: { type: "email", label: "Email", required: true },
-        message: { type: "textarea", label: "Message", required: true },
-      },
-    },
-  },
-  { authorizeAdmin: cms.authorizeAdmin },
-);
-```
-
-In `src/app/api/contact/route.ts`, connect the form to a route on your site.
-
-```ts
-import { crm } from "@/lib/crm";
-
-export const POST = crm.submit("contact");
-```
-
-When a visitor posts `email` and `message` to `/api/contact`, the CRM validates the fields and saves the message in PostgreSQL. Your client can read, search and archive it in `/admin/inbox`.
-
-[Mount the Inbox](packages/crm/docs/routing/next-integration.md#mount-the-inbox) / [Share CMS Access](packages/crm/docs/auth/share-cms-access.md) / [React Without Next.js](packages/crm/docs/routing/react-integration.md)
-
-## How the Packages Fit Together
-
-The CMS runs in a Next.js app. The CRM and Analytics use standard Web requests and responses with a React admin. They can share a PostgreSQL connection pool and a session. Each owns its tables and migrations.
-
-Use one [PostgreSQL database per site](packages/core/docs/postgres/pools-and-migrations.md#private-database-access) and [private image storage](packages/cms/docs/media/local-development.md). Upgrading an existing site? Review [online database upgrades](packages/core/docs/postgres/pools-and-migrations.md#online-upgrades) and [moving public uploads to private storage](packages/cms/docs/media/migrate-to-private.md) before deploying.
-
-- [Core](packages/core/docs/README.md) provides admin authentication, request guards, connection pooling and migrations.
-- [UI](packages/ui/docs/README.md) provides the React components, layout, language and theme used by every product.
-- [Analytics](packages/analytics/docs/README.md) counts unique visitors and page views of approved pages after consent. [Share Sign-In and Connections](packages/analytics/docs/setup/shared-access.md) adds it to an existing admin.
+Review [database connections and upgrades](packages/core/docs/postgres/pools-and-migrations.md), [private image storage](packages/cms/docs/media/local-development.md), [migrating existing uploads](packages/cms/docs/media/migrate-to-private.md) and [analytics retention and costs](packages/analytics/docs/operations/retention-and-costs.md).
 
 ## Contributing
 

@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { CalendarRangeIcon } from "lucide-react";
+import { CalendarRangeIcon, RefreshCwIcon } from "lucide-react";
+import { Spinner } from "@7ovr/ui/spinner";
 import { Button } from "@7ovr/ui/button";
 import { Input } from "@7ovr/ui/input";
 import {
@@ -21,11 +22,13 @@ export function RangeFilter({
   data,
   busy,
   onChange,
+  onRefresh,
 }: {
   view: View;
   data: Report;
   busy: boolean;
   onChange: (next: View) => void;
+  onRefresh: () => void;
 }) {
   const t = useCopy();
   const [custom, setCustom] = useState(view.range === "custom");
@@ -48,39 +51,51 @@ export function RangeFilter({
   const valid = validCustomRange(from, to, { min: data.retainedFrom, max: data.today });
   const label = t("Date range", "Zakres dat");
   return (
-    <div className="flex min-w-0 flex-wrap items-end gap-2">
-      <Select
-        items={items}
-        value={custom ? "custom" : view.range}
-        disabled={busy}
-        onValueChange={(value) => {
-          if (value === "custom") {
-            setFrom(data.range.from);
-            setTo(data.range.to);
-            setCustom(true);
-            return;
-          }
-          const preset = rangePresets.find((item) => item === value);
-          if (preset) {
-            setCustom(false);
-            onChange({ ...view, range: preset, from: "", to: "", page: 1 });
-          }
-        }}
-      >
-        <SelectTrigger aria-label={label} className="min-w-44 max-sm:flex-1">
-          <CalendarRangeIcon aria-hidden="true" className="text-muted-foreground" />
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent alignItemWithTrigger={false}>
-          <SelectGroup>
-            {items.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+    <div className="flex min-w-0 flex-wrap items-center justify-center gap-2 max-sm:w-full">
+      <div className="flex min-w-0 items-center gap-2">
+        <Select
+          items={items}
+          value={custom ? "custom" : view.range}
+          disabled={busy}
+          onValueChange={(value) => {
+            if (value === "custom") {
+              setFrom(data.range.from);
+              setTo(data.range.to);
+              setCustom(true);
+              return;
+            }
+            const preset = rangePresets.find((item) => item === value);
+            if (preset) {
+              setCustom(false);
+              onChange({ ...view, range: preset, from: "", to: "", page: 1 });
+            }
+          }}
+        >
+          <SelectTrigger aria-label={label} className="min-w-44 max-sm:flex-1">
+            <CalendarRangeIcon aria-hidden="true" className="text-muted-foreground" />
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent alignItemWithTrigger={false}>
+            <SelectGroup>
+              {items.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t("Refresh", "Odśwież")}
+          title={t("Refresh", "Odśwież")}
+          disabled={busy}
+          onClick={onRefresh}
+        >
+          {busy ? <Spinner /> : <RefreshCwIcon aria-hidden="true" />}
+        </Button>
+      </div>
       {custom && (
         <form
           className="flex min-w-0 flex-wrap items-end gap-2 max-sm:w-full"
