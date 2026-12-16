@@ -250,7 +250,6 @@ interface ReportRow {
 }
 
 interface SavedReport {
-  key: string;
   snapshot: string;
   data: ReportRow;
 }
@@ -261,10 +260,11 @@ interface ReportResult extends StorageMeasurement {
 }
 
 export function createReportReader() {
-  let saved: SavedReport | undefined;
+  // Keep a few recent ranges for comparisons. PostgreSQL still validates every reuse.
+  const recent = new Map<string, SavedReport>();
   return async (client: PoolClient, request: ReportRequest) => {
     const key = JSON.stringify(request);
-    const previous = saved?.key === key ? saved : undefined;
+    const previous = recent.get(key);
     const order = orders[request.sort](request.direction === "asc" ? "ASC" : "DESC");
     const { rows } = await client.query<ReportResult>(
       `WITH version AS MATERIALIZED (
@@ -317,8 +317,11 @@ FROM measured CROSS JOIN version`,
     const result = rows[0];
     const row = result?.data ?? (result?.snapshot === previous?.snapshot ? previous?.data : null);
     if (!result || !row) throw new Error("Missing report");
-    if (result.data && result.snapshot)
-      saved = { key, snapshot: result.snapshot, data: result.data };
+    if (result.snapshot) {
+      recent.delete(key);
+      recent.set(key, { snapshot: result.snapshot, data: row });
+      if (recent.size > 4) recent.delete(recent.keys().next().value!);
+    }
     return {
       totals: { visitors: row.visitors, views: row.views },
       days: row.days,

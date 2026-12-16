@@ -25,9 +25,11 @@ The second loads about 1.1 million rows over 365 days with 300 paths. It measure
 
 ## Repeat Reports
 
-Each Analytics instance keeps the last report's aggregate counts, page list and gap markers in memory. It keeps no visitor IDs in this copy. Every request still requires authorization and a database query. The query checks storage and compares the [PostgreSQL transaction snapshot](https://www.postgresql.org/docs/17/functions-info.html#FUNCTIONS-PG-SNAPSHOT) in the same statement that calculates the report. An identical request on the same instance and unchanged snapshot skips the expensive aggregation. A database error fails the request.
+Each Analytics instance keeps up to four recently used reports in memory. These contain aggregate counts, page lists and gap markers without visitor IDs. For example, you can compare the last year with today and return to the yearly report without a second full scan when the database is unchanged.
 
-Expect a fresh calculation after writes, even unrelated CMS or CRM writes, on another instance, on a read replica or when the date range, sorting or pagination changes. This optimization reduces query work on quiet sites. It adds no tables, writes, background tasks or services. A dashboard request can still wake Neon, and each accepted page view still writes to PostgreSQL.
+Every stats request still requires authorization. The database checks storage and compares the [PostgreSQL transaction snapshot](https://www.postgresql.org/docs/17/functions-info.html#FUNCTIONS-PG-SNAPSHOT) in the same statement that calculates the report. Reuse requires the same query, instance and snapshot. Writes, including unrelated CMS or CRM changes, can invalidate the snapshot. A read replica always recalculates. A database error fails the request.
+
+Sorting, paging and using Back or Forward within the same complete page list stay in the browser. Refresh, changing the date range and paging through a server-paginated list send a request and can wake Neon. The benchmark reports the time to return to a range after looking at its last day separately from an immediate repeat.
 
 ## Storage Budget
 
@@ -49,7 +51,7 @@ PostgreSQL keeps the file space of deleted rows. After `analytics-prune`, `pg_to
 
 Above 80%, daily rows are the larger of PostgreSQL's live row statistic and the row count saved by the last VACUUM or ANALYZE. A table that was never vacuumed or analyzed counts as fully used. Live row statistics restart from zero after crash recovery, a failover, `pg_stat_reset()` or a host restart that discards them, so a large table could otherwise look almost empty after one new row. Taking the larger number keeps the budget conservative.
 
-The budget state follows the used estimate, so collection resumes after pruning without `VACUUM FULL`. Pruning lowers the live row statistic at once. The saved row count drops when the cleanup run finishes and runs `ANALYZE analytics_daily` once, or when autovacuum processes the table. If you delete rows by hand, run `ANALYZE analytics_daily` afterwards. ANALYZE needs the table owner, usually the role that ran `analytics-migrate`. With another role PostgreSQL skips it with a warning and the estimate waits for autovacuum. The dashboard and warnings show both numbers. The estimate is approximate, so leave headroom in your database plan.
+The budget state follows the used estimate, so collection resumes after pruning without `VACUUM FULL`. Pruning lowers the live row statistic at once. The saved row count drops when the cleanup run finishes and runs `ANALYZE analytics_daily` once, or when autovacuum processes the table. If you delete rows by hand, run `ANALYZE analytics_daily` afterwards. ANALYZE needs the table owner, usually the role that ran `analytics-migrate`. With another role PostgreSQL skips it with a warning and the estimate waits for autovacuum. The storage badge below the Pages table shows estimated use against the budget. Hover over it, tap it or focus it and press Enter to see allocated space. The estimate is approximate, so leave headroom in your database plan.
 
 ## Limits at a Glance
 

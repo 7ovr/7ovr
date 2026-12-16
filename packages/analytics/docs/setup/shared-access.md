@@ -39,7 +39,8 @@ Pass the same verified pool from `connect()` in `@7ovr/core/postgres` to every f
 Mount the dashboard at `/admin/analytics` with the same `basePath` as the other products.
 
 - On the analytics page, render `<Admin basePath="/admin" navigation={<><CollectionLinks /><FolderLinks unread={false} /></>} />` with `CollectionLinks` from `@7ovr/cms/admin` and `FolderLinks` from `@7ovr/crm/admin`. `unread={false}` keeps plain links, so an open dashboard never polls the inbox count. Requires `@7ovr/crm` 0.0.2 or later.
-- On the CMS and CRM pages, add `<AnalyticsLink />` from `@7ovr/analytics/admin` to their `navigation`. Pass `basePath` for a custom mount.
+- On the CMS page, put `<AnalyticsLink />` after `<FolderLinks />` in `navigation`. Import `AnalyticsLink` from `@7ovr/analytics/admin`. Pass `basePath` for a custom mount.
+- On the CRM page, use `<Admin basePath="/admin" navigation={<CollectionLinks />} afterFolders={<AnalyticsLink />} />` to keep Reports below Folders. On CRM 0.0.2, include both links in `navigation` until you upgrade.
 
 Each admin page keeps its own stylesheet import.
 

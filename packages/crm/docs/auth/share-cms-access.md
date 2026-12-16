@@ -18,6 +18,7 @@ For a shared sidebar, mount the CMS at `/admin`, `/admin/pages` and `/admin/post
 
 - On the CMS page, import `FolderLinks` from `@7ovr/crm/admin` and render `<Admin basePath="/admin" navigation={<FolderLinks />} />`. The Inbox badge fetches the unread count on mount, on return to the tab and once a minute while visible. Pass `unread={false}` for plain links without requests.
 - On the CRM page, import `CollectionLinks` from `@7ovr/cms/admin` and render `<Admin basePath="/admin" navigation={<CollectionLinks />} />`. If the site only has pages, pass `collections={["pages"]}` to `CollectionLinks`.
+- With Analytics installed, pass `afterFolders={<AnalyticsLink />}` to the CRM admin. Import `AnalyticsLink` from `@7ovr/analytics/admin`. This keeps Collections, Folders and Reports in the same order on every screen.
 - For a custom mount, pass the same `basePath` to the admin and the links.
 
 For single-page installs, keep the existing routes.

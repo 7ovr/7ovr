@@ -33,7 +33,7 @@ const request = {
   budgetBytes: 250 * 1048576,
 };
 
-test("a reader reuses only one matching report, with fresh storage and a verified snapshot", async () => {
+test("a reader verifies snapshots and refreshes storage across four recent reports", async () => {
   const read = createReportReader();
   const tokens = [];
   let snapshot = "v1";
@@ -64,7 +64,9 @@ test("a reader reuses only one matching report, with fresh storage and a verifie
   await read(client, { ...request, offset: 25 });
   await read(client, request);
   await createReportReader()(client, request);
-  assert.deepEqual(tokens, [null, "v1", "v1", null, null, null]);
+  assert.deepEqual(tokens, [null, "v1", "v1", null, "v2", null]);
+  for (const offset of [50, 75, 100, 0, 25]) await read(client, { ...request, offset });
+  assert.deepEqual(tokens.slice(-5), [null, null, null, "v2", null]);
   await assert.rejects(
     read({ query: async () => ({ rows: [{ snapshot: "v3", data: null }] }) }, request),
     /Missing report/,
@@ -116,8 +118,9 @@ test(
             },
           };
           const first = await read(observed, query);
+          await read(observed, { ...query, from: today });
           const repeat = await read(observed, query);
-          assert.deepEqual(calculated, [true, false]);
+          assert.deepEqual(calculated, [true, true, false]);
           assert.deepEqual(repeat, first);
           return first;
         },
@@ -128,8 +131,6 @@ test(
     await writer.query("UPDATE analytics_daily SET views = views + 1");
     const updated = await readPair();
     assert.deepEqual(updated.totals, { visitors: 30, views: 75 });
-    await readPair({ ...range, offset: 25 });
-    await readPair();
     await writer.query("CREATE TABLE unrelated_write (id int); DROP TABLE unrelated_write");
     await readPair();
   },

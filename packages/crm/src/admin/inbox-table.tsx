@@ -3,6 +3,9 @@ import { TableToolbar, TableToolbarFilters } from "@7ovr/ui/table-toolbar";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  ChevronsUpDownIcon,
   UsersIcon,
   InboxIcon,
   ListFilterIcon,
@@ -17,11 +20,25 @@ import {
 import { Badge } from "@7ovr/ui/badge";
 import { Button } from "@7ovr/ui/button";
 import { WorkspaceContent } from "@7ovr/ui/workspace";
-import { ListTable, TableBody, TableCell, ListTableHeader, ListTableRow } from "@7ovr/ui/table";
+import {
+  ListTable,
+  TableBody,
+  TableCell,
+  TableHead,
+  ListTableHeader,
+  ListTableRow,
+} from "@7ovr/ui/table";
 import { SortableTableHead, TableSort } from "@7ovr/ui/table-sort";
 import { TablePagination } from "@7ovr/ui/pagination";
 import { TableActions } from "@7ovr/ui/table-actions";
-import { DropdownMenuItem, DropdownMenuSeparator } from "@7ovr/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuGroup,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "@7ovr/ui/dropdown-menu";
 import { EmptyState, EmptyTableRow } from "@7ovr/ui/empty-state";
 import { Spinner } from "@7ovr/ui/spinner";
 import { pageSizes, type Listing, type Mutation, type Sort } from "@/contract";
@@ -182,6 +199,17 @@ export function InboxTable({
     ? ["name", "email", "submissions", "received"]
     : ["form", page.contact ? "message" : "submission", "received", "status"];
   const headers = columns.map((key) => ({ key, label: labels[key] }));
+  const contactLabel = t("Contact", "Kontakt");
+  const contactSort =
+    page.sort.column === "name" || page.sort.column === "email" ? page.sort.column : undefined;
+  const ContactIcon = !contactSort
+    ? ChevronsUpDownIcon
+    : page.sort.direction === "asc"
+      ? ChevronUpIcon
+      : ChevronDownIcon;
+  function sortBy(column: Sort["column"], descending: boolean) {
+    go({ ...page, ...firstPage, sort: { column, direction: descending ? "desc" : "asc" } });
+  }
   const currentPage = page.number;
   return (
     <WorkspaceContent>
@@ -248,16 +276,14 @@ export function InboxTable({
             column={page.sort.column}
             descending={page.sort.direction === "desc"}
             disabled={busy}
-            onChange={(column, desc) =>
-              go({ ...page, ...firstPage, sort: { column, direction: desc ? "desc" : "asc" } })
-            }
+            onChange={sortBy}
           />
         }
       />
       <div className="min-w-0 lg:border-y">
         <ListTable data-collection={directory ? "contacts" : "submissions"} className="table-fixed">
           <colgroup>
-            <col className="w-1/5" />
+            {!directory && <col className="w-1/5" />}
             <col />
             {directory && <col className="w-32" />}
             <col className="w-52" />
@@ -265,7 +291,54 @@ export function InboxTable({
             <col className="w-20" />
           </colgroup>
           <ListTableHeader actionsLabel={t("Actions", "Akcje")}>
+            {directory && (
+              <TableHead
+                scope="col"
+                aria-sort={
+                  !contactSort
+                    ? undefined
+                    : page.sort.direction === "asc"
+                      ? "ascending"
+                      : "descending"
+                }
+              >
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        disabled={busy}
+                        variant="ghost"
+                        size="sm"
+                        className="px-0 font-semibold"
+                      />
+                    }
+                  >
+                    {contactLabel}
+                    {contactSort && (
+                      <span className="text-muted-foreground"> · {labels[contactSort]}</span>
+                    )}
+                    <ContactIcon aria-hidden="true" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    <DropdownMenuGroup>
+                      {(["name", "email"] as const).map((field) => (
+                        <DropdownMenuItem
+                          key={field}
+                          onClick={() =>
+                            sortBy(field, contactSort === field && page.sort.direction === "asc")
+                          }
+                        >
+                          {labels[field]}
+                          {contactSort === field && <ContactIcon aria-hidden="true" />}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </TableHead>
+            )}
             {headers.map(({ key, label }) => {
+              if (directory && (key === "name" || key === "email")) return null;
               const direction = page.sort.column === key ? page.sort.direction : undefined;
               return (
                 <SortableTableHead
@@ -273,13 +346,7 @@ export function InboxTable({
                   label={label}
                   direction={direction}
                   disabled={busy}
-                  onClick={() =>
-                    go({
-                      ...page,
-                      ...firstPage,
-                      sort: { column: key, direction: direction === "asc" ? "desc" : "asc" },
-                    })
-                  }
+                  onClick={() => sortBy(key, direction === "asc")}
                 />
               );
             })}
@@ -299,21 +366,14 @@ export function InboxTable({
                 }
                 onClick={() => open(entry)}
               >
-                {directory ? (
-                  <TableCell
-                    mobileLabel={labels.name}
-                    className="font-medium wrap-anywhere whitespace-normal"
-                  >
-                    <bdi>{entry.contactName || "–"}</bdi>
-                  </TableCell>
-                ) : (
+                {!directory && (
                   <TableCell mobileLabel={labels.form}>
                     <FormBadge label={entry.label} />
                   </TableCell>
                 )}
                 <TableCell
                   mobileLabel={
-                    directory ? labels.email : page.contact ? labels.message : labels.submission
+                    directory ? contactLabel : page.contact ? labels.message : labels.submission
                   }
                 >
                   <Button
@@ -337,15 +397,14 @@ export function InboxTable({
                       <span className="min-w-0 wrap-anywhere">
                         <span
                           className={
-                            !directory && !entry.read && !entry.archived
+                            directory || (!entry.read && !entry.archived)
                               ? "font-semibold"
                               : undefined
                           }
                         >
-                          <bdi>{directory ? entry.preview : senderLabel(entry)}</bdi>
+                          <bdi>{senderLabel(entry)}</bdi>
                         </span>
-                        {!directory &&
-                          entry.contactName &&
+                        {entry.contactName &&
                           entry.senderEmail &&
                           entry.contactName !== entry.senderEmail && (
                             <span className="font-normal text-muted-foreground max-lg:mt-0.5 max-lg:block max-lg:text-[0.8125rem]">
@@ -383,7 +442,7 @@ export function InboxTable({
               </ListTableRow>
             ))}
             {!data.items.length && (
-              <EmptyTableRow columns={5}>
+              <EmptyTableRow columns={directory ? 4 : 5}>
                 <EmptyInbox
                   page={page}
                   reset={() =>

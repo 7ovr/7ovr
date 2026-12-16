@@ -1,6 +1,6 @@
 {
   "name": "@7ovr/crm",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Typed forms and a private submission inbox for Next.js sites.",
   "license": "MIT",
   "repository": {
