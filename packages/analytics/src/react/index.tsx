@@ -74,11 +74,14 @@ export interface ConsentCopy {
   active?: string;
   close: string;
   error: string;
+  pending?: string;
 }
 
 export const consentCopy: Record<"en" | "pl", ConsentCopy> = {
   en: {
     title: "Visit statistics",
+    pending:
+      "Counting has stopped. We’ll retry removing this browser’s data when you reconnect or return.",
     description:
       "With your permission, we use a cookie with a random ID to count visits. We record which pages this browser views, on which days and how often. We don’t store your IP address. You can change your choice at any time.",
     accept: "Allow",
@@ -91,6 +94,8 @@ export const consentCopy: Record<"en" | "pl", ConsentCopy> = {
   },
   pl: {
     title: "Statystyki odwiedzin",
+    pending:
+      "Zliczanie zostało zatrzymane. Ponowimy próbę usunięcia danych po odzyskaniu połączenia lub przy kolejnej wizycie.",
     description:
       "Za Twoją zgodą używamy pliku cookie z losowym identyfikatorem. Zapisujemy, które strony wyświetla ta przeglądarka, w jakie dni i ile razy. Nie zapisujemy Twojego adresu IP. Decyzję możesz zmienić w każdej chwili.",
     accept: "Zezwól",
@@ -371,6 +376,7 @@ export function ConsentPanel({
         </>,
         { id: id + "text" },
       )}
+      {consent.pending && part("error", "p", text.pending, { role: "status" })}
       {consent.failed && part("error", "p", text.error, { role: "alert" })}
       {part(
         "actions",

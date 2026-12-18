@@ -18,7 +18,13 @@ const forms = defineForms({
     },
   },
 });
-const crm = createCrm(forms);
+const crm = createCrm(forms, { retentionMonths: { contact: 12 } });
+export type RejectsUnknownRetentionForm = Assert<
+  "missing" extends Parameters<typeof crm.purgeExpired>[0] ? false : true
+>;
+export type RejectsUnknownRetentionPolicy = Assert<
+  "missing" extends keyof NonNullable<CrmOptions<typeof forms>["retentionMonths"]> ? false : true
+>;
 export const POST: (request: Request) => Promise<Response> = crm.submit("contact");
 export const valid: BrowserValues<typeof forms.newsletter> = {
   email: "reader@example.com",

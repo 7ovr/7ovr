@@ -206,6 +206,28 @@ export async function checkAnalytics(origin, password, screenshots) {
       data: { password },
     });
     assert.equal(login.status(), 200);
+    const cleared = await (
+      await context.request.get(origin + "/api/analytics/stats?preset=7d")
+    ).json();
+    assert.deepEqual(cleared.totals, { visitors: 0, views: 0 });
+    // Seed a separate consenting browser for the dashboard checks.
+    for (const paths of [
+      ["/", "/en", "/wpis", "/", "/en", "/"],
+      ["/en", "/en", "/en"],
+    ]) {
+      const viewer = await browser.newContext({ userAgent });
+      try {
+        const tab = await viewer.newPage();
+        for (const [index, path] of paths.entries()) {
+          const counted = tab.waitForResponse((r) => r.url().endsWith("/api/analytics/view"));
+          await tab.goto(origin + path);
+          if (index === 0) await tab.getByRole("button", { name: /^(Zezwól|Allow)$/ }).click();
+          assert.equal((await counted).status(), 204);
+        }
+      } finally {
+        await viewer.close();
+      }
+    }
     const report = await (
       await context.request.get(origin + "/api/analytics/stats?preset=7d")
     ).json();

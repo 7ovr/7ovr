@@ -125,7 +125,12 @@ test("nothing is sent before consent and the decision is stored without an ident
   assert.equal(await client.grant(), true);
   await flush();
   assert.deepEqual(views(env.requests), ["/"]);
-  assert.deepEqual(Object.keys(saved(env)).sort(), ["changedAt", "decision", "expiresAt"]);
+  assert.deepEqual(Object.keys(saved(env)).sort(), [
+    "changedAt",
+    "decision",
+    "expiresAt",
+    "version",
+  ]);
   assert.equal(saved(env).decision, "granted");
   for (const { init } of env.requests) {
     assert.equal(init.referrerPolicy, "no-referrer");
@@ -443,7 +448,10 @@ test("other tabs, failed saves and server expiry update the visible state", asyn
   client.track(home);
   await flush();
   assert.equal(client.getSnapshot().decision, null);
-  env.store.set(key, JSON.stringify({ decision: "granted", expiresAt: Date.now() - 1 }));
+  env.store.set(
+    key,
+    JSON.stringify({ decision: "granted", version: 1, expiresAt: Date.now() - 1 }),
+  );
   env.fire("storage", { key: null });
   assert.equal(client.getSnapshot().decision, null);
   env.store.set(key, "{not json");
@@ -542,7 +550,10 @@ test("a stale consent-required answer does not clear a newer grant", async () =>
   const release = env.hold("POST /view");
   client.track(home);
   await flush();
-  env.store.set(key, JSON.stringify({ decision: "granted", expiresAt: Date.now() + 5000 }));
+  env.store.set(
+    key,
+    JSON.stringify({ decision: "granted", version: 1, expiresAt: Date.now() + 5000 }),
+  );
   release();
   await flush();
   assert.equal(client.getSnapshot().decision, "granted");
@@ -729,9 +740,9 @@ test("no identifier survives a failed withdrawal, a grant while collection is of
   assert.equal(saved(env).pending, true);
   assert.deepEqual(consents(env.requests), ["POST", "DELETE", "DELETE"]);
   env.state.fail.clear();
-  assert.equal(await client.grant(), true);
+  assert.equal(await client.grant(), false);
   assert.equal(env.jar.id, null);
-  assert.equal(saved(env).decision, "granted");
+  assert.equal(saved(env).decision, "denied");
   const [, , , removal, inactive] = env.requests.filter((r) => r.url.endsWith("/consent"));
   assert.ok(removal.method === "DELETE" && inactive.method === "POST");
   assert.ok(inactive.started > removal.settled);
@@ -744,11 +755,11 @@ test("no identifier survives a failed withdrawal, a grant while collection is of
   reloaded.start();
   reloaded.track(news);
   await flush();
-  assert.equal(reloaded.getSnapshot().decision, null);
-  assert.equal(env.store.has(key), false);
+  assert.equal(reloaded.getSnapshot().decision, "denied");
+  assert.equal(saved(env).pending, false);
   assert.equal(await reloaded.grant(), true);
   await flush();
-  assert.deepEqual(sent(env.requests), ["/@v1", "/news@null", "/news@v2"]);
+  assert.deepEqual(sent(env.requests), ["/@v1", "/news@v2"]);
 });
 
 test("a pending cleanup cannot erase a later valid grant", async () => {
@@ -775,7 +786,10 @@ test("a pending cleanup cannot erase a later valid grant", async () => {
 
 test("a stored pause applies to a page tracked before start, as React runs child effects first", async () => {
   const env = browser();
-  env.store.set(key, JSON.stringify({ decision: "granted", expiresAt: Date.now() + 86400000 }));
+  env.store.set(
+    key,
+    JSON.stringify({ decision: "granted", version: 1, expiresAt: Date.now() + 86400000 }),
+  );
   env.session.set(key + ":paused", String(Date.now() + 60000));
   const client = createAnalyticsClient();
   client.track(home);
@@ -820,7 +834,10 @@ test("a hidden tab that missed the grant event rechecks consent when shown", asy
   const client = createAnalyticsClient();
   client.start();
   client.track(home);
-  env.store.set(key, JSON.stringify({ decision: "granted", expiresAt: Date.now() + 86400000 }));
+  env.store.set(
+    key,
+    JSON.stringify({ decision: "granted", version: 1, expiresAt: Date.now() + 86400000 }),
+  );
   tab.show();
   await flush();
   assert.deepEqual(views(env.requests), ["/"]);
@@ -840,18 +857,48 @@ test("denial or expiry while hidden stops the deferred view and refreshes stale 
   assert.deepEqual(views(env.requests), []);
   assert.equal(client.getSnapshot().decision, "denied");
   tab.hide();
-  env.store.set(key, JSON.stringify({ decision: "granted", expiresAt: Date.now() - 1 }));
+  env.store.set(
+    key,
+    JSON.stringify({ decision: "granted", version: 1, expiresAt: Date.now() - 1 }),
+  );
   tab.show();
   await flush();
   assert.deepEqual(views(env.requests), []);
   assert.equal(client.getSnapshot().decision, null);
-  env.store.set(key, JSON.stringify({ decision: "granted", expiresAt: Date.now() + 86400000 }));
+  env.store.set(
+    key,
+    JSON.stringify({ decision: "granted", version: 1, expiresAt: Date.now() + 86400000 }),
+  );
   env.fire("storage", { key });
   await flush();
   assert.deepEqual(views(env.requests), ["/"]);
-  env.store.set(key, JSON.stringify({ decision: "granted", expiresAt: Date.now() - 1 }));
+  env.store.set(
+    key,
+    JSON.stringify({ decision: "granted", version: 1, expiresAt: Date.now() - 1 }),
+  );
   client.track(news);
   await flush();
   assert.equal(client.getSnapshot().decision, null);
   assert.deepEqual(views(env.requests), ["/"]);
+});
+
+test("a new notice requires fresh permission but preserves refusals", async () => {
+  const env = browser();
+  const original = createAnalyticsClient();
+  await original.grant();
+  const updated = createAnalyticsClient({ consentVersion: 2 });
+  updated.start();
+  updated.track(news);
+  assert.equal(updated.getSnapshot().decision, null);
+  assert.deepEqual(sent(env.requests), []);
+  await updated.grant();
+  assert.equal(saved(env).version, 2);
+  assert.equal(
+    JSON.parse(env.requests.findLast((r) => r.url.endsWith("/consent")).body).version,
+    2,
+  );
+  await updated.deny();
+  const newer = createAnalyticsClient({ consentVersion: 3 });
+  newer.start();
+  assert.equal(newer.getSnapshot().decision, "denied");
 });

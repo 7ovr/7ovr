@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { connect } from "@7ovr/core/postgres";
-import { bounded, createReportReader, migrate, recordView } from "../dist/postgres.js";
+import {
+  bounded,
+  createReportReader,
+  migrate,
+  recordView,
+  visitorDigest,
+} from "../dist/postgres.js";
 
 const database = process.argv[2] ?? process.env.ANALYTICS_BENCHMARK_DATABASE_URL;
 if (!database)
@@ -91,8 +97,8 @@ try {
   );
   let started = performance.now();
   await pool.query(
-    `INSERT INTO analytics_daily(day, views, path_id, visitor)
-     SELECT DISTINCT ON (day, path_id, visitor) day, views, path_id, visitor FROM (
+    `INSERT INTO analytics_daily(day, views, path_id, visitor, granted_at, consent_version)
+     SELECT DISTINCT ON (day, path_id, visitor) day, views, path_id, visitor, day::timestamptz AS granted_at, 1 FROM (
        SELECT (now() AT TIME ZONE 'UTC')::date - d AS day, 1 + floor(power(random(), 4) * 4)::int AS views,
          1 + floor(power(random(), 2) * $3)::int AS path_id,
          CASE WHEN random() < 0.3
@@ -196,7 +202,10 @@ try {
   for (const [mode, write] of [
     [
       "bounded transaction",
-      (view) => bounded(pool, Date.now() + 2000, (client) => recordView(client, view, [])),
+      (view) =>
+        bounded(pool, Date.now() + 2000, (client) => recordView(client, view, []), {
+          visitorLock: { digest: view.digest },
+        }),
     ],
     [
       "single statement",
@@ -225,6 +234,10 @@ try {
                 ? "00000000-0000-4000-8000-00000000000" + (next % 10)
                 : randomUUID(),
           };
+          view.digest = visitorDigest(view.visitor);
+          view.grantedAt = Math.floor(Date.now() / 1000);
+          view.version = 1;
+          view.expires = view.grantedAt + 86400;
           const begin = performance.now();
           await write(view);
           latencies.push(performance.now() - begin);

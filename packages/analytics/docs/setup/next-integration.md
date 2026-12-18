@@ -67,9 +67,9 @@ export const POST = analytics.consentHandler;
 export const DELETE = analytics.consentHandler;
 ```
 
-The view handler checks the method, origin, `Sec-Fetch-Site`, content type, consent cookie, 1 KB body limit, request schema and signed page before querying PostgreSQL. Rejected, prefetched, bot and disabled views skip the database. Consent requests never use the database. Decline can send `DELETE` to clear a cookie even if the stored preference is missing.
+The view handler checks the method, origin, `Sec-Fetch-Site`, content type, consent cookie, 1 KB body limit, request schema and signed page before querying PostgreSQL. Rejected, prefetched, bot and disabled views skip the database. Granting and declining without an identifier skip PostgreSQL. Withdrawing with a valid identifier erases linked views in a bounded transaction. Decline can send `DELETE` to clear a cookie even if the stored preference is missing.
 
-Successful collection returns `204`, overload can return `429`, and database failures can return `503`. The client never retries a view. When collection is off, the storage budget is full or the database fails, the response tells the browser to pause. Each server instance admits four concurrent database operations by default, including at most two reports. Withdrawal works even without a configured secret. Timeouts and storage checks are described in [Retention and Costs](../operations/retention-and-costs.md#database-failures-and-incomplete-days).
+Successful collection returns `204`, overload can return `429`, and database failures can return `503`. The client never retries a view. When collection is off, the storage budget is full or the database fails, the response tells the browser to pause. Each server instance admits four concurrent database operations by default, including at most two reports. Keep the signing secret and origin configured for withdrawal, even when counting is disabled. Timeouts and storage checks are described in [Retention and Costs](../operations/retention-and-costs.md#database-failures-and-incomplete-days).
 
 If a proxy or middleware matcher runs on every path, exclude `api/` as the CMS matcher already does.
 
@@ -175,6 +175,6 @@ Pass `brand` for your logo, `defaultLanguage="pl"` for Polish and `navigation` f
 2. Choose Allow. One `view` request returns `204`, and the browser has an HttpOnly cookie named `__Host-7ovr-analytics` on HTTPS or `7ovr-analytics` on localhost.
 3. Reload twice, visit another approved page and go back. Each load or navigation sends one request.
 4. Open `/admin/analytics` and sign in. Today shows one unique visitor and the page views you made.
-5. Reopen the panel from your settings link and choose Decline. A `DELETE` request clears the cookie and later navigations send nothing.
+5. Reopen the panel from your settings link and choose Decline. A successful `DELETE` clears the cookie and erases linked visits. Refresh the dashboard and verify that the counts dropped. Later navigations send nothing.
 
 [Share Sign-In and Connections](shared-access.md) / [Vercel Firewall](../operations/vercel-firewall.md) / [Retention and Costs](../operations/retention-and-costs.md)

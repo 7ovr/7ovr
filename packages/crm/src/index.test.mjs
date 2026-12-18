@@ -751,3 +751,77 @@ test("shared inboxes pass the CMS authorization to other products", async () => 
     ["/x", "POST"],
   ]);
 });
+
+test("retention needs an explicit per-form policy and validates cleanup options", async () => {
+  const crm = createCrm(forms);
+  await assert.rejects(crm.purgeExpired("contact", { apply: true }), /retentionMonths/);
+  for (const retentionMonths of [
+    { other: 1 },
+    { contact: 0 },
+    { contact: 1.5 },
+    { contact: "12" },
+    null,
+  ]) {
+    assert.throws(() => createCrm(forms, { retentionMonths }));
+  }
+});
+
+test(
+  "inbox retention uses last contact, protects projects and leaves other forms alone",
+  { skip: !database },
+  async (t) => {
+    const options = await isolated(t, true);
+    const { pool } = options;
+    const crm = createCrm(forms, {
+      ...options,
+      authorizeAdmin: async () => {},
+      retentionMonths: { contact: 12 },
+    });
+    async function add(email, age, form = "contact") {
+      return (
+        await pool.query(
+          "INSERT INTO crm_submissions(form,label,answers,created_at) VALUES ($1,'Test',$2,now()-$3::interval) RETURNING id",
+          [form, JSON.stringify([{ name: "email", label: "Email", value: email }]), age],
+        )
+      ).rows[0].id;
+    }
+    const act = async (id, action) =>
+      assert.equal((await crm.adminHandler(post({ id, action }))).status, 200);
+    const read = async (id) =>
+      (
+        await crm.adminHandler(new Request(origin + "/admin?id=" + id, { headers: { origin } }))
+      ).json();
+    const project = await add("client@test.com", "13 months");
+    await act(project, "hold");
+    await act(project, "archive");
+    assert.equal((await read(project)).retentionHold, true);
+    await pool.query(
+      "UPDATE crm_submissions SET archived_at=now()-interval '10 days' WHERE id=$1",
+      [project],
+    );
+    assert.equal((await crm.purgeArchived({ olderThanDays: 1, apply: true })).deleted, 0);
+    const old = await add("returning@test.com", "15 months");
+    await add("RETURNING@test.com", "11 months");
+    const replied = await add("external@test.com", "14 months");
+    await act(replied, "contacted");
+    assert.ok((await read(replied)).lastContactAt);
+    await add("expired@test.com", "1 day", "newsletter");
+    await add("expired@test.com", "13 months");
+    await add("other@test.com", "14 months");
+    await assert.rejects(crm.purgeExpired("newsletter", { apply: true }));
+    await assert.rejects(crm.purgeExpired("contact", { apply: "true" }));
+    await assert.rejects(crm.purgeExpired("contact", { limit: 0 }));
+    assert.deepEqual(await crm.purgeExpired("contact"), { matched: 2, deleted: 0, more: false });
+    assert.deepEqual(await crm.purgeExpired("contact", { apply: true, limit: 1 }), {
+      matched: 1,
+      deleted: 1,
+      more: true,
+    });
+    assert.equal((await crm.purgeExpired("contact", { apply: true })).deleted, 1);
+    assert.equal((await pool.query("SELECT 1 FROM crm_submissions")).rowCount, 5);
+    assert.equal((await read(old)).id, old);
+    await act(project, "release");
+    assert.equal((await crm.purgeExpired("contact", { apply: true })).deleted, 1);
+    assert.equal((await crm.purgeExpired("contact", { apply: true })).deleted, 0);
+  },
+);

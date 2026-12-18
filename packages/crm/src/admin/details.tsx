@@ -165,6 +165,47 @@ export function Submission({
           </Badge>
         </div>
         <dl className="divide-y border-y max-lg:border max-lg:bg-card max-lg:[&>div]:px-3 max-lg:[&>div]:py-3 max-lg:[&_dd]:text-right max-lg:[&_dt]:text-[0.8125rem] [&>div]:grid [&>div]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] [&>div]:items-baseline [&>div]:gap-4 [&>div]:py-4 [&_dt]:font-medium [&_dt]:wrap-anywhere [&_dt]:text-muted-foreground [&_dd]:wrap-anywhere">
+          {item.retentionMonths && (
+            <div>
+              <dt>{t("Automatic deletion", "Automatyczne usuwanie")}</dt>
+              <dd className="space-y-2">
+                <p>
+                  {item.retentionHold
+                    ? t("This message is protected", "Ta wiadomość jest chroniona")
+                    : t(
+                        `After ${item.retentionMonths} months without contact`,
+                        `Po ${item.retentionMonths} mies. bez kontaktu`,
+                      )}
+                </p>
+                {item.lastContactAt && (
+                  <p>
+                    {t("Last external reply", "Ostatnia odpowiedź poza panelem")}{" "}
+                    <Timestamp date={item.lastContactAt} />
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2 max-lg:justify-end">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => action("contacted")}
+                  >
+                    {t("Record reply now", "Odnotuj odpowiedź teraz")}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => action(item.retentionHold ? "release" : "hold")}
+                  >
+                    {item.retentionHold
+                      ? t("Resume auto-delete", "Wznów usuwanie")
+                      : t("Protect message", "Chroń wiadomość")}
+                  </Button>
+                </div>
+              </dd>
+            </div>
+          )}
           <div className="sm:hidden!">
             <dt>{t("Form", "Formularz")}</dt>
             <dd>{item.label}</dd>

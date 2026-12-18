@@ -16,7 +16,7 @@ export const crm = createCrm(
       },
     },
   },
-  { pool, authorizeAdmin: editor.authorizeAdmin },
+  { pool, authorizeAdmin: editor.authorizeAdmin, retentionMonths: { contact: 12 } },
 );
 export const analytics = createAnalytics({
   pool,

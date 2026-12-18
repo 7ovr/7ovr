@@ -192,6 +192,11 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     assert.equal(page.url(), origin + "/admin/inbox");
     await page.getByRole("button", { name: "reader@example.test", exact: true }).click();
     await page.getByText(message, { exact: true }).waitFor();
+    await page.getByText("After 12 months without contact").waitFor();
+    await page.getByRole("button", { name: "Record reply now" }).click();
+    await page.getByText("Last external reply", { exact: false }).waitFor();
+    await page.getByRole("button", { name: "Protect message" }).click();
+    await page.getByText("This message is protected").waitFor();
     assert.equal(await page.locator("dd strong").count(), 0);
     assert.equal((await getInbox()).unread, 0);
     await page.getByRole("button", { name: "Archive", exact: true }).click();
@@ -209,6 +214,9 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
       true,
     );
+    await page.getByText("This message is protected").waitFor();
+    await page.getByRole("button", { name: "Resume auto-delete" }).click();
+    await page.getByText("After 12 months without contact").waitFor();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await page.getByRole("button", { name: "Delete submission", exact: true }).click();
     await page.getByText("No archived submissions").waitFor();
