@@ -292,6 +292,10 @@ function Inbox({
   function mutate(entry: Entry, action: Mutation["action"]) {
     void run(async () => {
       await change({ id: entry.id, action });
+      if (action === "hold" || action === "release" || action === "contacted") {
+        setItem(await readSubmission(entry.id));
+        return;
+      }
       if (page.contact && action === "delete") {
         await load(
           page.contact.id === entry.id

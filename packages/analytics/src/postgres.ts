@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import type { Grant } from "@/signing";
 import { adminMigration } from "@7ovr/core/auth";
 import {
   openDatabase,
@@ -28,6 +30,17 @@ CREATE TABLE analytics_gaps (
   reason text NOT NULL CHECK (reason IN ('overloaded', 'unavailable', 'storage')),
   PRIMARY KEY (day, reason)
 );`,
+  },
+  {
+    name: "002-consent.sql",
+    sql: `ALTER TABLE analytics_daily
+      ADD COLUMN granted_at timestamptz,
+      ADD COLUMN consent_version integer;
+    CREATE TABLE analytics_revoked (
+      digest bytea PRIMARY KEY,
+      expires_at timestamptz NOT NULL
+    );
+    CREATE INDEX analytics_revoked_expiry ON analytics_revoked(expires_at);`,
   },
 ];
 
@@ -90,13 +103,14 @@ export function acquire(pool: Pool, deadline: number, hold?: HoldWork): Promise<
 export interface BoundedOptions {
   hold?: HoldWork;
   readOnly?: boolean;
+  visitorLock?: { digest: Buffer; exclusive?: boolean };
 }
 
 export async function bounded<T>(
   pool: Pool,
   deadline: number,
   work: (client: PoolClient) => Promise<T>,
-  { readOnly = false, hold }: BoundedOptions = {},
+  { readOnly = false, hold, visitorLock }: BoundedOptions = {},
 ): Promise<T> {
   const client = await acquire(pool, deadline, hold);
   const statementMs = Math.floor(deadline - Date.now());
@@ -113,8 +127,15 @@ export async function bounded<T>(
   const transaction = (async () => {
     let discard = false;
     try {
+      // Lock before taking the write statement's READ COMMITTED snapshot.
+      // Only a signed 32-bit integer enters this simple-protocol batch. A hash
+      // collision just serializes unrelated visitors, never selects their rows.
+      const isolation = visitorLock ? " ISOLATION LEVEL READ COMMITTED" : "";
+      const lock = visitorLock
+        ? `; SELECT pg_advisory_xact_lock${visitorLock.exclusive ? "" : "_shared"}(715721, ${visitorLock.digest.readInt32BE()})`
+        : "";
       await client.query(
-        `BEGIN${readOnly ? " READ ONLY" : ""}; SET LOCAL statement_timeout = ${statementMs}`,
+        `BEGIN${isolation}${readOnly ? " READ ONLY" : ""}; SET LOCAL statement_timeout = ${statementMs}${lock}`,
       );
       const result = await work(client);
       await client.query("COMMIT");
@@ -155,15 +176,54 @@ function gapColumns(gaps: readonly Gap[]) {
 const insertGaps = (includeStorage: boolean) => `gaps AS (
   INSERT INTO analytics_gaps(day, reason)
   SELECT * FROM unnest($4::date[], $5::text[])
-  ${includeStorage ? "UNION ALL SELECT $1::date, 'storage' FROM measured WHERE used >= $6::float8" : ""}
+  ${includeStorage ? "UNION ALL SELECT $1::date, 'storage' FROM measured WHERE used >= $10::float8" : ""}
   ON CONFLICT DO NOTHING
 )`;
 
-interface View {
+export function visitorDigest(visitor: string) {
+  return createHash("sha256").update(visitor).digest();
+}
+
+export async function eraseVisitor(pool: Pool, grant: Grant, hold: HoldWork) {
+  const digest = visitorDigest(grant.visitor);
+  return bounded(
+    pool,
+    Date.now() + 7500,
+    async (client) => {
+      // A lost response can be retried without another scan. The marker and
+      // deletion commit together, even when withdrawal wins the first-view race.
+      const marker = await client.query(
+        "INSERT INTO analytics_revoked (digest, expires_at) VALUES ($1,to_timestamp($2)) ON CONFLICT DO NOTHING",
+        [digest, grant.expires],
+      );
+      if (marker.rowCount)
+        await client.query("DELETE FROM analytics_daily WHERE visitor=$1", [grant.visitor]);
+    },
+    { hold, visitorLock: { digest, exclusive: true } },
+  );
+}
+
+interface View extends Grant {
   day: string;
   path: string;
-  visitor: string;
+  digest: Buffer;
 }
+
+function viewParams(view: View, gaps: readonly Gap[]) {
+  return [
+    view.day,
+    view.path,
+    view.visitor,
+    ...gapColumns(gaps),
+    view.digest,
+    view.grantedAt,
+    view.version,
+    view.expires,
+  ];
+}
+
+const permitted =
+  "clock_timestamp() < to_timestamp($9) AND NOT EXISTS (SELECT 1 FROM analytics_revoked WHERE digest=$6)";
 
 const resolvePath = (allowed: string) => `existing AS (
   SELECT id FROM analytics_paths WHERE path = $2 AND ${allowed}
@@ -172,26 +232,26 @@ const resolvePath = (allowed: string) => `existing AS (
   ON CONFLICT (path) DO UPDATE SET path = excluded.path RETURNING id
 )`;
 
-const upsert = `INSERT INTO analytics_daily AS daily (day, views, path_id, visitor)
-SELECT $1::date, 1, id, $3::uuid FROM (SELECT id FROM existing UNION ALL SELECT id FROM created) target
-ON CONFLICT (day, path_id, visitor) DO UPDATE SET views = daily.views + 1
+const upsert = `INSERT INTO analytics_daily AS daily (day, views, path_id, visitor, granted_at, consent_version)
+SELECT $1::date, 1, id, $3::uuid, to_timestamp($7), $8::int FROM (SELECT id FROM existing UNION ALL SELECT id FROM created) target
+ON CONFLICT (day, path_id, visitor) DO UPDATE SET views = daily.views + 1,
+  granted_at = excluded.granted_at, consent_version = excluded.consent_version
 WHERE daily.views < 2147483647`;
 
 export async function recordView(client: PoolClient, view: View, gaps: readonly Gap[]) {
-  const pending = gaps.length > 0;
   await client.query(
-    `WITH ${pending ? insertGaps(false) + "," : ""} ${resolvePath("true")} ${upsert}`,
-    [view.day, view.path, view.visitor, ...(pending ? gapColumns(gaps) : [])],
+    `WITH ${insertGaps(false)}, ${resolvePath(permitted)} ${upsert}`,
+    viewParams(view, gaps),
   );
 }
 
-export const estimatedRowBytes = 110;
+export const estimatedRowBytes = 126;
 export const nearBudget = 0.8;
 
 const measured = (budget: string) => `sizes AS MATERIALIZED (
   SELECT pg_total_relation_size('analytics_daily'::regclass)::float8 AS daily,
     (pg_total_relation_size('analytics_paths'::regclass)
-      + pg_total_relation_size('analytics_gaps'::regclass))::float8 AS other
+      + pg_total_relation_size('analytics_gaps'::regclass) + pg_total_relation_size('analytics_revoked'::regclass))::float8 AS other
 ), measured AS (
   SELECT daily + other AS allocated, CASE WHEN daily + other < ${budget}::float8 * ${nearBudget}
     THEN daily + other ELSE other + least(daily, ${estimatedRowBytes} *
@@ -213,10 +273,10 @@ export async function recordMeasuredView(
   budgetBytes: number,
 ): Promise<StorageMeasurement> {
   const { rows } = await client.query<StorageMeasurement>(
-    `WITH ${measured("$6")}, ${insertGaps(true)},
-${resolvePath("(SELECT used < $6::float8 FROM measured)")}, recorded AS (${upsert})
+    `WITH ${measured("$10")}, ${insertGaps(true)},
+${resolvePath(permitted + " AND (SELECT used < $10::float8 FROM measured)")}, recorded AS (${upsert})
 SELECT allocated, used FROM measured`,
-    [view.day, view.path, view.visitor, ...gapColumns(gaps), budgetBytes],
+    [...viewParams(view, gaps), budgetBytes],
   );
   const row = rows[0];
   if (!row) throw new Error("Missing storage measurement");
@@ -409,6 +469,7 @@ export async function purgeBefore(
   ),
   batch AS (SELECT ctid FROM eligible ORDER BY day LIMIT $2),
   removed AS (DELETE FROM analytics_daily WHERE ctid IN (SELECT ctid FROM batch) RETURNING path_id),
+  expired AS (DELETE FROM analytics_revoked WHERE expires_at <= now()),
   old_gaps AS (DELETE FROM analytics_gaps WHERE day < $1::date RETURNING 1)
 SELECT (SELECT count(*) FROM removed)::int AS matched, (SELECT count(*) FROM old_gaps)::int AS gaps,
   coalesce((SELECT array_agg(DISTINCT path_id) FROM removed), '{}') AS candidates,

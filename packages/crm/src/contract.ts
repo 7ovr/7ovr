@@ -24,7 +24,16 @@ export type Sort = {
 };
 export const mutation = z.strictObject({
   id: z.uuid(),
-  action: z.enum(["read", "unread", "archive", "restore", "delete"]),
+  action: z.enum([
+    "read",
+    "unread",
+    "archive",
+    "restore",
+    "delete",
+    "hold",
+    "release",
+    "contacted",
+  ]),
 });
 export type Mutation = z.infer<typeof mutation>;
 export const search = z.strictObject({
@@ -59,7 +68,12 @@ export const summary = z.object({
   read: z.boolean(),
   archived: z.boolean(),
 });
-export const detail = summary.extend({ answers: z.array(answer) });
+export const detail = summary.extend({
+  answers: z.array(answer),
+  retentionMonths: z.number().optional(),
+  retentionHold: z.boolean().optional(),
+  lastContactAt: z.iso.datetime().nullable().optional(),
+});
 export type Detail = z.infer<typeof detail>;
 export const listing = z.object({
   forms: z.array(z.object({ name: z.string(), label: z.string() })),

@@ -75,13 +75,20 @@ const directory = {
   },
 };
 
+const retention = {
+  name: "003-retention.sql",
+  sql: `ALTER TABLE crm_submissions
+    ADD COLUMN retention_hold boolean NOT NULL DEFAULT false,
+    ADD COLUMN last_contact_at timestamptz(3);`,
+};
+
 export async function migrate(
   source: string | Pool,
   options: { sharedAuth?: boolean; progress?: (message: string) => void } = {},
 ) {
   const { pool, close } = openDatabase(source);
   try {
-    await runMigrations(pool, "crm", [initial, directory], options.progress);
+    await runMigrations(pool, "crm", [initial, directory, retention], options.progress);
     if (!options.sharedAuth) await runMigrations(pool, "crm_auth", [adminMigration("crm")]);
   } finally {
     await close();
@@ -422,8 +429,10 @@ function paginate(rows: Row[], unread: number, pageSize: PageSize) {
 }
 
 export async function get(pool: Pool, id: string, emailFields: Record<string, string[]>) {
-  const result = await pool.query<Row & { answers: Answer[] }>(
-    `SELECT ${columns},answers,sender_name AS "contactName",${contactEmail("$2")} AS "senderEmail" FROM crm_submissions WHERE id=$1`,
+  const result = await pool.query<
+    Row & { answers: Answer[]; retentionHold: boolean; lastContactAt: Date | null }
+  >(
+    `SELECT ${columns},answers,retention_hold AS "retentionHold",last_contact_at AS "lastContactAt",sender_name AS "contactName",${contactEmail("$2")} AS "senderEmail" FROM crm_submissions WHERE id=$1`,
     [id, JSON.stringify(emailFields)],
   );
   return result.rows[0];
@@ -431,6 +440,9 @@ export async function get(pool: Pool, id: string, emailFields: Record<string, st
 
 export async function change(pool: Pool, command: Mutation) {
   const statements = {
+    hold: "UPDATE crm_submissions SET retention_hold=true WHERE id=$1",
+    release: "UPDATE crm_submissions SET retention_hold=false WHERE id=$1",
+    contacted: "UPDATE crm_submissions SET last_contact_at=clock_timestamp() WHERE id=$1",
     read: "UPDATE crm_submissions SET is_read=true WHERE id=$1",
     unread: "UPDATE crm_submissions SET is_read=false WHERE id=$1",
     archive:
@@ -461,7 +473,7 @@ export async function purgeArchived(
     typeof apply !== "boolean"
   )
     throw new RangeError("Invalid archive cleanup policy");
-  const eligible = `SELECT id FROM crm_submissions WHERE archived AND
+  const eligible = `SELECT id FROM crm_submissions WHERE archived AND NOT retention_hold AND
     archived_at < now() - $1::int * interval '24 hours' ORDER BY archived_at,id LIMIT $2`;
   const result = await pool.query(
     apply
@@ -471,4 +483,48 @@ export async function purgeArchived(
     [olderThanDays, limit],
   );
   return { matched: result.rows.length, deleted: apply ? result.rows.length : 0 };
+}
+
+export interface RetentionCleanup {
+  limit?: number;
+  apply?: boolean;
+}
+
+// Contact history groups by the first configured sender address, within one
+// form. A missing address must never group unrelated submissions together.
+export async function purgeExpired(
+  pool: Pool,
+  emailFields: Record<string, string[]>,
+  form: string,
+  months: number,
+  { limit = 100, apply = false }: RetentionCleanup,
+) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000 || typeof apply !== "boolean")
+    throw new RangeError("Invalid retention cleanup policy");
+  const latest = "greatest(created_at,last_contact_at)";
+  // Add months to the contact time (including leap-day and month-end clamping).
+  const due =
+    "((" +
+    latest +
+    " AT TIME ZONE 'UTC') + make_interval(months => $3::int)) AT TIME ZONE 'UTC' <= now()";
+  const eligible = `SELECT s.id FROM crm_submissions s
+      CROSS JOIN LATERAL (SELECT ${contactEmail("$1")} AS sender) who
+      WHERE s.form=$2 AND NOT s.retention_hold AND ${due}
+        AND (who.sender IS NULL OR NOT EXISTS (
+          SELECT 1 FROM crm_submissions recent
+          WHERE recent.form=$2
+            AND recent.email_candidates @> jsonb_build_array(jsonb_build_object('value',who.sender))
+            AND ${contactEmail("$1")}=who.sender AND NOT (${due})
+        ))
+      ORDER BY s.created_at,s.id LIMIT $4::int + 1`;
+  const result = await pool.query<{ matched: number; more: boolean }>(
+    `WITH candidates AS MATERIALIZED (${eligible} ${apply ? "FOR UPDATE OF s SKIP LOCKED" : ""}),
+      batch AS (SELECT id FROM candidates LIMIT $4)
+      ${apply ? ", removed AS (DELETE FROM crm_submissions WHERE id IN (SELECT id FROM batch) RETURNING id)" : ""}
+    SELECT (SELECT count(*) FROM ${apply ? "removed" : "batch"})::int AS matched,
+      (SELECT count(*) FROM candidates)>$4 AS more`,
+    [JSON.stringify(emailFields), form, months, limit],
+  );
+  const { matched, more } = result.rows[0]!;
+  return { matched, deleted: apply ? matched : 0, more };
 }

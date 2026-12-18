@@ -4,13 +4,13 @@ Analytics keeps one row per day, page and consenting browser in `analytics_daily
 
 ## Estimate Storage
 
-Rows per day are roughly consenting visitors multiplied by the distinct pages each one opens. A row takes about 100 to 110 bytes including its primary key index.
+Rows per day are roughly consenting visitors multiplied by the distinct pages each one opens. Plan for about 126 bytes per row including receipt fields and the primary key index. These are estimates. Allow extra space for PostgreSQL overhead, paths, gaps and revocation markers.
 
 | Consenting visitors per day | Pages each | Rows per year | Approximate size |
 | --------------------------- | ---------- | ------------- | ---------------- |
-| 200                         | 3          | 220,000       | 24 MB            |
-| 1,000                       | 3          | 1.1 million   | 120 MB           |
-| 2,000                       | 3          | 2.2 million   | 240 MB           |
+| 200                         | 3          | 220,000       | 28 MB            |
+| 1,000                       | 3          | 1.1 million   | 139 MB           |
+| 2,000                       | 3          | 2.2 million   | 277 MB           |
 
 Two developer benchmarks run against a disposable database. Neither touches live data.
 
@@ -19,7 +19,7 @@ pnpm --filter @7ovr/analytics benchmark <disposable database URL>
 pnpm --filter @7ovr/analytics benchmark:report <disposable database URL>
 ```
 
-The first compares path storage designs. On PostgreSQL 17 with 538,000 rows, the integer dictionary used 101 bytes per row, a hashed 64-bit path key 128 bytes and an inline pathname 167 bytes.
+The first compares path storage designs. Before consent receipts were added, on PostgreSQL 17 with 538,000 rows, the integer dictionary used 101 bytes per row, a hashed 64-bit path key 128 bytes and an inline pathname 167 bytes.
 
 The second loads about 1.1 million rows over 365 days with 300 paths. It measures the first report and repeated reads separately and times writes. For each preset and one custom range it checks the report against separate reference queries: range totals, every day including empty ones, the number of pages and the visitors and views of each listed page. The first report counts distinct visitors for the range, each day and each page directly from daily rows. These counts stay exact across arbitrary date ranges.
 
@@ -44,10 +44,10 @@ Sorting, paging and using Back or Forward within the same complete page list sta
 
 PostgreSQL keeps the file space of deleted rows. After `analytics-prune`, `pg_total_relation_size` stays the same, and VACUUM marks the space for reuse by new rows instead of returning it. Analytics therefore reports two numbers.
 
-| Number              | Meaning                                                                                                                                             |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Allocated**       | Space PostgreSQL holds for the three tables, including free space left by deleted rows.                                                             |
-| **Used** (estimate) | Below 80% of the budget, the allocated size. Above it, daily rows multiplied by 110 bytes, plus the path and gap tables, never more than allocated. |
+| Number              | Meaning                                                                                                                                                         |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Allocated**       | Space PostgreSQL holds for the four tables, including free space left by deleted rows.                                                                          |
+| **Used** (estimate) | Below 80% of the budget, the allocated size. Above it, daily rows multiplied by 126 bytes, plus the path, gap and revocation tables, never more than allocated. |
 
 Above 80%, daily rows are the larger of PostgreSQL's live row statistic and the row count saved by the last VACUUM or ANALYZE. A table that was never vacuumed or analyzed counts as fully used. Live row statistics restart from zero after crash recovery, a failover, `pg_stat_reset()` or a host restart that discards them, so a large table could otherwise look almost empty after one new row. Taking the larger number keeps the budget conservative.
 
@@ -55,16 +55,16 @@ The budget state follows the used estimate, so collection resumes after pruning 
 
 ## Limits at a Glance
 
-| Limit                    | Default                                                   | Notes                                                                                                                                                     |
-| ------------------------ | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| View budget              | 2 seconds, `timeouts.collectionMs` from 100 to 10,000     | Each write includes pool wait and transaction. A follower can also wait for one shared storage check.                                                     |
-| Report budget            | 5 seconds, `timeouts.reportMs` from 100 to 30,000         | Authorization, pool wait and query together.                                                                                                              |
-| Request body             | 1 KB with its own time limit                              | Checked before PostgreSQL.                                                                                                                                |
-| Concurrent database work | 4 per instance, `traffic.concurrentRequests` from 1 to 64 | Shared by views and reports. Reports use at most half. Extra requests get `429`.                                                                          |
-| Connections              | The pool's `max`, 10 for pools from `connect()`           | Analytics work stays within the concurrency limit above. Cleanup and standalone sign-in use the same pool.                                                |
-| Storage budget           | 250 MB, `storageBudgetMb`                                 | Soft limit checked every 30 minutes, every 10 above 80%, with backoff when full.                                                                          |
-| Failure pause            | 1 second, doubling to 5 minutes                           | Starts when the failed attempt ends, so a slow timeout still pauses for the full interval.                                                                |
-| Database wake-ups        | Accepted views, dashboard loads and cleanup runs          | No timers, polling or background queries. Consent and filtered views skip PostgreSQL. A storage check can wake the database even if it pauses collection. |
+| Limit                    | Default                                                   | Notes                                                                                                                                                                                                                                                           |
+| ------------------------ | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| View budget              | 2 seconds, `timeouts.collectionMs` from 100 to 10,000     | Each write includes pool wait and transaction. A follower can also wait for one shared storage check.                                                                                                                                                           |
+| Report budget            | 5 seconds, `timeouts.reportMs` from 100 to 30,000         | Authorization, pool wait and query together.                                                                                                                                                                                                                    |
+| Request body             | 1 KB with its own time limit                              | Checked before PostgreSQL.                                                                                                                                                                                                                                      |
+| Concurrent database work | 4 per instance, `traffic.concurrentRequests` from 1 to 64 | Shared by views and reports. Reports use at most half. Extra requests get `429`.                                                                                                                                                                                |
+| Connections              | The pool's `max`, 10 for pools from `connect()`           | Analytics work stays within the concurrency limit above. Cleanup and standalone sign-in use the same pool.                                                                                                                                                      |
+| Storage budget           | 250 MB, `storageBudgetMb`                                 | Soft limit checked every 30 minutes, every 10 above 80%, with backoff when full.                                                                                                                                                                                |
+| Failure pause            | 1 second, doubling to 5 minutes                           | Starts when the failed attempt ends, so a slow timeout still pauses for the full interval.                                                                                                                                                                      |
+| Database wake-ups        | Accepted views, dashboard loads and cleanup runs          | No timers, polling or background queries. Grants, refusals without an ID and filtered views skip PostgreSQL. Withdrawal with a valid cookie can wake the database and scan the daily table. A storage check can wake the database even if it pauses collection. |
 
 ## Database Failures and Incomplete Days
 
@@ -142,7 +142,7 @@ The command stops after the last batch or after `--batches` batches. It exits wi
 
 ## Emergency Switch
 
-Set `ANALYTICS_ENABLED=false` and redeploy, or pass `enabled: false`. The view handler answers `204` with a pause signal without reading the body or touching PostgreSQL, and browsers stop sending views for an hour. `analytics.page()` returns `null`, so pages rendered after the change load no tracker. Static pages built earlier still send a view until they pause. Accepting the panel stores the choice in the browser and deletes any earlier analytics cookie, so an identifier from before a withdrawal can never be counted again. No new cookie is issued while collection is off. When it is enabled again, the first view is answered as missing consent and the panel asks once more, which issues a fresh identifier. Withdrawal keeps working, and the dashboard shows that collection is off.
+Set `ANALYTICS_ENABLED=false` and redeploy, or pass `enabled: false`. The view handler answers `204` with a pause signal without reading the body or touching PostgreSQL, and browsers stop sending views for an hour. `analytics.page()` returns `null`, so pages rendered after the change load no tracker. Static pages built earlier still send a view until they pause. While disabled, the server refuses grants. Omit the new-consent prompt while keeping settings available to existing visitors. Withdrawal keeps working, and the dashboard shows that collection is off.
 
 ## Keep Database Costs Low
 

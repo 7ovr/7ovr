@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { connect } from "@7ovr/core/postgres";
 import { hashAdminPassword } from "@7ovr/core/auth";
@@ -177,7 +177,7 @@ test("collection rejects invalid, disabled or unconsented requests without the d
   }
 });
 
-test("consent issues a fresh host-only identity and withdrawal clears it without the database", async () => {
+test("consent issues a fresh host-only identity and a first refusal avoids the database", async () => {
   const pool = unreachable();
   const analytics = createAnalytics({ pool, origin, secret, consentDays: 30 });
   try {
@@ -192,7 +192,7 @@ test("consent issues a fresh host-only identity and withdrawal clears it without
     const cookie = granted.headers.get("set-cookie");
     assert.match(
       cookie,
-      /^__Host-7ovr-analytics=[0-9a-f-]{36}\.\d+\.[\w-]{22}; Path=\/; Max-Age=2592000; HttpOnly; SameSite=Lax; Secure$/,
+      /^__Host-7ovr-analytics=[0-9a-f-]{36}\.\d+\.\d+\.1\.[\w-]{22}; Path=\/; Max-Age=2592000; HttpOnly; SameSite=Lax; Secure$/,
     );
     const again = await consent(analytics);
     assert.notEqual(again.split(".")[0], cookie.split(".")[0]);
@@ -217,13 +217,9 @@ test("consent issues a fresh host-only identity and withdrawal clears it without
     const paused = await disabled.consentHandler(
       request("/api/analytics/consent", { body: { decision: "granted" } }),
     );
-    assert.equal(paused.status, 200);
-    assert.equal(
-      paused.headers.get("set-cookie"),
-      "__Host-7ovr-analytics=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
-    );
+    assert.equal(paused.status, 503);
+    assert.equal(paused.headers.get("set-cookie"), null);
     assert.equal(paused.headers.get("x-7ovr-analytics"), "paused");
-    assert.ok((await paused.json()).expiresAt > Date.now());
     const previousSite = process.env.SITE_URL;
     const previousSecret = process.env.BETTER_AUTH_SECRET;
     delete process.env.SITE_URL;
@@ -443,7 +439,13 @@ test(
     );
     assert.deepEqual(
       tables.rows.map((row) => row.table_name),
-      ["analytics_daily", "analytics_gaps", "analytics_migrations", "analytics_paths"],
+      [
+        "analytics_daily",
+        "analytics_gaps",
+        "analytics_migrations",
+        "analytics_paths",
+        "analytics_revoked",
+      ],
     );
     const columns = await pool.query(
       `SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
@@ -536,7 +538,7 @@ test(
     );
     assert.deepEqual(
       columns.rows.map((row) => row.column_name),
-      ["day", "views", "path_id", "visitor"],
+      ["day", "views", "path_id", "visitor", "granted_at", "consent_version"],
     );
   },
 );
@@ -1424,3 +1426,170 @@ test("collection admits a bounded number of concurrent requests and honors the t
     await pool.end();
   }
 });
+
+function withdraw(analytics, cookie, headers = {}) {
+  return analytics.consentHandler(
+    request("/api/analytics/consent", { method: "DELETE", headers: { cookie, ...headers } }),
+  );
+}
+
+test(
+  "withdrawal erases only this browser, invalidates cached reports and blocks replay even on another instance",
+  { skip: !database },
+  async (t) => {
+    const { pool, open } = await isolated(t, true);
+    const a = shared(pool),
+      b = shared(open(2), { enabled: false, secret: "n".repeat(40), previousSecret: secret });
+    const first = await consent(a),
+      other = await consent(a);
+    const page = a.page("/");
+    const before = Date.now() - 1000;
+    await view(a, page, first);
+    await view(a, a.page("/other"), first);
+    await view(a, page, other);
+    await pool.query(
+      "UPDATE analytics_daily SET day=day-1 WHERE path_id=(SELECT id FROM analytics_paths WHERE path='/other')",
+    );
+    const proof = await pool.query("SELECT granted_at,consent_version FROM analytics_daily");
+    assert.equal(proof.rowCount, 3);
+    assert.ok(
+      proof.rows.every((row) => row.consent_version === 1 && row.granted_at.getTime() >= before),
+    );
+    assert.deepEqual((await stats(a)).totals, { visitors: 2, views: 3 });
+    assert.equal((await withdraw(b, first, { origin: "https://other.test" })).status, 403);
+    assert.equal((await withdraw(b, first + "x")).status, 204);
+    assert.equal((await pool.query("SELECT 1 FROM analytics_revoked")).rowCount, 0);
+    const response = await withdraw(b, first);
+    assert.equal(response.status, 204);
+    assert.match(response.headers.get("set-cookie"), /Max-Age=0/);
+    assert.equal((await withdraw(b, first)).status, 204);
+    assert.deepEqual((await stats(a)).totals, { visitors: 1, views: 1 });
+    await view(a, page, first);
+    await view(shared(pool), a.page("/replay"), first);
+    assert.equal(
+      (await pool.query("SELECT 1 FROM analytics_paths WHERE path='/replay'")).rowCount,
+      0,
+    );
+    assert.equal((await pool.query("SELECT 1 FROM analytics_daily")).rowCount, 1);
+    assert.equal((await pool.query("SELECT 1 FROM analytics_revoked")).rowCount, 1);
+    await pool.query("UPDATE analytics_revoked SET expires_at=now()-interval '1 second'");
+    await a.purgeExpired({ apply: true });
+    assert.equal((await pool.query("SELECT 1 FROM analytics_revoked")).rowCount, 0);
+  },
+);
+
+test("withdrawal without a connection preserves the lookup cookie and returns a retryable failure", async () => {
+  const pool = unreachable();
+  try {
+    const a = shared(pool);
+    const res = await withdraw(a, await consent(a));
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get("set-cookie"), null);
+  } finally {
+    await pool.end();
+  }
+});
+
+test(
+  "policy revisions fail closed for outdated views and old clients",
+  { skip: !database },
+  async (t) => {
+    const { pool } = await isolated(t, true);
+    const a = shared(pool),
+      b = shared(pool, { consentVersion: 2 });
+    const old = await consent(a);
+    assert.equal(
+      (await view(b, b.page("/"), old)).headers.get("x-7ovr-analytics"),
+      "consent-required",
+    );
+    const post = (version) =>
+      b.consentHandler(request("/consent", { body: { decision: "granted", version } }));
+    assert.equal((await post(1)).status, 409);
+    const current = await post(2);
+    await view(b, b.page("/"), current.headers.get("set-cookie").split(";")[0]);
+    assert.deepEqual((await pool.query("SELECT consent_version FROM analytics_daily")).rows, [
+      { consent_version: 2 },
+    ]);
+    assert.throws(() => shared(pool, { consentVersion: 0 }), /CONSENT_VERSION/);
+  },
+);
+
+for (const eraseFirst of [true, false]) {
+  test(
+    "withdrawal serializes with a racing view, erase first = " + eraseFirst,
+    { skip: !database },
+    async (t) => {
+      const { pool, open } = await isolated(t, true);
+      const a = shared(pool, { timeouts: { collectionMs: 9000 } }),
+        b = shared(open(2));
+      const page = a.page("/race"),
+        cookie = await consent(a);
+      const gate = await open(1).connect();
+      async function blocked(type) {
+        const until = Date.now() + 4000;
+        while (Date.now() < until) {
+          const lock = await gate.query(
+            "SELECT 1 FROM pg_locks WHERE NOT granted AND locktype=$1 AND (relation='analytics_daily'::regclass OR classid=715721)",
+            [type],
+          );
+          if (lock.rowCount) return;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        assert.fail("Missing " + type + " lock");
+      }
+      const write = () => view(a, page, cookie),
+        erase = () => withdraw(b, cookie);
+      const ops = [];
+      try {
+        await gate.query("BEGIN; LOCK TABLE analytics_daily IN ACCESS EXCLUSIVE MODE");
+        ops.push(eraseFirst ? erase() : write());
+        await blocked("relation");
+        ops.push(eraseFirst ? write() : erase());
+        await blocked("advisory");
+      } finally {
+        await gate.query("ROLLBACK");
+        gate.release();
+      }
+      for (const res of await Promise.all(ops)) assert.equal(res.status, 204);
+      assert.equal((await pool.query("SELECT 1 FROM analytics_daily")).rowCount, 0);
+    },
+  );
+}
+
+test(
+  "legacy cookies can erase old history but cannot count, and repeated grants preserve the lookup key",
+  { skip: !database },
+  async (t) => {
+    const { pool } = await isolated(t, true);
+    const a = shared(pool);
+    const id = randomUUID();
+    const expires = Math.floor(Date.now() / 1000) + 3600;
+    const payload = id + "." + expires;
+    const key = createHmac("sha256", secret).update("7ovr-analytics/visitor/v1").digest();
+    const legacy =
+      "__Host-7ovr-analytics=" +
+      payload +
+      "." +
+      createHmac("sha256", key).update(payload).digest("base64url").slice(0, 22);
+    await pool.query(
+      "WITH p AS (INSERT INTO analytics_paths(path) VALUES ('/') RETURNING id) INSERT INTO analytics_daily(day,views,path_id,visitor) SELECT current_date,1,id,$1 FROM p",
+      [id],
+    );
+    assert.equal(
+      (await view(a, a.page("/"), legacy)).headers.get("x-7ovr-analytics"),
+      "consent-required",
+    );
+    const renewed = await a.consentHandler(
+      request("/consent", {
+        headers: { cookie: legacy },
+        body: { decision: "granted", version: 1 },
+      }),
+    );
+    const updated = renewed.headers.get("set-cookie").split(";")[0];
+    assert.ok(updated.startsWith("__Host-7ovr-analytics=" + payload + "."));
+    assert.equal((await pool.query("SELECT 1 FROM analytics_daily")).rowCount, 1);
+    assert.equal((await withdraw(a, legacy)).status, 204);
+    await view(a, a.page("/"), updated);
+    assert.equal((await pool.query("SELECT 1 FROM analytics_daily")).rowCount, 0);
+  },
+);

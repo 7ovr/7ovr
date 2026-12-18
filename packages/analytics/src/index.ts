@@ -19,6 +19,8 @@ import { defaultPreset, localDay, resolveRange, retentionCutoff, validateTimeZon
 import { canonicalPath, excludedPathList, isExcluded } from "@/path";
 import {
   bounded,
+  eraseVisitor,
+  visitorDigest,
   recordMeasuredView,
   purgeBefore,
   createReportReader,
@@ -35,7 +37,8 @@ import {
   signaturePattern,
   signPage,
   verifyPage,
-  verifyVisitor,
+  readGrant,
+  type Grant,
   visitorCookie,
   visitorCookieName,
   type SigningKeys,
@@ -65,6 +68,7 @@ export type AnalyticsOptions = {
   timeZone?: string;
   retentionDays?: number;
   consentDays?: number;
+  consentVersion?: number;
   storageBudgetMb?: number;
   enabled?: boolean;
   excludedPaths?: readonly `/${string}`[];
@@ -120,7 +124,10 @@ const viewInput = z.strictObject({
   path: z.string().min(1).max(512),
   signature: z.string().regex(signaturePattern),
 });
-const consentInput = z.strictObject({ decision: z.literal("granted") });
+const consentInput = z.strictObject({
+  decision: z.literal("granted"),
+  version: z.number().int().positive().default(1),
+});
 
 function empty(status: number, headers: Record<string, string> = {}) {
   return new Response(null, {
@@ -174,6 +181,13 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     3650,
   );
   const consentDays = integerSetting(options.consentDays, "ANALYTICS_CONSENT_DAYS", 365, 1, 400);
+  const consentVersion = integerSetting(
+    options.consentVersion,
+    "ANALYTICS_CONSENT_VERSION",
+    1,
+    1,
+    2147483647,
+  );
   const budgetBytes =
     integerSetting(options.storageBudgetMb, "ANALYTICS_STORAGE_BUDGET_MB", 250, 1, 1048576) *
     1048576;
@@ -293,15 +307,16 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     }
   }
 
-  async function record(day: string, path: string, visitor: string, hold: HoldWork) {
-    const view = { day, path, visitor };
+  async function record(day: string, path: string, grant: Grant, hold: HoldWork) {
+    const view = { day, path, ...grant, digest: visitorDigest(grant.visitor) };
+    const visitorLock = { digest: view.digest };
     let recorded = false;
     const reason = await collector.admit(Date.now(), day, async (gaps) => {
       const measurement = await bounded(
         pool(),
         Date.now() + collectionMs,
         (client) => recordMeasuredView(client, view, gaps, budgetBytes),
-        { hold },
+        { hold, visitorLock },
       );
       recorded = measurement.used < budgetBytes;
       return measurement;
@@ -319,6 +334,7 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
       // Followers share the first check, then get their own bounded write.
       await bounded(pool(), Date.now() + collectionMs, (client) => recordView(client, view, gaps), {
         hold,
+        visitorLock,
       });
       collector.succeeded();
       return empty(204);
@@ -346,12 +362,13 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     if (!isJson(request)) return empty(415);
     if (prefetch(request)) return empty(204);
     const now = Date.now();
-    const visitor = verifyVisitor(
+    const visitor = readGrant(
       signing,
       readCookie(request.headers.get("cookie"), visitorCookieName(secure(site))),
       now,
     );
-    if (!visitor) return empty(204, { [consentSignal]: "consent-required" });
+    if (!visitor || visitor.version !== consentVersion)
+      return empty(204, { [consentSignal]: "consent-required" });
     if (isBot(request.headers.get("user-agent") ?? "")) return empty(204);
     const day = localDay(new Date(now), timeZone);
     const response = await admitView(request, async () => {
@@ -381,7 +398,7 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     return overloaded(response, request, day);
   }
 
-  function withdraw(request: Request) {
+  async function withdraw(request: Request) {
     let site: string | undefined;
     try {
       site = checkOrigin(request);
@@ -390,7 +407,27 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     }
     if (crossSite(request)) return empty(403);
     const https = secure(site ?? new URL(request.url).origin);
-    return empty(204, { "set-cookie": visitorCookie(visitorCookieName(https), "", 0, https) });
+    const name = visitorCookieName(https);
+    const clear = () => empty(204, { "set-cookie": visitorCookie(name, "", 0, https) });
+    const value = readCookie(request.headers.get("cookie"), name);
+    if (!value) return clear();
+    try {
+      if (!site) return empty(503);
+      const grant = readGrant(keys(), value, Date.now());
+      if (!grant) return clear();
+      return await runWork(
+        "view",
+        async (hold) => {
+          await eraseVisitor(pool(), grant, hold);
+          return clear();
+        },
+        () => empty(429),
+      );
+    } catch {
+      // Keep the lookup credential until erasure commits. The browser has
+      // already stopped tracking and will retry on reconnect or the next visit.
+      return empty(503);
+    }
   }
 
   async function consentHandler(request: Request): Promise<Response> {
@@ -409,32 +446,25 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     return admitConsent(request, async () => {
       try {
         const body = await readBody(request, maxBodyBytes, collectionMs);
-        consentInput.parse(JSON.parse(body.toString("utf8")));
+        const input = consentInput.parse(JSON.parse(body.toString("utf8")));
+        if (input.version !== consentVersion) return empty(409);
       } catch (error) {
         if (error instanceof BodyTooLargeError) return empty(413);
         if (error instanceof BodyTimeoutError) return empty(408);
         return empty(400);
       }
-      if (!enabled()) {
-        const response = json({
-          consent: "granted",
-          expiresAt: Date.now() + consentDays * 86400000,
-        });
-        response.headers.set(consentSignal, "paused");
-        response.headers.set(
-          "set-cookie",
-          visitorCookie(visitorCookieName(secure(site)), "", 0, secure(site)),
-        );
-        return response;
-      }
-      const issued = issueVisitor(signing, Date.now(), consentDays);
+      if (!enabled()) return paused(disabledRetrySeconds * 1000, 503);
+      const now = Date.now();
+      const current = readCookie(request.headers.get("cookie"), visitorCookieName(secure(site)));
+      const previous = readGrant(signing, current, now);
+      const issued = issueVisitor(signing, now, consentDays, consentVersion, previous);
       const response = json({ consent: "granted", expiresAt: issued.expiresAt });
       response.headers.set(
         "set-cookie",
         visitorCookie(
           visitorCookieName(secure(site)),
           issued.value,
-          consentDays * 86400,
+          Math.floor(issued.expiresAt / 1000) - Math.floor(now / 1000),
           secure(site),
         ),
       );
@@ -560,6 +590,7 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
       timeZone,
       retentionDays,
       consentDays,
+      consentVersion,
       budgetBytes,
       excludedPaths,
       timeouts: { collectionMs, reportMs },

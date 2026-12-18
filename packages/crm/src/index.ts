@@ -34,6 +34,8 @@ import {
   listContacts,
   removeContact,
   purgeArchived,
+  purgeExpired,
+  type RetentionCleanup,
   type ArchiveCleanup,
   saveSubmission,
   type RateLimit,
@@ -41,14 +43,15 @@ import {
 import { InvalidInput, parseAnswers, readInput } from "@/submission";
 
 export { defineForms, type FormValues, type Form, type Field, type Forms } from "@/forms";
-export { migrate } from "@/postgres";
+export { migrate, type RetentionCleanup } from "@/postgres";
 
 const attempts = z.number().int().positive().max(2147483647);
 const rateLimits = z.strictObject({
   sitePerMinute: attempts.default(60),
   clientPerMinute: attempts.default(5),
 });
-export type CrmOptions = {
+export type CrmOptions<F extends Forms = Forms> = {
+  retentionMonths?: Partial<Record<keyof F & string, number>>;
   rateLimit?: Partial<RateLimit>;
   origin?: string;
   secret?: string;
@@ -70,8 +73,20 @@ function required(value: string | undefined, name: string) {
 
 const cursorSchema = z.tuple([z.iso.datetime(), z.uuid()]);
 
-export function createCrm<const F extends Forms>(definitions: F, options: CrmOptions = {}) {
+export function createCrm<const F extends Forms>(
+  definitions: F,
+  options: CrmOptions<NoInfer<F>> = {},
+) {
   const forms = defineForms(definitions);
+  const retention = new Map<string, number>();
+  if (options.retentionMonths !== undefined) {
+    for (const [form, months] of Object.entries(
+      z.record(z.string(), z.number().int().min(1).max(1200)).parse(options.retentionMonths),
+    )) {
+      if (!Object.hasOwn(forms, form)) throw new RangeError("Unknown retention form");
+      retention.set(form, months);
+    }
+  }
   const admit = createRequestGate("submission", options.traffic);
   const rateLimit = rateLimits.parse(options.rateLimit === undefined ? {} : options.rateLimit);
   if (options.pool !== undefined && options.databaseUrl !== undefined)
@@ -223,7 +238,12 @@ export function createCrm<const F extends Forms>(definitions: F, options: CrmOpt
       if (id !== null) {
         if (search) return json({ error: "invalid_request" }, 400);
         const item = await get(pool(), z.uuid().parse(id), emailFields);
-        return item ? json(item) : json({ error: "not_found" }, 404);
+        if (!item) return json({ error: "not_found" }, 404);
+        const { retentionHold, lastContactAt, ...data } = item;
+        const retentionMonths = retention.get(item.form);
+        return json(
+          retentionMonths ? { ...data, retentionMonths, retentionHold, lastContactAt } : data,
+        );
       }
       const selected = query.get("form") ?? undefined;
       if (selected !== undefined && !Object.hasOwn(forms, selected))
@@ -302,6 +322,11 @@ export function createCrm<const F extends Forms>(definitions: F, options: CrmOpt
   return {
     submit,
     authorizeAdmin,
+    async purgeExpired(form: keyof F & string, policy: RetentionCleanup = {}) {
+      const months = retention.get(form);
+      if (!months) throw new RangeError("Configure retentionMonths for this form before cleanup");
+      return purgeExpired(pool(), emailFields, form, months, policy);
+    },
     purgeArchived: (policy: ArchiveCleanup) => purgeArchived(pool(), policy),
     adminHandler,
     async authHandler(request: Request) {

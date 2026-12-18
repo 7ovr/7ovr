@@ -76,6 +76,27 @@ The limits apply across forms and server instances using the same tables. Invali
 
 Keep a single CRM instance for the site so its forms share a concurrency limit. Configure a trusted proxy and rate-limit each public form path before it reaches the app. You can also pass a `traffic.allow` callback to consult a shared limiter before consuming a request body. [Protect Public Routes](https://unpkg.com/@7ovr/core/dist/docs/security/request-guards.html#protect-public-routes-before-database-access)
 
+## Retain enquiries by last contact
+
+After backing up and running `crm-migrate` with the existing authentication mode, enable only the forms you want to clean up. Existing and new submissions are in scope. Review older records and protect project correspondence **before** the first applied run.
+
+```ts
+const crm = createCrm(forms, {
+  pool,
+  authorizeAdmin: cms.authorizeAdmin,
+  retentionMonths: { contact: 12 },
+});
+
+const preview = await crm.purgeExpired("contact");
+// In an authenticated maintenance job after reviewing the preview
+const batch = await crm.purgeExpired("contact", { apply: true, limit: 100 });
+```
+
+- The default is preview. The result gives `matched`, `deleted` and `more`. Limits range from 1 to 1,000. Run a bounded number of batches and alert if work remains. Locked rows are skipped during deletion and can be picked up on the next run. Schedule this alongside existing daily maintenance to share a database wake-up. No timer runs inside CRM.
+- The configured number of calendar months runs from the latest submission or recorded external contact in UTC. The first configured sender address groups submissions within a form using the same normalized email as Contacts. A row without an address is assessed independently. Another person using the same address can extend the period. Review changes to form email fields before applying cleanup.
+- Inbox, unread and archived messages all qualify. In the message details choose **Record reply now** when corresponding outside CRM. This uses the current server time. CRM cannot read your mailbox. Delete mailbox copies separately and document backup expiry. Choose **Protect message** for each record you need to keep. Protected messages survive both automatic cleanup methods. **Resume auto-delete** restores eligibility using the original contact history. Manual deletion still works.
+- Set reminders before a promised deadline and allow for job delays. This is permanent deletion. Keep a separate retention policy for project records and other legal obligations. Do not mix this schedule with an earlier archive-age rule for the same records.
+
 ## Expire archived submissions
 
 Run `npx crm-migrate` before serving the upgraded CRM. Keep the existing `--shared-auth` flag if you use the CMS session. Back up first. Use a direct PostgreSQL connection or a session pool. The migration role needs the database’s `TEMPORARY` privilege to verify existing indexes. The migration adds columns under a short lock, then fills 500 submissions per batch while new submissions continue. Indexes build concurrently. Rerun the same command after an interruption. Wait for the success message before deploying the updated app. Older binaries cannot run migrations against the new ledger. [Online upgrade and recovery](https://unpkg.com/@7ovr/core/dist/docs/postgres/pools-and-migrations.html#online-upgrades)

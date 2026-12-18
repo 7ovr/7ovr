@@ -5,7 +5,7 @@
 
 ## How It Works
 
-**Visitors choose first.** Nothing is counted until a visitor accepts the consent panel. Accepting issues a random browser identifier in an HttpOnly cookie. Declining, or withdrawing later, stops counting at once.
+**Visitors choose first.** Nothing is counted until a visitor accepts the consent panel. Accepting issues a random browser identifier in an HttpOnly cookie. Declining, or withdrawing later, stops counting at once. Withdrawal with a valid cookie also erases that browser’s recorded visits. Run the new migration before upgrading and review the [privacy guide](https://unpkg.com/@7ovr/analytics/dist/docs/privacy/what-is-counted.html).
 
 **The client sees two numbers.** `/admin/analytics` shows exact unique visitors and page views for any period, per day and per page. There are no events, referrers, devices, IP addresses or fingerprints to configure or explain.
 
