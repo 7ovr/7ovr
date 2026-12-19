@@ -3,9 +3,36 @@ import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { connect } from "@7ovr/core/postgres";
-import { bounded, createReportReader, migrate, refreshStatistics } from "../dist/postgres.js";
+import {
+  bounded,
+  createReportReader,
+  migrate,
+  recordView,
+  refreshStatistics,
+} from "../dist/postgres.js";
 
 const database = process.env.CMS_TEST_DATABASE_URL;
+
+test("regular views only touch the gap table when flushing a missed day", async () => {
+  const calls = [];
+  const client = { query: async (sql, values) => calls.push({ sql, values }) };
+  const view = {
+    day: "2026-01-02",
+    path: "/",
+    visitor: "id",
+    digest: Buffer.alloc(32),
+    grantedAt: 1,
+    version: 2,
+    expires: 3,
+  };
+  await recordView(client, [view], []);
+  await recordView(client, [view], [["2026-01-01", "unavailable"]]);
+  assert.equal(calls.length, 2);
+  assert.doesNotMatch(calls[0].sql, /analytics_gaps|unnest/);
+  assert.match(calls[1].sql, /INSERT INTO analytics_gaps/);
+  assert.deepEqual(calls[1].values, [...calls[0].values, ["2026-01-01"], ["unavailable"]]);
+  for (const { sql } of calls) assert.match(sql, /analytics_revoked/);
+});
 
 test("a skipped ANALYZE is not reported as refreshed and leaves no listeners on the shared client", async () => {
   const client = new EventEmitter();

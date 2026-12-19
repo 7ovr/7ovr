@@ -199,20 +199,34 @@ try {
   console.table(report);
 
   const ingestion = [];
-  for (const [mode, write] of [
-    [
-      "bounded transaction",
-      (view) =>
-        bounded(pool, Date.now() + 2000, (client) => recordView(client, view, []), {
-          visitorLock: { digest: view.digest },
-        }),
-    ],
+  const writeBatch = (views) =>
+    bounded(pool, Date.now() + 2000, (client) => recordView(client, views, []), {
+      visitorLock: () => views.map((view) => view.digest),
+    });
+  const input = Array.from({ length: upserts }, (_, i) => {
+    const visitor =
+      Math.random() < 0.3 ? "00000000-0000-4000-8000-00000000000" + (i % 10) : randomUUID();
+    const grantedAt = Math.floor(Date.now() / 1000);
+    return {
+      day: today,
+      path: "/page-" + (1 + Math.floor(Math.random() ** 2 * pathCount)),
+      visitor,
+      digest: visitorDigest(visitor),
+      grantedAt,
+      version: 1,
+      expires: grantedAt + 86400,
+    };
+  });
+  for (const [mode, batchSize, write] of [
+    ["bounded transaction", 1, writeBatch],
+    ["full batches", concurrency, writeBatch],
     [
       "single statement",
-      async (view) => {
+      1,
+      async (views) => {
         const client = await pool.connect();
         try {
-          await recordView(client, view, []);
+          await recordView(client, views, []);
         } finally {
           client.release();
         }
@@ -223,33 +237,25 @@ try {
     let next = 0;
     const begun = performance.now();
     await Promise.all(
-      Array.from({ length: concurrency }, async () => {
+      Array.from({ length: concurrency / batchSize }, async () => {
         while (next < upserts) {
-          next++;
-          const view = {
-            day: today,
-            path: "/page-" + (1 + Math.floor(Math.random() ** 2 * pathCount)),
-            visitor:
-              Math.random() < 0.3
-                ? "00000000-0000-4000-8000-00000000000" + (next % 10)
-                : randomUUID(),
-          };
-          view.digest = visitorDigest(view.visitor);
-          view.grantedAt = Math.floor(Date.now() / 1000);
-          view.version = 1;
-          view.expires = view.grantedAt + 86400;
+          const batch = input.slice(next, next + batchSize);
+          next += batch.length;
           const begin = performance.now();
-          await write(view);
+          await write(batch);
           latencies.push(performance.now() - begin);
         }
       }),
     );
     ingestion.push({
       mode,
+      transactions: latencies.length,
       "views/s": Math.round(upserts / ((performance.now() - begun) / 1000)),
       "p50 ms": +median(latencies).toFixed(2),
       "p99 ms": +percentile(latencies, 0.99).toFixed(2),
     });
+    const total = await pool.query("SELECT sum(views)::float8 AS views FROM analytics_daily");
+    assert.equal(total.rows[0].views, rows[0].views + ingestion.length * upserts);
   }
   console.table(ingestion);
 } finally {

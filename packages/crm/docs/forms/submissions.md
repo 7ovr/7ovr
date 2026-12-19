@@ -70,7 +70,7 @@ export const crm = createCrm(forms, {
 });
 ```
 
-The limits apply across forms and server instances using the same tables. Invalid answers, duplicates and spam traps consume attempts. Requests blocked by the client limit do not use up the site allowance. These settings leave admin login limits unchanged. If you have no trusted address source, only the site limit applies.
+The limits apply across forms and server instances using the same tables. Invalid answers and duplicates consume attempts. The origin, traffic and concurrency checks run before the bounded body read. Malformed bodies and filled spam traps skip PostgreSQL entirely. Requests blocked by the client limit do not use up the site allowance. These settings leave admin login limits unchanged. If you have no trusted address source, only the site limit applies.
 
 ## Protect public endpoints
 

@@ -63,6 +63,39 @@ test("shared forms follow the CMS origin fallback before admission", async () =>
   }
 });
 
+test("spam traps and malformed bodies never check out PostgreSQL connections", async () => {
+  const pool = connect("postgresql://test@127.0.0.1:1/none");
+  let checkouts = 0;
+  pool.connect = async () => {
+    checkouts++;
+    throw new Error("offline");
+  };
+  pool.query = pool.connect;
+  try {
+    const crm = createCrm(forms, { pool, origin, secret: randomBytes(32).toString("hex") });
+    const send = crm.submit("contact");
+    const trapped = await send(post({ _website: "spam" }));
+    assert.equal(trapped.status, 202);
+    assert.deepEqual(await trapped.json(), { accepted: true });
+    const redirect = await crm.submit("contact", { successPath: "/thanks" })(
+      post("_website=spam", { headers: { "content-type": "application/x-www-form-urlencoded" } }),
+    );
+    assert.equal(redirect.status, 303);
+    assert.equal(redirect.headers.get("location"), origin + "/thanks");
+    assert.equal((await send(post("{"))).status, 400);
+    assert.equal((await send(post({ _website: "x".repeat(33000) }))).status, 413);
+    assert.equal(
+      (await send(post({ _website: "x" }, { headers: { origin: "https://other.test" } }))).status,
+      403,
+    );
+    assert.equal(checkouts, 0);
+    assert.equal((await send(post(payload))).status, 503);
+    assert.equal(checkouts, 1);
+  } finally {
+    await pool.end();
+  }
+});
+
 async function isolated(t, sharedAuth, empty = false) {
   const schema = "crm_test_" + randomBytes(12).toString("hex");
   const owner = connect(database);
@@ -364,6 +397,8 @@ test(
     const config = { ...options, rateLimit: { sitePerMinute: 3, clientPerMinute: 1 } };
     const handle = (ip, form = "contact") =>
       createCrm(forms, { ...config, clientAddress: () => ip }).submit(form);
+    assert.equal((await handle("192.0.2.1")(post({ _website: "spam" }))).status, 202);
+    assert.equal((await options.pool.query("SELECT * FROM crm_limits")).rowCount, 0);
     assert.equal((await handle("192.0.2.1")(post(payload))).status, 202);
     assert.equal(
       (await handle("::ffff:192.0.2.1", "newsletter")(post({ email, consent: true }))).status,

@@ -137,6 +137,16 @@ test("collection rejects invalid, disabled or unconsented requests without the d
         204,
       ],
       ["bot", () => view(analytics, page, cookie, { "user-agent": "Googlebot/2.1" }), 204],
+      [
+        "mixed purpose",
+        () => view(analytics, page, cookie, { "sec-purpose": "other", purpose: "prefetch" }),
+        204,
+      ],
+      [
+        "combined purpose",
+        () => view(analytics, page, cookie, { purpose: "other, Prerender" }),
+        204,
+      ],
       ["empty agent", () => view(analytics, page, cookie, { "user-agent": "" }), 204],
       ["too large", () => view(analytics, { ...page, extra: "x".repeat(1100) }, cookie), 413],
       ["invalid json", () => view(analytics, "{", cookie), 400],
@@ -324,6 +334,14 @@ test("speculative and cancelled reports skip the database", async () => {
       const response = await analytics.adminHandler(new Request(url, { headers }));
       assert.equal(response.status, 204);
       assert.equal(response.headers.get("cache-control"), "private, no-store");
+    }
+    for (const query of [
+      "?pageSize=7",
+      "?from=2001-01-01&to=2001-01-01",
+      "?from=9999-12-31&to=9999-12-31",
+    ]) {
+      const invalid = await analytics.adminHandler(new Request(url + query));
+      assert.equal(invalid.status, 400);
     }
     assert.equal(calls, 0);
     const get = () => analytics.adminHandler(new Request(url, { signal: controller.signal }));
@@ -544,14 +562,18 @@ test(
 );
 
 test(
-  "concurrent first views of a new page share one dictionary entry",
+  "concurrent first batches across instances share one dictionary entry",
   { skip: !database },
   async (t) => {
     const { pool } = await isolated(t, true);
-    const analytics = shared(pool, { traffic: { concurrentRequests: 64 } });
-    const page = analytics.page("/launch");
-    const cookies = await Promise.all(Array.from({ length: 24 }, () => consent(analytics)));
-    const results = await Promise.all(cookies.map((cookie) => view(analytics, page, cookie)));
+    const instances = Array.from({ length: 6 }, () => shared(pool));
+    const page = instances[0].page("/launch");
+    const cookies = await Promise.all(
+      Array.from({ length: 24 }, (_, index) => consent(instances[index % instances.length])),
+    );
+    const results = await Promise.all(
+      cookies.map((cookie, index) => view(instances[index % instances.length], page, cookie)),
+    );
     assert.deepEqual(new Set(results.map((r) => r.status)), new Set([204]));
     const counts = await pool.query(
       "SELECT (SELECT count(*) FROM analytics_paths)::int AS paths, (SELECT count(*) FROM analytics_daily)::int AS rows",
@@ -937,7 +959,7 @@ for (const cleanupFirst of [true, false]) {
 }
 
 test(
-  "the first view shares one transaction with storage, concurrent views count once each",
+  "simultaneous views share one checkout and count once each, including on the storage check",
   { skip: !database },
   async (t) => {
     const { pool } = await isolated(t, true);
@@ -949,14 +971,100 @@ test(
     const responses = await Promise.all(
       Array.from({ length: 4 }, () => view(analytics, page, cookie)),
     );
-    assert.equal(acquired, 4);
+    assert.equal(acquired, 1);
     for (const response of responses) {
       assert.equal(response.status, 204);
       assert.equal(response.headers.get("x-7ovr-analytics"), null);
     }
     assert.deepEqual((await stats(analytics)).totals, { visitors: 1, views: 4 });
+    await pool.query("UPDATE analytics_daily SET views = 2147483646");
+    acquired = 0;
+    await Promise.all([view(analytics, page, cookie), view(analytics, page, cookie)]);
+    assert.equal(acquired, 1);
+    assert.equal((await stats(analytics)).totals.views, 2147483647);
   },
 );
+
+test(
+  "batches filter revoked browsers individually, combine repeats and resolve new and existing paths",
+  { skip: !database },
+  async (t) => {
+    const { pool } = await isolated(t, true);
+    const analytics = shared(pool);
+    const first = await consent(analytics);
+    const second = await consent(analytics);
+    const revoked = await consent(analytics);
+    await withdraw(shared(pool), revoked);
+    const home = analytics.page("/");
+    const news = analytics.page("/news");
+    const blocked = analytics.page("/blocked");
+    const burst = async (requests) => {
+      const responses = await Promise.all(
+        requests.map(([page, cookie]) => view(analytics, page, cookie)),
+      );
+      for (const response of responses) {
+        assert.equal(response.status, 204);
+        assert.equal(response.headers.get("x-7ovr-analytics"), null);
+      }
+    };
+    await burst([
+      [home, first],
+      [blocked, revoked],
+      [home, second],
+      [home, first],
+    ]);
+    await burst([
+      [news, second],
+      [home, first],
+      [news, first],
+      [blocked, revoked],
+    ]);
+    const report = await stats(analytics);
+    assert.deepEqual(report.totals, { visitors: 2, views: 6 });
+    assert.deepEqual(report.paths.items, [
+      { path: "/", visitors: 2, views: 4 },
+      { path: "/news", visitors: 2, views: 2 },
+    ]);
+    assert.equal((await pool.query("SELECT * FROM analytics_paths")).rowCount, 2);
+    await withdraw(analytics, first);
+    assert.deepEqual((await stats(analytics)).totals, { visitors: 1, views: 2 });
+  },
+);
+
+test("a shared write waits for commit and backs off every participant if commit fails", async () => {
+  const pool = unreachable();
+  const commit = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  let acquired = 0;
+  pool.connect = async () => {
+    acquired++;
+    return {
+      release() {},
+      async query(sql) {
+        if (sql === "COMMIT") {
+          entered.resolve();
+          return commit.promise;
+        }
+        return { rows: [{ allocated: 0, used: 0 }] };
+      },
+    };
+  };
+  const analytics = shared(pool);
+  try {
+    const cookie = await consent(analytics);
+    const send = () => view(analytics, analytics.page("/"), cookie);
+    let returned = 0;
+    const requests = [send(), send(), send()].map((result) => result.finally(() => returned++));
+    await entered.promise;
+    assert.equal(returned, 0);
+    commit.reject(new Error("commit failed"));
+    for (const response of [...(await Promise.all(requests)), await send()])
+      assert.equal(response.headers.get("x-7ovr-analytics"), "paused");
+    assert.equal(acquired, 1);
+  } finally {
+    await pool.end();
+  }
+});
 
 test(
   "a cold instance checks storage before writing, records the gap at once and resumes after pruning",
@@ -1514,9 +1622,14 @@ test(
   },
 );
 
-for (const eraseFirst of [true, false]) {
+for (const { eraseFirst, batch } of [
+  { eraseFirst: true, batch: false },
+  { eraseFirst: false, batch: false },
+  { eraseFirst: true, batch: true },
+  { eraseFirst: false, batch: true },
+]) {
   test(
-    "withdrawal serializes with a racing view, erase first = " + eraseFirst,
+    `withdrawal serializes with racing views, erase first = ${eraseFirst}, batch = ${batch}`,
     { skip: !database },
     async (t) => {
       const { pool, open } = await isolated(t, true);
@@ -1537,7 +1650,11 @@ for (const eraseFirst of [true, false]) {
         }
         assert.fail("Missing " + type + " lock");
       }
-      const write = () => view(a, page, cookie),
+      const other = batch ? await consent(a) : null;
+      const write = () =>
+          other
+            ? Promise.all([view(a, page, other), view(a, page, cookie)])
+            : view(a, page, cookie),
         erase = () => withdraw(b, cookie);
       const ops = [];
       try {
@@ -1550,8 +1667,12 @@ for (const eraseFirst of [true, false]) {
         await gate.query("ROLLBACK");
         gate.release();
       }
-      for (const res of await Promise.all(ops)) assert.equal(res.status, 204);
-      assert.equal((await pool.query("SELECT 1 FROM analytics_daily")).rowCount, 0);
+      for (const res of (await Promise.all(ops)).flat()) {
+        assert.equal(res.status, 204);
+        assert.equal(res.headers.get("x-7ovr-analytics"), null);
+      }
+      const { rows } = await pool.query("SELECT visitor FROM analytics_daily");
+      assert.deepEqual(rows, other ? [{ visitor: other.split("=")[1].split(".")[0] }] : []);
     },
   );
 }

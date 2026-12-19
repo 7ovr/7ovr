@@ -29,6 +29,7 @@ import {
   within,
   type RetentionCleanup,
   type RetentionResult,
+  type View,
 } from "@/postgres";
 import {
   deriveKeys,
@@ -155,10 +156,9 @@ function crossSite(request: Request) {
 }
 
 function prefetch(request: Request) {
-  const purpose = (request.headers.get("sec-purpose") ?? request.headers.get("purpose") ?? "")
-    .toLowerCase()
-    .trim();
-  return purpose.startsWith("prefetch") || purpose.startsWith("prerender");
+  return ["sec-purpose", "purpose"].some((name) =>
+    /(?:^|[,;])\s*(?:prefetch|prerender)\s*(?:[,;]|$)/i.test(request.headers.get(name) ?? ""),
+  );
 }
 
 export function createAnalytics(options: AnalyticsOptions = {}) {
@@ -307,16 +307,36 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     }
   }
 
+  let pending: { day: string; views: View[]; result: Promise<Response> } | undefined;
+
   async function record(day: string, path: string, grant: Grant, hold: HoldWork) {
     const view = { day, path, ...grant, digest: visitorDigest(grant.visitor) };
-    const visitorLock = { digest: view.digest };
+    if (pending?.day === day) {
+      pending.views.push(view);
+      return (await pending.result).clone();
+    }
+    const views = [view];
+    const result = flush(day, views, hold);
+    pending = { day, views, result };
+    try {
+      return await result;
+    } finally {
+      if (pending?.views === views) pending = undefined;
+    }
+  }
+
+  async function flush(day: string, views: View[], hold: HoldWork) {
+    function sealBatch() {
+      if (pending?.views === views) pending = undefined;
+      return views.map((view) => view.digest);
+    }
     let recorded = false;
     const reason = await collector.admit(Date.now(), day, async (gaps) => {
       const measurement = await bounded(
         pool(),
         Date.now() + collectionMs,
-        (client) => recordMeasuredView(client, view, gaps, budgetBytes),
-        { hold, visitorLock },
+        (client) => recordMeasuredView(client, views, gaps, budgetBytes),
+        { hold, visitorLock: sealBatch },
       );
       recorded = measurement.used < budgetBytes;
       return measurement;
@@ -331,11 +351,12 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     }
     const gaps = collector.takeGaps();
     try {
-      // Followers share the first check, then get their own bounded write.
-      await bounded(pool(), Date.now() + collectionMs, (client) => recordView(client, view, gaps), {
-        hold,
-        visitorLock,
-      });
+      await bounded(
+        pool(),
+        Date.now() + collectionMs,
+        (client) => recordView(client, views, gaps),
+        { hold, visitorLock: sealBatch },
+      );
       collector.succeeded();
       return empty(204);
     } catch {
@@ -477,10 +498,6 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
 
   async function report(request: Request, hold: HoldWork): Promise<Response> {
     const deadline = Date.now() + reportMs;
-    const authorization = Promise.resolve().then(() => authorizeAdmin(request, "GET"));
-    hold(authorization);
-    if ((await within(authorization, deadline)) !== undefined) throw new AccessError(403);
-    if (request.signal.aborted) return empty(204);
     const query = reportQuery.parse(
       Object.fromEntries(new URL(request.url).searchParams.entries()),
     );
@@ -493,6 +510,11 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
       current,
       retainedFrom,
     );
+    if (request.signal.aborted) return empty(204);
+    const authorization = Promise.resolve().then(() => authorizeAdmin(request, "GET"));
+    hold(authorization);
+    if ((await within(authorization, deadline)) !== undefined) throw new AccessError(403);
+    if (request.signal.aborted) return empty(204);
     const data = await bounded(
       pool(),
       deadline,
