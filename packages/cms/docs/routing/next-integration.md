@@ -77,16 +77,31 @@ For [Optional Content and Links](../publishing/read-by-path.md#reuse-content-fro
 
 If you set `openGraph` in `generateMetadata`, include `openGraph.images` for the sharing image you want. [Next.js replaces the layout's Open Graph settings](https://nextjs.org/docs/app/api-reference/functions/generate-metadata#merging) when a page defines its own.
 
-Enable published redirects in `src/proxy.ts`, or call `cms.proxy` from your existing proxy. Exclude your site's static asset prefixes from the matcher.
+### Avoid Duplicate Redirect Lookups
+
+On Next.js 16.5, a catch-all page that calls `cms.read` or `cms.resolve` can handle ordinary redirects on a cache miss. Let Next.js serve cached pages directly. In `src/proxy.ts`, keep the database lookup for requests that need the original query string, URL encoding or method. Exclude your site's static asset prefixes from the matcher.
 
 ```ts
 import { cms } from "@/lib/cms";
 
-export const proxy = cms.proxy;
+export function proxy(request: Request) {
+  return cms.proxy(request, { deferToPage: true });
+}
+
 export const config = {
   matcher: ["/((?!api/|admin(?:/|$)|_next/|sitemap\\.xml$|robots\\.txt$|favicon\\.ico$).*)"],
 };
 ```
+
+### Avoid a lookup for each unknown URL
+
+For a small site on Next.js 16 using the Data Cache, set `createCms(site, { pool, publicationCache: "my-site" })` in the Next.js app. Use a unique name per site and database. Leave this option out of seed scripts, development and standalone processes. It defaults to off.
+
+The cache holds one index of live paths and redirects, page links per configured locale and published host page content. Random missing URLs share the index. They do not create a CMS Data Cache entry per request. A cold cache still needs PostgreSQL. Rendering a real document on a page cache miss still reads its published revision. The proxy uses its own live lookup when it needs to preserve a query string or a noncanonical path.
+
+Use the same namespace for public rendering and the editor. Publishing expires the `7ovr-cms:my-site` tag and refreshes the layout and sitemap. If you publish outside the Next.js editor, expire that tag and revalidate the layout and sitemap from the app before relying on the changes. Vercel deployments use separate cache keys when `VERCEL_DEPLOYMENT_ID` is available. Leave caching disabled for large route indexes or when external publishers cannot invalidate the cache.
+
+Keep `export const proxy = cms.proxy` if you use a custom missing-page response, depend on proxy-only redirects, disable on-demand routes or use an older Next.js version. In a production build on Next.js 16.4.6 we saw a duplicate Location header for a moved page without the proxy. After publishing a slug change, test the old URL with and without a query string. Both should return a single 308 to the current address. Cache misses, new paths, requests with campaign parameters and regeneration after publishing can still wake PostgreSQL.
 
 For a CMS-only sitemap, create `src/app/sitemap.ts`:
 

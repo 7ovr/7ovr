@@ -69,6 +69,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
   const env = {
     ...process.env,
     DATABASE_URL: database.href,
+    FIXTURE_CACHE: schema,
     CMS_ORIGIN: origin,
     SITE_URL: origin,
     CMS_LOCAL_MEDIA_DIRECTORY: ".cms-media",
@@ -112,6 +113,17 @@ test("publishes a Polish draft and refreshes the public page independently of En
     assert.equal((await fetch(origin + "/cms-preview?locale=pl&entryId=" + entryId)).status, 404);
     await heading("/", "pl", "Witamy");
     await heading("/en", "en", "Welcome");
+    assert.equal((await fetch(origin + "/unknown")).status, 404);
+    await client.query("BEGIN");
+    try {
+      await client.query("LOCK TABLE " + schema + ".cms_drafts IN ACCESS EXCLUSIVE MODE");
+      const missing = await fetch(origin + "/en/another-unknown", {
+        signal: AbortSignal.timeout(5000),
+      });
+      assert.equal(missing.status, 404);
+    } finally {
+      await client.query("ROLLBACK");
+    }
     const scope = { entryId, locale: "pl" };
     const save = {
       operation: "save",
@@ -181,6 +193,9 @@ test("publishes a Polish draft and refreshes the public page independently of En
     assert.ok(html.includes('rel="canonical" href="' + origin + '/en/news"'));
     assert.ok(html.includes('hrefLang="pl" href="' + origin + '/wpis"'));
     assert.ok((await markup("/wpis")).includes('hrefLang="en" href="' + origin + '/en/news"'));
+    const direct = await fetch(origin + "/en/article", { redirect: "manual" });
+    assert.equal(direct.status, 308);
+    assert.equal(new URL(direct.headers.get("location"), origin).href, origin + "/en/news");
     const moved = await fetch(origin + "/en/article?ref=archive", { redirect: "manual" });
     assert.equal(moved.status, 308);
     assert.equal(
@@ -192,6 +207,9 @@ test("publishes a Polish draft and refreshes the public page independently of En
       ["/EN/ARTICLE", "/en/news"],
       ["/PL", "/"],
     ]) {
+      const bare = await fetch(origin + path, { redirect: "manual" });
+      assert.equal(bare.status, 308);
+      assert.equal(new URL(bare.headers.get("location"), origin).href, origin + target);
       const result = await fetch(origin + path + "?source=campaign", { redirect: "manual" });
       assert.equal(result.status, 308);
       assert.equal(

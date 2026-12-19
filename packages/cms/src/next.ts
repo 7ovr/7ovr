@@ -3,7 +3,8 @@ import type { AuthorizeAdmin } from "@7ovr/core/auth";
 import { cache } from "react";
 import { connect, type Pool } from "@7ovr/core/postgres";
 import { linkedEntryId, urlHref } from "@/url";
-import { revalidatePath } from "next/cache.js";
+import { revalidatePath, revalidateTag, unstable_cache } from "next/cache.js";
+import { createRouteIndex } from "@/routing";
 import { openStore, type Scope } from "@/postgres/index";
 import {
   read,
@@ -19,7 +20,7 @@ import {
   type ContentValues,
   type SiteConfig,
 } from "@/schema";
-import { createPublicationProxy, type ProxyOptions } from "@/proxy";
+import { createPublicationProxy } from "@/proxy";
 import type { openEditor } from "@/editor/index";
 
 export type CmsParams = { cmsPath?: string[] };
@@ -60,9 +61,25 @@ function required(name: string) {
 
 export function createCms<const C extends SiteConfig>(
   config: C,
-  options: { pool?: Pool; clientAddress?: ClientAddress; traffic?: TrafficPolicy } = {},
+  options: {
+    pool?: Pool;
+    clientAddress?: ClientAddress;
+    traffic?: TrafficPolicy;
+    publicationCache?: string;
+  } = {},
 ) {
   defineConfig(config);
+  const namespace = options.publicationCache;
+  if (namespace !== undefined && !/^[a-zA-Z0-9._-]{1,64}$/.test(namespace))
+    throw new Error("Invalid publicationCache namespace");
+  const tag = namespace ? "7ovr-cms:" + namespace : undefined;
+  function publicRead<A extends unknown[], T>(key: string, read: (...args: A) => Promise<T>) {
+    return tag
+      ? unstable_cache(read, [tag, process.env.VERCEL_DEPLOYMENT_ID ?? "local", key], {
+          tags: [tag],
+        })
+      : read;
+  }
   let pool = options.pool;
   function databasePool() {
     return (pool ??= connect(required("DATABASE_URL")));
@@ -98,6 +115,7 @@ export function createCms<const C extends SiteConfig>(
           passwordHash: required("CMS_ADMIN_PASSWORD_HASH"),
           secret: required("BETTER_AUTH_SECRET"),
           onPublished: () => {
+            if (tag) revalidateTag(tag, { expire: 0 });
             revalidatePath("/", "layout");
             revalidatePath("/sitemap.xml");
           },
@@ -108,8 +126,11 @@ export function createCms<const C extends SiteConfig>(
         throw error;
       }));
   }
-  const routes = cache(() => store().publishedRoutes());
-  const routesForPath = cache((path: string) => store().routesForPath(path));
+  const routeRows = publicRead("routes", () => store().publishedRouteRows());
+  const routes = cache(async () =>
+    tag ? createRouteIndex(config, await routeRows()) : store().publishedRoutes(),
+  );
+  const routesForPath = cache((path: string) => (tag ? routes() : store().routesForPath(path)));
   const published = cache(async <M extends ModelName<C>>(pathname: string, model: M) => {
     const result = await read<C, M>(pathname, {
       store: store(),
@@ -160,8 +181,9 @@ export function createCms<const C extends SiteConfig>(
   const paths = cache(
     async (kind: "pages" | "posts") => (await store().publishedRoutes(kind)).paths,
   );
+  const pageRows = publicRead("pages", (locale: string) => store().publishedPages(locale));
   const pages = cache(async (locale: string) => {
-    const rows = await store().publishedPages(locale);
+    const rows = config.locales.includes(locale) ? await pageRows(locale) : [];
     const index = new Map<string, (typeof rows)[number] | null>();
     for (const row of rows) index.set(row.model, index.has(row.model) ? null : row);
     return index;
@@ -172,21 +194,25 @@ export function createCms<const C extends SiteConfig>(
       throw new Error(`Multiple published pages for ${name} in ${locale}. Read by path instead.`);
     return page;
   }
+  const pageContent = async (entryId: string, locale: string, model: string) =>
+    (await store().readPublished({ entryId, locale }, model))?.content ?? null;
+  const hostContent = publicRead("host", pageContent);
   const readPage = cache(
     async <M extends PageName<C>>(name: M, locale: string): Promise<PageContent<C, M> | null> => {
       const page = await pageFor(name, locale);
       if (!page) return null;
       const model = "pages." + name;
-      const snapshot = await store().readPublished({ entryId: page.entryId, locale }, model);
-      if (!snapshot) return null;
+      const readContent = config.hostPages?.includes(name) ? hostContent : pageContent;
+      const content = await readContent(page.entryId, locale, model);
+      if (!content) return null;
       checkPublication(
         modelFields(config.pages, name, model),
-        snapshot.content,
+        content,
         model,
         page.entryId,
         locale,
       );
-      return snapshot.content as PageContent<C, M>;
+      return content as PageContent<C, M>;
     },
   );
   return {
@@ -208,8 +234,7 @@ export function createCms<const C extends SiteConfig>(
     async pathFor(name: PageName<C>, locale: string) {
       return (await pageFor(name, locale))?.pathname ?? undefined;
     },
-    proxy: (request: Request, options?: ProxyOptions) =>
-      createPublicationProxy(store())(request, options),
+    proxy: createPublicationProxy({ site: config, matchPath: (path) => store().matchPath(path) }),
     resolve: async (input: PathInput) => resolve(await pathnameOf(input)),
     read: readByPath,
     async staticParams() {

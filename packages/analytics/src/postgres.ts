@@ -103,7 +103,15 @@ export function acquire(pool: Pool, deadline: number, hold?: HoldWork): Promise<
 export interface BoundedOptions {
   hold?: HoldWork;
   readOnly?: boolean;
-  visitorLock?: { digest: Buffer; exclusive?: boolean };
+  visitorLock?: { digest: Buffer; exclusive?: boolean } | (() => readonly Buffer[]);
+}
+
+function lockVisitors(lock: NonNullable<BoundedOptions["visitorLock"]>) {
+  if (typeof lock !== "function")
+    return `; SELECT pg_advisory_xact_lock${lock.exclusive ? "" : "_shared"}(715721, ${lock.digest.readInt32BE()})`;
+  const keys = [...new Set(lock().map((digest) => digest.readInt32BE()))].sort((a, b) => a - b);
+  if (keys.length === 1) return `; SELECT pg_advisory_xact_lock_shared(715721, ${keys[0]})`;
+  return `; SELECT pg_advisory_xact_lock_shared(715721, id) FROM unnest(ARRAY[${keys.join(",")}]::int[]) AS locks(id)`;
 }
 
 export async function bounded<T>(
@@ -127,13 +135,8 @@ export async function bounded<T>(
   const transaction = (async () => {
     let discard = false;
     try {
-      // Lock before taking the write statement's READ COMMITTED snapshot.
-      // Only a signed 32-bit integer enters this simple-protocol batch. A hash
-      // collision just serializes unrelated visitors, never selects their rows.
       const isolation = visitorLock ? " ISOLATION LEVEL READ COMMITTED" : "";
-      const lock = visitorLock
-        ? `; SELECT pg_advisory_xact_lock${visitorLock.exclusive ? "" : "_shared"}(715721, ${visitorLock.digest.readInt32BE()})`
-        : "";
+      const lock = visitorLock ? lockVisitors(visitorLock) : "";
       await client.query(
         `BEGIN${isolation}${readOnly ? " READ ONLY" : ""}; SET LOCAL statement_timeout = ${statementMs}${lock}`,
       );
@@ -175,7 +178,7 @@ function gapColumns(gaps: readonly Gap[]) {
 
 const insertGaps = (includeStorage: boolean) => `gaps AS (
   INSERT INTO analytics_gaps(day, reason)
-  SELECT * FROM unnest($4::date[], $5::text[])
+  SELECT * FROM unnest($8::date[], $9::text[])
   ${includeStorage ? "UNION ALL SELECT $1::date, 'storage' FROM measured WHERE used >= $10::float8" : ""}
   ON CONFLICT DO NOTHING
 )`;
@@ -203,18 +206,17 @@ export async function eraseVisitor(pool: Pool, grant: Grant, hold: HoldWork) {
   );
 }
 
-interface View extends Grant {
+export interface View extends Grant {
   day: string;
   path: string;
   digest: Buffer;
 }
 
-function viewParams(view: View, gaps: readonly Gap[]) {
+function viewParams(view: View) {
   return [
     view.day,
     view.path,
     view.visitor,
-    ...gapColumns(gaps),
     view.digest,
     view.grantedAt,
     view.version,
@@ -223,7 +225,7 @@ function viewParams(view: View, gaps: readonly Gap[]) {
 }
 
 const permitted =
-  "clock_timestamp() < to_timestamp($9) AND NOT EXISTS (SELECT 1 FROM analytics_revoked WHERE digest=$6)";
+  "clock_timestamp() < to_timestamp($7) AND NOT EXISTS (SELECT 1 FROM analytics_revoked WHERE digest=$4)";
 
 const resolvePath = (allowed: string) => `existing AS (
   SELECT id FROM analytics_paths WHERE path = $2 AND ${allowed}
@@ -233,16 +235,71 @@ const resolvePath = (allowed: string) => `existing AS (
 )`;
 
 const upsert = `INSERT INTO analytics_daily AS daily (day, views, path_id, visitor, granted_at, consent_version)
-SELECT $1::date, 1, id, $3::uuid, to_timestamp($7), $8::int FROM (SELECT id FROM existing UNION ALL SELECT id FROM created) target
+SELECT $1::date, 1, id, $3::uuid, to_timestamp($5), $6::int FROM (SELECT id FROM existing UNION ALL SELECT id FROM created) target
 ON CONFLICT (day, path_id, visitor) DO UPDATE SET views = daily.views + 1,
   granted_at = excluded.granted_at, consent_version = excluded.consent_version
 WHERE daily.views < 2147483647`;
 
-export async function recordView(client: PoolClient, view: View, gaps: readonly Gap[]) {
-  await client.query(
-    `WITH ${insertGaps(false)}, ${resolvePath(permitted)} ${upsert}`,
-    viewParams(view, gaps),
-  );
+const resolveBatch = (checkStorage: boolean) => `allowed AS MATERIALIZED (
+  SELECT path, visitor, granted_at, version
+  FROM unnest($2::text[], $3::uuid[], $4::bytea[], $5::bigint[], $6::int[], $7::bigint[])
+    AS v(path, visitor, digest, granted_at, version, expires)
+  WHERE clock_timestamp() < to_timestamp(v.expires)
+    AND NOT EXISTS (SELECT 1 FROM analytics_revoked r WHERE r.digest = v.digest)
+    ${checkStorage ? "AND (SELECT used < $10::float8 FROM measured)" : ""}
+), paths AS (
+  SELECT DISTINCT path FROM allowed
+), existing AS (
+  SELECT p.path, p.id FROM analytics_paths p JOIN paths USING (path)
+), created AS (
+  INSERT INTO analytics_paths(path)
+  SELECT path FROM paths WHERE NOT EXISTS (SELECT 1 FROM existing e WHERE e.path = paths.path)
+  ORDER BY path
+  ON CONFLICT (path) DO UPDATE SET path = excluded.path RETURNING path, id
+)`;
+
+const batchUpsert = `INSERT INTO analytics_daily AS daily (day, views, path_id, visitor, granted_at, consent_version)
+SELECT $1::date, count(*)::int, id, visitor, to_timestamp(max(granted_at)), version
+FROM allowed JOIN (SELECT * FROM existing UNION ALL SELECT * FROM created) AS resolved USING (path)
+GROUP BY id, visitor, version ORDER BY id, visitor
+ON CONFLICT (day, path_id, visitor) DO UPDATE
+SET views = least(2147483647, daily.views::bigint + excluded.views),
+  granted_at = excluded.granted_at, consent_version = excluded.consent_version
+WHERE daily.views < 2147483647`;
+
+function prepareWrite(
+  views: readonly View[],
+  checkStorage: boolean,
+): {
+  paths: string;
+  insert: string;
+  values: unknown[];
+} {
+  const first = views[0]!;
+  if (views.length === 1) {
+    const guard = checkStorage ? " AND (SELECT used < $10::float8 FROM measured)" : "";
+    return { paths: resolvePath(permitted + guard), insert: upsert, values: viewParams(first) };
+  }
+  const values = [
+    first.day,
+    views.map((view) => view.path),
+    views.map((view) => view.visitor),
+    views.map((view) => view.digest),
+    views.map((view) => view.grantedAt),
+    views.map((view) => view.version),
+    views.map((view) => view.expires),
+  ];
+  return { paths: resolveBatch(checkStorage), insert: batchUpsert, values };
+}
+
+export async function recordView(client: PoolClient, views: readonly View[], gaps: readonly Gap[]) {
+  const { paths, insert, values } = prepareWrite(views, false);
+  const write = `${paths} ${insert}`;
+  if (!gaps.length) {
+    await client.query(`WITH ${write}`, values);
+    return;
+  }
+  await client.query(`WITH ${insertGaps(false)}, ${write}`, [...values, ...gapColumns(gaps)]);
 }
 
 export const estimatedRowBytes = 126;
@@ -268,15 +325,16 @@ export interface StorageMeasurement {
 
 export async function recordMeasuredView(
   client: PoolClient,
-  view: View,
+  views: readonly View[],
   gaps: readonly Gap[],
   budgetBytes: number,
 ): Promise<StorageMeasurement> {
+  const { paths, insert, values } = prepareWrite(views, true);
   const { rows } = await client.query<StorageMeasurement>(
     `WITH ${measured("$10")}, ${insertGaps(true)},
-${resolvePath(permitted + " AND (SELECT used < $10::float8 FROM measured)")}, recorded AS (${upsert})
+${paths}, recorded AS (${insert})
 SELECT allocated, used FROM measured`,
-    [...viewParams(view, gaps), budgetBytes],
+    [...values, ...gapColumns(gaps), budgetBytes],
   );
   const row = rows[0];
   if (!row) throw new Error("Missing storage measurement");

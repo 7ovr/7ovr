@@ -209,8 +209,25 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       await client.query("DELETE FROM cms_entries WHERE id=$1", key);
     });
   }
+  async function publishedRouteRows(kind?: Kind) {
+    const { rows } = await pool.query<{
+      entryId: string;
+      locale: string;
+      path: string;
+      previousPaths: string[];
+    }>(
+      `SELECT h.entry_id AS "entryId", h.scope AS locale, h.path,
+      ARRAY(SELECT source_path FROM cms_route_redirects r WHERE (r.entry_id,r.scope)=(d.entry_id,d.scope)) AS "previousPaths"
+      FROM cms_drafts d JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision)
+      JOIN cms_entries e ON e.id=d.entry_id
+      WHERE d.scope=ANY($1::text[]) AND ${configuredModel} AND NOT e.host_page AND ($5::text IS NULL OR e.kind=$5) ORDER BY d.public_path`,
+      [config.locales, ...models, kind ?? null],
+    );
+    return rows;
+  }
   return {
     site,
+    publishedRouteRows,
     matchPath,
     routesForPath: (input: string) => lookupRoutes(input, true),
     reconcileRoutes: (apply = false) => reconcileRoutes(pool, config, apply),
@@ -339,20 +356,7 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       return rows;
     },
     async publishedRoutes(kind?: Kind) {
-      const { rows } = await pool.query<{
-        entryId: string;
-        locale: string;
-        path: string;
-        previousPaths: string[];
-      }>(
-        `SELECT h.entry_id AS "entryId", h.scope AS locale, h.path,
-        ARRAY(SELECT source_path FROM cms_route_redirects r WHERE (r.entry_id,r.scope)=(d.entry_id,d.scope)) AS "previousPaths"
-        FROM cms_drafts d JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision)
-        JOIN cms_entries e ON e.id=d.entry_id
-        WHERE d.scope=ANY($1::text[]) AND ${configuredModel} AND NOT e.host_page AND ($5::text IS NULL OR e.kind=$5) ORDER BY d.public_path`,
-        [config.locales, ...models, kind ?? null],
-      );
-      return createRouteIndex(config, rows);
+      return createRouteIndex(config, await publishedRouteRows(kind));
     },
     async createEntry(kind: Kind, model: string): Promise<string> {
       fieldsFor(kind, model);

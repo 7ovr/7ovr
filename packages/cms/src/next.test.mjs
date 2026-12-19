@@ -17,6 +17,8 @@ test("site configuration can be imported by a seed script before connecting to s
     pages: { home: { title: { type: "text" } } },
   };
   assert.equal(createCms(config).config, config);
+  assert.throws(() => createCms(config, { publicationCache: "" }), /publicationCache/);
+  assert.throws(() => createCms(config, { publicationCache: "site/path" }), /publicationCache/);
   assert.throws(() => createCms({ ...config, defaultLocale: "pl" }), /Default locale/);
 });
 

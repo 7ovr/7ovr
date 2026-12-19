@@ -160,17 +160,17 @@ export function createCrm<const F extends Forms>(
         const site = origin();
         createOriginGuard(site)(request);
         return await admit(request, async () => {
-          if (
-            !(await acceptAttempt(
-              pool(),
-              secret(),
-              rateLimitAddress(request, options.clientAddress),
-              rateLimit,
-            ))
-          )
-            return json({ error: "rate_limited" }, 429);
           const input = await readInput(request);
           if (!input.values.get("_website")) {
+            if (
+              !(await acceptAttempt(
+                pool(),
+                secret(),
+                rateLimitAddress(request, options.clientAddress),
+                rateLimit,
+              ))
+            )
+              return json({ error: "rate_limited" }, 429);
             const answers = parseAnswers(form, input);
             await saveSubmission(pool(), secret(), name, form.label, answers);
           }
