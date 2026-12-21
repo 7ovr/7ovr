@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { adminMigration } from "@7ovr/core/auth";
 import { openDatabase, runMigrations, consumeAttempts, type Pool } from "@7ovr/core/postgres";
+import { alertMigration, enqueueSql, schemaUnavailable } from "@/alert-store";
 import type { Answer, Folder, Mutation, PageSize, DeleteContact, Sort } from "@/contract";
 
 const initial = {
@@ -88,7 +89,12 @@ export async function migrate(
 ) {
   const { pool, close } = openDatabase(source);
   try {
-    await runMigrations(pool, "crm", [initial, directory, retention], options.progress);
+    await runMigrations(
+      pool,
+      "crm",
+      [initial, directory, retention, alertMigration],
+      options.progress,
+    );
     if (!options.sharedAuth) await runMigrations(pool, "crm_auth", [adminMigration("crm")]);
   } finally {
     await close();
@@ -127,17 +133,32 @@ export async function saveSubmission(
   form: string,
   label: string,
   answers: Answer[],
+  alerts?: { binding: string; dailyCap: number; unavailable: () => void },
 ) {
   const key = "duplicate:" + digest(secret, JSON.stringify([form, answers]));
-  await pool.query(
-    `WITH accepted AS (
+  const accepted = `WITH accepted AS (
       INSERT INTO crm_limits(key,attempts,expires_at) VALUES ($1,1,now()+interval '1 minute')
       ON CONFLICT(key) DO UPDATE SET expires_at=excluded.expires_at
       WHERE crm_limits.expires_at<=now() RETURNING key
-    )
-    INSERT INTO crm_submissions(form,label,answers) SELECT $2,$3,$4::jsonb FROM accepted`,
-    [key, form, label, JSON.stringify(answers)],
-  );
+    )`;
+  const insert = `INSERT INTO crm_submissions(form,label,answers) SELECT $2,$3,$4::jsonb FROM accepted`;
+  const params = [key, form, label, JSON.stringify(answers)];
+  if (alerts) {
+    try {
+      const result = await pool.query<{ submission_id: string }>(accepted + enqueueSql(insert), [
+        ...params,
+        alerts.binding,
+        alerts.dailyCap,
+      ]);
+      return result.rows[0]?.submission_id;
+    } catch (error) {
+      if (!(await schemaUnavailable(pool, error))) throw error;
+      alerts.unavailable();
+      console.error("CRM alert schema unavailable. Run crm-migrate.");
+    }
+  }
+  await pool.query(accepted + " " + insert, params);
+  return undefined;
 }
 
 const columns = `id,form,label,left(answers->0->>'value',140) AS preview,created_at AS "createdAt",is_read AS read,archived`;

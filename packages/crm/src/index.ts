@@ -1,3 +1,5 @@
+import { createOwnerAlerts, type OwnerAlerts } from "@/owner-alerts";
+export type { OwnerAlerts, AlertResult, AlertTransport } from "@/owner-alerts";
 import { z } from "zod";
 import { createAdminAuth, type AuthorizeAdmin } from "@7ovr/core/auth";
 import { openDatabase, type Pool } from "@7ovr/core/postgres";
@@ -51,6 +53,7 @@ const rateLimits = z.strictObject({
   clientPerMinute: attempts.default(5),
 });
 export type CrmOptions<F extends Forms = Forms> = {
+  ownerAlerts?: OwnerAlerts<keyof F & string>;
   retentionMonths?: Partial<Record<keyof F & string, number>>;
   rateLimit?: Partial<RateLimit>;
   origin?: string;
@@ -129,6 +132,13 @@ export function createCrm<const F extends Forms>(
       mode === "cms" ? (production ? "https://" + production : process.env.CMS_ORIGIN) : undefined;
     return required(options.origin ?? process.env.SITE_URL ?? fallback, "SITE_URL");
   }
+  let owner: ReturnType<typeof createOwnerAlerts> | null;
+  function alerts() {
+    if (!options.ownerAlerts) return;
+    if (owner === undefined)
+      owner = createOwnerAlerts(forms, options.ownerAlerts, origin(), pool) ?? null;
+    return owner;
+  }
   function secret() {
     const value = required(options.secret ?? process.env.BETTER_AUTH_SECRET, "BETTER_AUTH_SECRET");
     if (value.length < 32) throw new Error("Expected a secret of at least 32 characters");
@@ -172,7 +182,16 @@ export function createCrm<const F extends Forms>(
             )
               return json({ error: "rate_limited" }, 429);
             const answers = parseAnswers(form, input);
-            await saveSubmission(pool(), secret(), name, form.label, answers);
+            const notifications = alerts();
+            const job = await saveSubmission(
+              pool(),
+              secret(),
+              name,
+              form.label,
+              answers,
+              notifications?.reservation(name),
+            );
+            if (job) notifications?.wake(job);
           }
           if (path && request.headers.get("accept") !== "application/json")
             return new Response(null, {
@@ -214,6 +233,8 @@ export function createCrm<const F extends Forms>(
           return json({ error: "expected_json" }, 415);
         const body = await readBody(request, 1024);
         const input = command.parse(JSON.parse(body.toString("utf8")));
+        if (input.action === "setOwnerAlerts")
+          return (await alerts()?.settings(input)) ?? json({ error: "not_found" }, 404);
         if (input.action === "deleteContact") {
           const removed = await removeContact(pool(), emailFields, input);
           return removed ? json({ ok: true }) : json({ error: "contact_changed" }, 409);
@@ -225,6 +246,8 @@ export function createCrm<const F extends Forms>(
             : json({ error: "not_found" }, 404);
       }
       const query = new URL(request.url).searchParams;
+      if (query.get("view") === "notifications" && request.method === "GET")
+        return (await alerts()?.settings()) ?? json({ error: "not_found" }, 404);
       if (query.get("view") === "contact" && !search) {
         const profile = await contactProfile(pool(), emailFields, z.uuid().parse(query.get("id")));
         return profile ? json(profile) : json({ error: "not_found" }, 404);
@@ -301,6 +324,7 @@ export function createCrm<const F extends Forms>(
             );
       return json({
         ...page,
+        ...(alerts() && { ownerAlerts: true }),
         auth: mode,
         forms: Object.entries(forms).map(([name, config]) => ({ name, label: config.label })),
       });
@@ -321,6 +345,9 @@ export function createCrm<const F extends Forms>(
 
   return {
     submit,
+    async drainAlerts(settings?: { limit?: number; budgetMs?: number }) {
+      return (await alerts()?.drain(settings)) ?? null;
+    },
     authorizeAdmin,
     async purgeExpired(form: keyof F & string, policy: RetentionCleanup = {}) {
       const months = retention.get(form);

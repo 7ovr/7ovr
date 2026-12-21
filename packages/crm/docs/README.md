@@ -10,6 +10,8 @@ Start with [Next.js Integration](routing/next-integration.md) to take a visitor 
 
 ## Set Up the Inbox
 
+- [Owner Email Alerts](forms/owner-alerts.md) with a fixed recipient and optional Resend delivery.
+
 - [Choose Who Signs In](routing/next-integration.md#choose-who-signs-in), [Mount the Inbox](routing/next-integration.md#mount-the-inbox) and [Verify the Setup](routing/next-integration.md#verify-the-setup).
 - [Browse Contacts](routing/next-integration.md#browse-contacts) and review a sender’s submission history.
 - [Share CMS Access](auth/share-cms-access.md) and optionally [Reuse a Connection Pool](auth/share-cms-access.md#reuse-a-connection-pool).

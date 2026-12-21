@@ -1,6 +1,8 @@
 import { workspacePath, type WorkspaceBase } from "@7ovr/ui/workspace-path";
 import { z } from "zod";
 import {
+  alertSettings,
+  type SetOwnerAlerts,
   contactSort,
   historySort,
   submissionSort,
@@ -144,7 +146,13 @@ export class RequestError extends Error {
 
 async function request(
   url: string,
-  body?: Mutation | DeleteContact | Search | { password: string } | Record<string, never>,
+  body?:
+    | SetOwnerAlerts
+    | Mutation
+    | DeleteContact
+    | Search
+    | { password: string }
+    | Record<string, never>,
 ): Promise<unknown> {
   const response = await fetch(url, {
     cache: "no-store",
@@ -165,6 +173,10 @@ async function request(
     throw new RequestError(response.status, cms ? "cms" : "crm");
   }
   return result;
+}
+
+export async function notifications(input?: SetOwnerAlerts) {
+  return alertSettings.parse(await request(endpoint + "?view=notifications", input));
 }
 
 export async function entries(page: Page) {
