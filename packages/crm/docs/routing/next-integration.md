@@ -181,3 +181,5 @@ A contact record does not establish newsletter consent. Check the [Consent Field
 1. Start the site and open `/contact` on the exact origin in `SITE_URL`. Send a message and check that the thank-you heading appears.
 2. Open `/admin/inbox` and sign in. The new message should be unread. Open it to mark it read, then archive it. Choose **Archived** in the status filter and restore the message.
 3. Sign out. Opening `/api/crm/inbox` should return HTTP 401. On a shared site, signing out also ends the CMS session.
+
+Once the inbox works, you can [Set Up Owner Email Alerts](../forms/owner-alerts.md) without changing the contact form or its confirmation.

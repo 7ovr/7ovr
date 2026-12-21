@@ -1,36 +1,81 @@
 # Owner Email Alerts
 
-One site, one fixed recipient, one shared switch. Only the authenticated administrator can turn alerts on or off. Each installation needs a separate CRM database. With no configuration, the inbox works as before.
+A signed-in administrator can open the bell in the inbox header, check the fixed recipient and turn on **New enquiries**. The switch starts off and applies to the whole site. The developer configures the sender, recipient and eligible forms on the server. Visitors get the usual confirmation and no email.
 
-## Configure the server
+The CRM queues one alert in the same transaction as each eligible new enquiry. Spam traps and suppressed duplicates can return a [Success Response](submissions.md#response-codes) without creating an enquiry. Sending mail from the form handler based on that response would alert the owner incorrectly.
 
-Apply `crm-migrate` first. Use `crm-migrate --shared-auth` when sharing CMS access. Verify the sending domain, turn off email tracking and keep the API key on the server. A domain restriction limits senders, so the server must enforce the destination separately.
+## Configure the Site
+
+1. Give each installation its own CRM database. Back up before upgrading. Run `npx crm-migrate` for standalone access or `npx crm-migrate --shared-auth` for [Shared CMS Access](../auth/share-cms-access.md). Keep the existing authentication mode. Wait for success before deploying.
+2. Set `SITE_URL` to the exact HTTPS origin serving the form and inbox, without a trailing slash. The default private link is `/admin/inbox?submission=<uuid>`. For a custom mount, set `inboxPath` to a path on that origin without a query or fragment.
+3. For Resend, [Verify the Sending Domain](https://resend.com/docs/add-a-domain), turn off open and click tracking and create a [Sending Access Key](https://resend.com/docs/dashboard/api-keys/permissions) restricted to that domain. Use one key per site. The CRM fixes the recipient separately.
+4. Choose one plain email address for each of `from` and `to`. Confirm the owner address before deployment. Keep credentials and routing on the server. The provider receives the addresses, site name and private link including the submission ID. The email omits all visitor answers and login tokens.
+
+## Add the Server Option
+
+This example uses the [Contact Form Definition](../routing/next-integration.md#define-the-forms) and Next.js on Vercel. Set the four example environment variables only in production. For another host, replace the production check with its deployment signal. A local production build should never send real email.
 
 ```ts
 import { after } from "next/server";
-import { createCrm } from "@7ovr/crm";
+import { createCrm, type OwnerAlerts } from "@7ovr/crm";
 import { resend } from "@7ovr/crm/resend";
+import { forms } from "@/lib/forms";
 
-const crm = createCrm(forms, {
-  ownerAlerts: {
+function ownerAlerts(): OwnerAlerts<"contact"> | undefined {
+  if (process.env.VERCEL_ENV !== "production" || process.env.NODE_ENV === "development") return;
+  const { CRM_ALERT_FROM: from, CRM_ALERT_TO: to, RESEND_API_KEY: key } = process.env;
+  const dailyCap = Number(process.env.CRM_ALERT_DAILY_CAP);
+  if (!from || !to || !key?.trim() || !Number.isInteger(dailyCap) || dailyCap < 1) return;
+
+  return {
     forms: ["contact"],
-    from: "alerts@notify.example.org",
-    to: "owner@example.org",
-    dailyCap: 20,
-    siteName: "Example",
+    from,
+    to,
+    dailyCap,
+    siteName: "Example Studio",
     locale: "en",
-    transport: resend(process.env.RESEND_API_KEY!),
+    transport: resend(key),
     schedule: after,
-  },
-});
+  };
+}
+
+export const crm = createCrm(forms, { ownerAlerts: ownerAlerts() });
 ```
 
-Only pass this option when credentials and both addresses are configured for the live deployment. The daily cap is per UTC day. Allocate it across sites sharing an account. Exceeding it saves the enquiry and counts a skipped alert. Never use a visitor's address as the recipient. The link opens the authenticated inbox at `/admin/inbox` under the CRM origin. Override `inboxPath` for custom routing. The provider receives a submission ID in the link, the site name and configured addresses. No form answers go to the provider.
+For an existing integration, add `ownerAlerts` alongside your current options. Preserve `authorizeAdmin`, the connection pool and retention settings. Omit the option to keep the inbox free of notification controls. A missing migration can leave the bell visible but settings unavailable. Enquiries saved during that gap get no alert.
 
-## Delivery and recovery
+- **Forms and language.** List eligible form names. The email uses the configured `siteName` or the form label, and `locale` defaults to `"en"`. Choose `"pl"` for Polish.
+- **Daily cap.** Set an integer from 1 to 1,000,000. For example, `20` allows 20 new jobs per UTC day across eligible forms. Additional enquiries are saved and their alerts skipped. Toggling the switch leaves this count intact. Allocate caps across sites sharing a provider account and allow for other email and retries.
+- **Provider.** Resend is the included adapter. A custom `AlertTransport` receives the rendered message and `{ idempotencyKey, signal }`. Honor cancellation and deduplicate each key for at least 24 hours, matching [Resend Idempotency Keys](https://resend.com/docs/dashboard/emails/idempotency-keys). Return `accepted` with a provider ID, `retry` with an optional `retryAfterMs`, or `failed` with category `quota`, `rejected` or `uncertain`.
 
-The host callback runs a task after the response. For other frameworks provide the equivalent scheduler. Without one, delivery waits for recovery. Independently call `await crm.drainAlerts({ limit: 20, budgetMs: 20000 })` hourly from a trusted process or authenticated endpoint. Keep a single drain within the host timeout. Monitor missing runs, exceptions and `ok: false`. A null result means alerts are unavailable. Counts summarize the current settings generation. Acceptance means the provider accepted the message. It cannot confirm inbox delivery.
+## Schedule Recovery
 
-Delivery uses the submission UUID for idempotency, up to five claims, a 60-second lease and a 23-hour lifetime. An alternative `AlertTransport` must honor the abort signal and deduplicate the same key for at least 24 hours. Terminal history expires after 30 days or on deletion of the enquiry.
+The `schedule` callback runs work after the response. Outside Next.js supply an equivalent callback, or omit it and let the scheduled worker handle all delivery. In either case, configure a separate hourly job before enabling alerts. A missed callback needs recovery even if nobody else visits.
 
-Open the bell in the inbox header to enable alerts. Turning them off invalidates pending work. A request already in flight can finish. Before changing owners, disable alerts, retire old deployments and allow in-flight sends to finish. Confirm the new address in the inbox and enable again. Revoke the deployment key to stop sending if the inbox is unavailable. Leave the additive schema in place on rollback.
+Run this inside a trusted worker or behind an authenticated server endpoint. The application must schedule the job and monitor missed runs. Calling the method can send real emails.
+
+```ts
+const report = await crm.drainAlerts({ limit: 20, budgetMs: 20000 });
+if (!report?.ok) throw new Error("Check CRM owner alerts");
+```
+
+The example shows the defaults. Leave time for database work within the host timeout. Each job allows up to five claims, with a 60-second lease and a five-second transport timeout. Retries reuse the same key. Jobs expire 23 hours after creation. Recovery removes completed history older than 30 days in batches. Deleting the enquiry removes its job.
+
+## Check Delivery
+
+Open **Email notifications** and check the address before enabling **New enquiries**. With the owner's agreement, save one new test enquiry. Confirm that the link opens the right message after sign-in. Reopen the panel for the latest status.
+
+| Result                 | What to check                                                                                               |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `null` or missing bell | Check the deployment guard, server configuration and logs.                                                  |
+| `changed`              | Origin or recipient differs from the approved configuration. Confirm the new address before enabling again. |
+| `pending`              | Check the scheduler and `oldestPendingSeconds`. Work waiting over two hours is overdue.                     |
+| `suppressed`           | The site exceeded its UTC allowance. Review the shared quota. Skipped alerts are never backfilled.          |
+| `failed` or `expired`  | Check provider errors, key permissions, quota and scheduler history. The enquiry stays in the inbox.        |
+| `accepted`             | The provider accepted the request. Check delivery or bounce events separately.                              |
+
+Job counts cover retained records for the current switch setting since its last change. Suppression counts cover the current UTC day. A newer acceptance clears the failure warning even if older failures remain in the counts. Monitor exceptions and `ok: false`. Keep secrets, email addresses and private URLs out of logs.
+
+## Disable or Transfer
+
+Turn off alerts before changing owners or rolling back. This invalidates outstanding jobs. An in-flight send can finish. Retire old deployments before handing over access. Revoke the site key if necessary. Leave the migration in place and avoid running an older migrator against the upgraded database. Enabling again never sends alerts for earlier enquiries. Rotating the key alone leaves the switch unchanged.

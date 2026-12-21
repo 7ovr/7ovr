@@ -9,6 +9,8 @@
 
 **The client manages the inbox.** In `/admin/inbox`, search messages, mark them unread, archive or delete them. The inbox works without an email provider. Newsletter forms record consent without sending campaigns.
 
+**Optional [Owner Email Alerts](https://unpkg.com/@7ovr/crm/dist/docs/forms/owner-alerts.html).** Configure one recipient on the server. The owner can turn alerts on or off from the inbox. Visitors receive no email.
+
 ## Requirements
 
 | What you need                 | What it does                                                                                                                                    |
