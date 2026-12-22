@@ -20,15 +20,13 @@ export function NotificationSettings() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const title = t("Email notifications", "Powiadomienia e-mail");
-  async function update(current?: AlertSettings) {
+  async function update(current?: AlertSettings, enabled = !current?.enabled) {
     setError("");
     setBusy(true);
     try {
       setValue(
         await notifications(
-          current
-            ? { action: "setOwnerAlerts", enabled: !current.enabled, revision: current.revision }
-            : undefined,
+          current ? { action: "setOwnerAlerts", enabled, revision: current.revision } : undefined,
         ),
       );
     } catch (reason) {
@@ -54,8 +52,8 @@ export function NotificationSettings() {
   }
   const status = {
     changed: t(
-      "Recipient changed. Enable alerts for this address.",
-      "Odbiorca się zmienił. Włącz powiadomienia dla tego adresu.",
+      "The address or site changed. Enable alerts here or turn them off for all deployments.",
+      "Adres lub witryna uległy zmianie. Włącz powiadomienia tutaj albo wyłącz je wszędzie.",
     ),
     off: t("Notifications are off.", "Powiadomienia są wyłączone."),
     ready: t("Ready for new enquiries.", "Powiadomienia są włączone."),
@@ -120,6 +118,16 @@ export function NotificationSettings() {
               </span>
             </Button>
             <p className="break-all">{value.recipient}</p>
+            {value.status === "changed" && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void update(value, false)}
+              >
+                {t("Turn off everywhere", "Wyłącz wszędzie")}
+              </Button>
+            )}
           </>
         )}
         <p role="status" className="text-sm text-muted-foreground">

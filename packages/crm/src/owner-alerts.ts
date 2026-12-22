@@ -4,13 +4,23 @@ import { z } from "zod";
 import type { Pool } from "@7ovr/core/postgres";
 import { createOriginGuard, privateJson as json } from "@7ovr/core/security";
 import { localPath, type Forms } from "@/forms";
-import { health, cleanup, claim, maySend, finish, missingSchema } from "@/alert-store";
+import {
+  health,
+  cleanup,
+  claim,
+  maySend,
+  finish,
+  missingSchema,
+  hasAlertAccess,
+  maxAttempts,
+  providerFailures,
+} from "@/alert-store";
 import type { AlertSettings, SetOwnerAlerts } from "@/contract";
 
 export type AlertResult =
   | { status: "accepted"; id: string }
   | { status: "retry"; retryAfterMs?: number }
-  | { status: "failed"; category: "uncertain" | "quota" | "rejected" };
+  | { status: "failed"; category: (typeof providerFailures)[number] };
 
 export type AlertTransport = (
   message: { from: string; to: string; subject: string; text: string; html: string },
@@ -116,6 +126,7 @@ export function createOwnerAlerts(
   const revision = (generation: number) => generation + "." + binding;
   async function settings(input?: SetOwnerAlerts) {
     try {
+      if (!(await hasAlertAccess(pool()))) return json({ error: "alerts_unavailable" }, 503);
       let row = await health(pool(), binding);
       unavailableUntil = 0;
       if (input) {
@@ -176,21 +187,19 @@ export function createOwnerAlerts(
       const result = await deliver(id, form);
       if (result.status === "accepted") {
         await finish(pool(), id, attempts, "accepted", 0, result.id, null);
-      } else if (result.status === "failed" || attempts >= 5) {
-        await finish(
-          pool(),
-          id,
-          attempts,
-          "failed",
-          0,
-          null,
-          result.status === "failed" ? result.category : "exhausted",
-        );
-        console.error("CRM owner alert failed");
+      } else if (result.status === "failed" || attempts >= maxAttempts) {
+        const reason =
+          result.status !== "failed"
+            ? "exhausted"
+            : providerFailures.includes(result.category)
+              ? result.category
+              : "unknown";
+        await finish(pool(), id, attempts, "failed", 0, null, reason);
+        console.error("CRM owner alert failed", { reason });
       } else {
         const delay = Math.max(
           result.retryAfterMs ?? 0,
-          2000 * 4 ** (attempts - 1) + Math.floor(Math.random() * 1000),
+          Math.min(1800000, 2000 * 4 ** (attempts - 1)) + Math.floor(Math.random() * 1000),
         );
         await finish(pool(), id, attempts, "pending", Math.min(delay, 86400000), null, "retry");
         if (priority && attempts === 1 && delay <= 5000 && Date.now() + delay + 5500 < deadline)
@@ -219,6 +228,7 @@ export function createOwnerAlerts(
 
   async function drain({ limit = 20, budgetMs = 20000 } = {}) {
     const deadline = Date.now() + z.int().min(6000).max(300000).parse(budgetMs);
+    if (!(await hasAlertAccess(pool()))) throw new Error("Missing CRM alert database privileges");
     await cleanup(pool(), binding);
     await run(z.int().min(1).max(100).parse(limit), deadline);
     const {
@@ -232,11 +242,15 @@ export function createOwnerAlerts(
       oldestPendingSeconds,
       suppressed,
       unhealthy,
-    } = await health(pool(), binding);
-    const ok = !changed && (!enabled || (!overdue && !unhealthy && !suppressed));
+      newFailures,
+      failureReasons,
+    } = await health(pool(), binding, true);
+    const ok = !newFailures && !changed && (!enabled || (!overdue && !unhealthy && !suppressed));
     if (!ok)
       console.error("CRM owner alerts require attention", {
         changed,
+        newFailures,
+        failureReasons,
         overdue,
         failed,
         expired,
@@ -245,6 +259,8 @@ export function createOwnerAlerts(
       });
     return {
       ok,
+      newFailures,
+      failureReasons,
       changed,
       overdue,
       failed,

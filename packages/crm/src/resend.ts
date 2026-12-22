@@ -18,8 +18,22 @@ export function resend(key: string): AlertTransport {
     if (response.ok && typeof data?.id === "string" && data.id)
       return { status: "accepted", id: data.id };
     if (
-      response.status === 429 &&
-      ["daily_quota_exceeded", "monthly_quota_exceeded"].includes(data?.name)
+      response.status === 401 ||
+      (response.status === 403 &&
+        ["invalid_permission", "restricted_api_key", "suspended_api_key"].includes(data?.name))
+    )
+      return { status: "failed", category: "credentials" };
+    if (
+      response.status === 403 &&
+      data?.name === "validation_error" &&
+      typeof data.message === "string" &&
+      /domain (?:is not verified|has not been verified)/i.test(data.message)
+    )
+      return { status: "failed", category: "sender" };
+    if (
+      (response.status === 403 && data?.name === "email_above_quota") ||
+      (response.status === 429 &&
+        ["daily_quota_exceeded", "monthly_quota_exceeded"].includes(data?.name))
     )
       return { status: "failed", category: "quota" };
     if (response.status === 409 && data?.name !== "concurrent_idempotent_requests")

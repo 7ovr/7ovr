@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { adminMigration } from "@7ovr/core/auth";
 import { openDatabase, runMigrations, consumeAttempts, type Pool } from "@7ovr/core/postgres";
-import { alertMigration, enqueueSql, schemaUnavailable } from "@/alert-store";
+import { alertMigration, reportingMigration, enqueueSql, schemaUnavailable } from "@/alert-store";
 import type { Answer, Folder, Mutation, PageSize, DeleteContact, Sort } from "@/contract";
 
 const initial = {
@@ -92,7 +92,7 @@ export async function migrate(
     await runMigrations(
       pool,
       "crm",
-      [initial, directory, retention, alertMigration],
+      [initial, directory, retention, alertMigration, reportingMigration],
       options.progress,
     );
     if (!options.sharedAuth) await runMigrations(pool, "crm_auth", [adminMigration("crm")]);
@@ -154,7 +154,7 @@ export async function saveSubmission(
     } catch (error) {
       if (!(await schemaUnavailable(pool, error))) throw error;
       alerts.unavailable();
-      console.error("CRM alert schema unavailable. Run crm-migrate.");
+      console.error("CRM alert tables unavailable. Check migrations and database permissions.");
     }
   }
   await pool.query(accepted + " " + insert, params);

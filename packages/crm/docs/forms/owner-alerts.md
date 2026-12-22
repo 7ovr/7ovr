@@ -6,8 +6,8 @@ The CRM queues one alert in the same transaction as each eligible new enquiry. S
 
 ## Configure the Site
 
-1. Give each installation its own CRM database. Back up before upgrading. Run `npx crm-migrate` for standalone access or `npx crm-migrate --shared-auth` for [Shared CMS Access](../auth/share-cms-access.md). Keep the existing authentication mode. Wait for success before deploying.
-2. Set `SITE_URL` to the exact HTTPS origin serving the form and inbox, without a trailing slash. The default private link is `/admin/inbox?submission=<uuid>`. For a custom mount, set `inboxPath` to a path on that origin without a query or fragment.
+1. Give each installation its own CRM database. Back up before upgrading. Run `npx crm-migrate` for standalone access or `npx crm-migrate --shared-auth` for [Shared CMS Access](../auth/share-cms-access.md). Keep the existing authentication mode. Wait for success before deploying. Migration 005 adds failure reporting for installations already using 004. Use the same database role as the application, or grant it SELECT and UPDATE on `crm_alert_settings` plus SELECT, INSERT, UPDATE and DELETE on `crm_alerts`. Confirm that a test submission saves with alerts off.
+2. Set `SITE_URL` to the exact HTTPS origin serving the form and inbox, without a trailing slash. Use the final host after redirects for both the site and any recovery request. The default private link is `/admin/inbox?submission=<uuid>`. For a custom mount, set `inboxPath` to a path on that origin without a query or fragment.
 3. For Resend, [Verify the Sending Domain](https://resend.com/docs/add-a-domain), turn off open and click tracking and create a [Sending Access Key](https://resend.com/docs/dashboard/api-keys/permissions) restricted to that domain. Use one key per site. The CRM fixes the recipient separately.
 4. Choose one plain email address for each of `from` and `to`. Confirm the owner address before deployment. Keep credentials and routing on the server. The provider receives the addresses, site name and private link including the submission ID. The email omits all visitor answers and login tokens.
 
@@ -46,7 +46,7 @@ For an existing integration, add `ownerAlerts` alongside your current options. P
 
 - **Forms and language.** List eligible form names. The email uses the configured `siteName` or the form label, and `locale` defaults to `"en"`. Choose `"pl"` for Polish.
 - **Daily cap.** Set an integer from 1 to 1,000,000. For example, `20` allows 20 new jobs per UTC day across eligible forms. Additional enquiries are saved and their alerts skipped. Toggling the switch leaves this count intact. Allocate caps across sites sharing a provider account and allow for other email and retries.
-- **Provider.** Resend is the included adapter. A custom `AlertTransport` receives the rendered message and `{ idempotencyKey, signal }`. Honor cancellation and deduplicate each key for at least 24 hours, matching [Resend Idempotency Keys](https://resend.com/docs/dashboard/emails/idempotency-keys). Return `accepted` with a provider ID, `retry` with an optional `retryAfterMs`, or `failed` with category `quota`, `rejected` or `uncertain`.
+- **Provider.** Resend is the included adapter. A custom `AlertTransport` receives the rendered message and `{ idempotencyKey, signal }`. Honor cancellation and deduplicate each key for at least 24 hours, matching [Resend Idempotency Keys](https://resend.com/docs/dashboard/emails/idempotency-keys). Return `accepted` with a provider ID, `retry` with an optional `retryAfterMs`, or `failed` with category `credentials`, `sender`, `quota`, `rejected` or `uncertain`.
 
 ## Schedule Recovery
 
@@ -59,7 +59,7 @@ const report = await crm.drainAlerts({ limit: 20, budgetMs: 20000 });
 if (!report?.ok) throw new Error("Check CRM owner alerts");
 ```
 
-The example shows the defaults. Leave time for database work within the host timeout. Each job allows up to five claims, with a 60-second lease and a five-second transport timeout. Retries reuse the same key. Jobs expire 23 hours after creation. Recovery removes completed history older than 30 days in batches. Deleting the enquiry removes its job.
+The example shows the defaults. Leave time for database work within the host timeout. Each job allows up to 26 claims, with a 60-second lease and a five-second transport timeout. After the initial attempt and a possible quick retry, hourly recovery can keep trying throughout the 23-hour window. Backoff grows to about 30 minutes unless the provider requests longer. More frequent recovery may exhaust attempts sooner. Permanent errors stop immediately. Retries reuse the same key. Jobs expire 23 hours after creation. Recovery removes completed history older than 30 days in batches. Deleting the enquiry removes its job.
 
 ## Check Delivery
 
@@ -74,8 +74,8 @@ Open **Email notifications** and check the address before enabling **New enquiri
 | `failed` or `expired`  | Check provider errors, key permissions, quota and scheduler history. The enquiry stays in the inbox.        |
 | `accepted`             | The provider accepted the request. Check delivery or bounce events separately.                              |
 
-Job counts cover retained records for the current switch setting since its last change. Suppression counts cover the current UTC day. A newer acceptance clears the failure warning even if older failures remain in the counts. Monitor exceptions and `ok: false`. Keep secrets, email addresses and private URLs out of logs.
+Job counts cover retained records for the current switch setting since its last change. Suppression counts cover the current UTC day. Each recovery run reports `newFailures` once per failed or expired job. It returns `ok: false` for these losses even when a later alert succeeded. Once reported, a newer acceptance clears the warning. `failureReasons` counts retained outcomes by category without including provider messages or recipient addresses. A final crashed attempt counts as `exhausted`. Monitor exceptions and `ok: false`. Keep secrets, email addresses and private URLs out of logs.
 
 ## Disable or Transfer
 
-Turn off alerts before changing owners or rolling back. This invalidates outstanding jobs. An in-flight send can finish. Retire old deployments before handing over access. Revoke the site key if necessary. Leave the migration in place and avoid running an older migrator against the upgraded database. Enabling again never sends alerts for earlier enquiries. Rotating the key alone leaves the switch unchanged.
+If the destination has already changed, choose **Turn off everywhere** to invalidate the old approval before reverting a deployment. Turn off alerts before changing owners or rolling back. This invalidates outstanding jobs. An in-flight send can finish. Retire old deployments before handing over access. Revoke the site key if necessary. Leave the migration in place and avoid running an older migrator against the upgraded database. Enabling again never sends alerts for earlier enquiries. Rotating the key alone leaves the switch unchanged.

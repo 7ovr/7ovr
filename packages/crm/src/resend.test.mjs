@@ -31,8 +31,18 @@ test("Resend keeps the message and idempotency key and distinguishes retryable r
     [429, "rate_limit_exceeded"],
   ])
     assert.deepEqual(await call(code, { name }), { status: "retry", retryAfterMs: 10000 });
+  assert.deepEqual(
+    await call(403, {
+      name: "validation_error",
+      message: "The private.test domain is not verified.",
+    }),
+    { status: "failed", category: "sender" },
+  );
   for (const [code, name, category] of [
-    [401, "error", "rejected"],
+    [401, "error", "credentials"],
+    [403, "restricted_api_key", "credentials"],
+    [403, "email_above_quota", "quota"],
+    [422, "validation_error", "rejected"],
     [409, "invalid_idempotent_request", "uncertain"],
     [429, "daily_quota_exceeded", "quota"],
     [429, "monthly_quota_exceeded", "quota"],

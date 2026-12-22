@@ -77,7 +77,7 @@ function suite(name, run) {
     };
     const send = (message = "visitor-canary", instance = crm) =>
       instance.submit("contact")(post({ message, email: "private@example.net" }));
-    await run({ pool, crm, create, calls, tasks, settings, toggle, send });
+    await run({ t, pool, crm, create, calls, tasks, settings, toggle, send });
   });
 }
 
@@ -168,7 +168,17 @@ suite(
     await toggle(true);
     await send("extra");
     assert.equal((await settings()).suppressed, 81);
-    await pool.query("UPDATE crm_alert_settings SET budget_day=budget_day-1");
+    await pool.query("UPDATE crm_alert_settings SET budget_day=budget_day+1");
+    await send("late transaction");
+    assert.deepEqual(
+      (
+        await pool.query(
+          "SELECT budget_day > (now() AT TIME ZONE 'UTC')::date AS ahead, reserved, suppressed FROM crm_alert_settings",
+        )
+      ).rows,
+      [{ ahead: true, reserved: 20, suppressed: 82 }],
+    );
+    await pool.query("UPDATE crm_alert_settings SET budget_day=budget_day-2");
     await send("next day");
     assert.equal((await settings()).suppressed, 0);
     assert.equal((await pool.query("SELECT * FROM crm_alerts")).rowCount, 21);
@@ -251,7 +261,7 @@ suite(
     );
     assert.equal((await crm.drainAlerts()).accepted, 1);
     await pool.query(
-      "DROP TABLE crm_alerts,crm_alert_settings; DELETE FROM crm_migrations WHERE name LIKE '004-%'",
+      "DROP TABLE crm_alerts,crm_alert_settings; DELETE FROM crm_migrations WHERE name LIKE '004-%' OR name LIKE '005-%'",
     );
     assert.equal((await send("json")).status, 202);
     assert.equal(
@@ -355,5 +365,183 @@ suite(
     );
     assert.equal(response.status, 409);
     assert.equal((await settings(moved)).enabled, false);
+  },
+);
+
+suite(
+  "a changed recipient can disable all deployments before a rollback",
+  async ({ create, crm, toggle, settings, send, calls }) => {
+    await toggle(true);
+    await send("pending");
+    const next = create({ to: "next@example.org" });
+    assert.equal((await settings(next)).status, "changed");
+    await toggle(false, next);
+    assert.equal((await settings()).status, "off");
+    await send("rollback");
+    await crm.drainAlerts();
+    assert.equal(calls.length, 0);
+  },
+);
+
+suite(
+  "hourly recovery can succeed in hour 22 and never sends after hour 23",
+  async ({ pool, create, toggle, send, tasks }) => {
+    const keys = [];
+    const instance = create({
+      transport: async (_, options) => {
+        keys.push(options.idempotencyKey);
+        return keys.length === 24 ? { status: "accepted", id: "back" } : { status: "retry" };
+      },
+    });
+    await toggle(true);
+    await send("outage", instance);
+    await tasks[0]();
+    assert.equal(keys.length, 2);
+    for (let hour = 1; hour <= 22; hour++) {
+      await pool.query(
+        "UPDATE crm_alerts SET created_at=created_at-interval '1 hour',due_at=due_at-interval '1 hour'",
+      );
+      const result = await instance.drainAlerts();
+      assert.equal(result.accepted, hour === 22 ? 1 : 0);
+      assert.equal(result.failed, 0);
+    }
+    assert.equal(keys.length, 24);
+    assert.equal(new Set(keys).size, 1);
+    await send("stale", instance);
+    await pool.query(
+      "UPDATE crm_alerts SET created_at=now()-interval '23 hours' WHERE state='pending'",
+    );
+    const expired = await instance.drainAlerts();
+    assert.equal(expired.failureReasons.expired, 1);
+    assert.equal(expired.newFailures, 1);
+    assert.equal(keys.length, 24);
+  },
+);
+
+suite(
+  "a later success cannot hide new failures from recovery",
+  async ({ create, toggle, send, tasks, crm, pool, settings }) => {
+    await toggle(true);
+    const failed = create({
+      transport: async () => ({ status: "failed", category: "credentials" }),
+    });
+    await send("rejected", failed);
+    await tasks[0]();
+    await send("successful", crm);
+    await tasks[1]();
+    assert.equal((await settings()).status, "failed");
+    const reports = await Promise.all([crm.drainAlerts(), crm.drainAlerts()]);
+    assert.equal(reports.filter((report) => !report.ok).length, 1);
+    assert.equal(reports[0].newFailures + reports[1].newFailures, 1);
+    assert.equal(reports[0].failureReasons.credentials, 1);
+    assert.equal((await crm.drainAlerts()).ok, true);
+    await send("crash");
+    await pool.query(
+      "UPDATE crm_alerts SET attempts=26,lease_until=now()-interval '1 minute',error_category='retry' WHERE state='pending'",
+    );
+    const report = await crm.drainAlerts();
+    assert.equal(report.failureReasons.exhausted, 1);
+    assert.equal(report.newFailures, 1);
+    assert.equal(report.ok, false);
+  },
+);
+
+suite(
+  "a separate app role without alert permissions still saves the enquiry",
+  async ({ t, pool, create, send, toggle, crm }) => {
+    const {
+      rows: [{ schema, admin }],
+    } = await pool.query(
+      "SELECT current_schema AS schema, current_setting('is_superuser') AS admin",
+    );
+    if (admin !== "on") return t.skip("Requires a disposable superuser to exercise separate roles");
+    const role = "app_" + randomUUID().replaceAll("-", "");
+    const url = new URL(database);
+    url.searchParams.set("options", "-c search_path=" + schema + " -c role=" + role);
+    const app = connect(url.href);
+    await pool.query("CREATE ROLE " + role);
+    try {
+      await pool.query("GRANT USAGE ON SCHEMA " + schema + " TO " + role);
+      await pool.query(
+        "GRANT SELECT, INSERT, UPDATE, DELETE ON crm_submissions,crm_limits TO " + role,
+      );
+      const restricted = () => create({}, { pool: app });
+      assert.equal((await send("off", restricted())).status, 202);
+      await toggle(true, crm);
+      await pool.query("GRANT SELECT,UPDATE ON crm_alert_settings TO " + role);
+      await pool.query("GRANT SELECT,UPDATE,DELETE ON crm_alerts TO " + role);
+      const instance = restricted();
+      assert.equal((await send("no insert", instance)).status, 202);
+      assert.equal(
+        (await instance.adminHandler(new Request(origin + "?view=notifications"))).status,
+        503,
+      );
+      await assert.rejects(instance.drainAlerts(), /privileges/);
+      await pool.query("GRANT INSERT ON crm_alerts TO " + role);
+      assert.equal((await send("repaired", restricted())).status, 202);
+      assert.equal(
+        (await pool.query("SELECT count(*)::int AS n FROM crm_submissions")).rows[0].n,
+        3,
+      );
+      assert.equal((await pool.query("SELECT * FROM crm_alerts")).rowCount, 1);
+      await pool.query("REVOKE INSERT ON crm_submissions FROM " + role);
+      assert.equal((await send("base permission denied", restricted())).status, 503);
+    } finally {
+      await app.end();
+      await pool.query("DROP OWNED BY " + role);
+      await pool.query("DROP ROLE " + role);
+    }
+  },
+);
+
+suite(
+  "upgrade from 004 reports retained failures once without resending",
+  async ({ pool, crm, send, toggle, create, tasks, calls }) => {
+    await toggle(true);
+    await send(
+      "previous",
+      create({ transport: async () => ({ status: "failed", category: "quota" }) }),
+    );
+    await tasks[0]();
+    await pool.query(
+      "ALTER TABLE crm_alerts DROP COLUMN reported; DELETE FROM crm_migrations WHERE name LIKE '005-alert-reporting.sql:%'",
+    );
+    await migrate(pool);
+    await migrate(pool);
+    const report = await crm.drainAlerts();
+    assert.equal(report.failureReasons.quota, 1);
+    assert.equal(report.newFailures, 1);
+    assert.equal((await crm.drainAlerts()).newFailures, 0);
+    assert.equal(calls.length, 0);
+  },
+);
+
+suite(
+  "the configured final origin must match both the inbox and the form",
+  async ({ create, calls, tasks }) => {
+    const site = "https://www.example.test";
+    const request = () =>
+      new Request(site + "/api/contact", {
+        method: "POST",
+        headers: { origin: site, "content-type": "application/json" },
+        body: JSON.stringify({ message: "hello", email: "visitor@example.test" }),
+      });
+    const inbox = () => new Request(site + "/api/crm/inbox?view=notifications");
+    const apex = create();
+    assert.equal((await apex.submit("contact")(request())).status, 403);
+    assert.equal((await apex.adminHandler(inbox())).status, 403);
+    const instance = create({}, { origin: site });
+    const { revision } = await (await instance.adminHandler(inbox())).json();
+    const response = await instance.adminHandler(
+      new Request(inbox().url, {
+        method: "POST",
+        headers: { origin: site, "content-type": "application/json" },
+        body: JSON.stringify({ action: "setOwnerAlerts", enabled: true, revision }),
+      }),
+    );
+    assert.equal(response.status, 200);
+    assert.equal((await instance.submit("contact")(request())).status, 202);
+    await tasks[0]();
+    assert.ok(calls[0].message.text.includes(site + "/admin/inbox?submission="));
   },
 );

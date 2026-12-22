@@ -29,14 +29,32 @@ export const alertMigration = {
   CREATE INDEX crm_alerts_finished ON crm_alerts(finished_at) WHERE finished_at IS NOT NULL;`,
 };
 
+export const reportingMigration = {
+  name: "005-alert-reporting.sql",
+  sql: "ALTER TABLE crm_alerts ADD COLUMN reported boolean NOT NULL DEFAULT false",
+};
+
+export const maxAttempts = 26;
+export const providerFailures = [
+  "credentials",
+  "sender",
+  "quota",
+  "rejected",
+  "uncertain",
+] as const;
+const failureTypes = [...providerFailures, "form_removed", "exhausted", "expired", "unknown"];
+const reasonCounts = failureTypes
+  .map((type) => `'${type}', count(*) FILTER(WHERE reason='${type}')`)
+  .join(", ");
 const today = "(now() AT TIME ZONE 'UTC')::date";
+const newDay = `(budget_day IS NULL OR budget_day<${today})`;
 export function enqueueSql(insert: string) {
   return `, inserted AS (${insert} RETURNING id),
     reservation AS (
-      UPDATE crm_alert_settings SET budget_day=${today},
-        last_reserved=budget_day IS DISTINCT FROM ${today} OR reserved<$6,
-        reserved=CASE WHEN budget_day IS DISTINCT FROM ${today} THEN 1 WHEN reserved<$6 THEN reserved+1 ELSE reserved END,
-        suppressed=CASE WHEN budget_day IS DISTINCT FROM ${today} THEN 0
+      UPDATE crm_alert_settings SET budget_day=greatest(budget_day,${today}),
+        last_reserved=${newDay} OR reserved<$6,
+        reserved=CASE WHEN ${newDay} THEN 1 WHEN reserved<$6 THEN reserved+1 ELSE reserved END,
+        suppressed=CASE WHEN ${newDay} THEN 0
           WHEN reserved >= $6 THEN suppressed+1 ELSE suppressed END
       WHERE enabled AND binding=$5 AND EXISTS(SELECT 1 FROM inserted)
       RETURNING generation,last_reserved
@@ -52,7 +70,22 @@ export function missingSchema(error: unknown) {
   );
 }
 
+export async function hasAlertAccess(pool: Pool, enqueueOnly = false) {
+  const { rows } = await pool.query<{ allowed: boolean }>(
+    `SELECT has_table_privilege('crm_alert_settings','SELECT')
+        AND has_table_privilege('crm_alert_settings','UPDATE')
+        AND has_table_privilege('crm_alerts','SELECT')
+        AND has_table_privilege('crm_alerts','INSERT')
+        AND ($1 OR (has_table_privilege('crm_alerts','UPDATE')
+          AND has_table_privilege('crm_alerts','DELETE'))) AS allowed`,
+    [enqueueOnly],
+  );
+  return rows[0]?.allowed === true;
+}
+
 export async function schemaUnavailable(pool: Pool, error: unknown) {
+  if (error instanceof Error && "code" in error && error.code === "42501")
+    return !(await hasAlertAccess(pool, true));
   if (!missingSchema(error)) return false;
   try {
     await pool.query(`SELECT s.singleton,s.enabled,s.generation,s.binding,s.budget_day,s.reserved,s.suppressed,s.last_reserved,
@@ -65,7 +98,14 @@ export async function schemaUnavailable(pool: Pool, error: unknown) {
   }
 }
 
-export async function health(pool: Pool, binding: string) {
+const reportSql = `WITH reported AS (
+  UPDATE crm_alerts j SET reported=true FROM crm_alert_settings s
+  WHERE s.binding=$1 AND j.generation=s.generation AND j.state IN ('failed','expired')
+    AND NOT j.reported
+  RETURNING j.submission_id
+)`;
+
+export async function health(pool: Pool, binding: string, report = false) {
   const {
     rows: [row],
   } = await pool.query<{
@@ -80,8 +120,12 @@ export async function health(pool: Pool, binding: string) {
     expired: number;
     accepted: number;
     unhealthy: boolean;
+    newFailures: number;
+    failureReasons: Record<string, number>;
   }>(
-    `SELECT generation,enabled AND binding=$1 AS enabled,enabled AND binding IS DISTINCT FROM $1 AS changed,
+    `${report ? reportSql : ""}
+     SELECT ${report ? "(SELECT count(*)::int FROM reported)" : "0"} AS "newFailures",
+      generation,enabled AND binding=$1 AS enabled,enabled AND binding IS DISTINCT FROM $1 AS changed,
     CASE WHEN budget_day=${today} THEN suppressed ELSE 0 END AS suppressed, stats.*
     FROM crm_alert_settings s CROSS JOIN LATERAL (
       SELECT count(*) FILTER(WHERE state='pending')::int AS pending,
@@ -89,10 +133,14 @@ export async function health(pool: Pool, binding: string) {
         count(*) FILTER(WHERE state='failed')::int AS failed,
         count(*) FILTER(WHERE state='expired')::int AS expired,
         count(*) FILTER(WHERE state='accepted')::int AS accepted,
+        jsonb_build_object(${reasonCounts}) AS "failureReasons",
         coalesce(min(created_at) FILTER(WHERE state='pending')<now()-interval '2 hours', false) AS overdue,
+        ${report ? "" : "coalesce(bool_or(NOT reported) FILTER(WHERE state IN ('failed','expired')),false) OR"}
         coalesce(max(finished_at) FILTER(WHERE state IN ('failed','expired')) >
         coalesce(max(finished_at) FILTER(WHERE state='accepted'),'-infinity'::timestamptz),false) AS unhealthy
-      FROM crm_alerts WHERE generation=s.generation
+      FROM (SELECT state,created_at,finished_at,reported, CASE WHEN state='expired' THEN 'expired'
+        WHEN state='failed' THEN coalesce(error_category,'unknown') END AS reason
+        FROM crm_alerts WHERE generation=s.generation) outcomes
     ) stats`,
     [binding],
   );
@@ -107,11 +155,12 @@ export async function cleanup(pool: Pool, binding: string) {
       WHEN j.created_at <= now()-interval '23 hours' THEN 'expired' ELSE 'failed' END AS outcome
     FROM crm_alerts j CROSS JOIN crm_alert_settings s
     WHERE j.state='pending' AND (NOT s.enabled OR j.generation<>s.generation OR
-      j.created_at<=now()-interval '23 hours' OR (attempts>=5 AND lease_until<=now()))
+      j.created_at<=now()-interval '23 hours' OR (attempts>=${maxAttempts} AND lease_until<=now()))
       AND (s.binding=$1 OR NOT s.enabled)
     LIMIT 500 FOR UPDATE OF j SKIP LOCKED
   ), finished AS (
-    UPDATE crm_alerts j SET state=stale.outcome,finished_at=now() FROM stale WHERE j.submission_id=stale.submission_id
+    UPDATE crm_alerts j SET state=stale.outcome,finished_at=now(),
+      error_category=CASE stale.outcome WHEN 'failed' THEN 'exhausted' ELSE stale.outcome END FROM stale WHERE j.submission_id=stale.submission_id
   )
   DELETE FROM crm_alerts WHERE submission_id IN (
     SELECT submission_id FROM crm_alerts WHERE finished_at < now()-interval '30 days' LIMIT 500
@@ -126,7 +175,7 @@ export async function claim(pool: Pool, binding: string, id?: string) {
     SELECT j.submission_id, sub.form FROM crm_alerts j
     JOIN crm_submissions sub ON sub.id=j.submission_id
     JOIN crm_alert_settings s ON s.enabled AND s.generation=j.generation AND s.binding=$1
-    WHERE state='pending' AND attempts<5 AND due_at<=now() AND (lease_until IS NULL OR lease_until<=now())
+    WHERE state='pending' AND attempts<${maxAttempts} AND due_at<=now() AND (lease_until IS NULL OR lease_until<=now())
       AND j.created_at>now()-interval '23 hours' AND ($2::uuid IS NULL OR j.submission_id=$2)
     ORDER BY due_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED
   )
