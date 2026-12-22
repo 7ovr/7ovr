@@ -40,6 +40,7 @@ test("Resend keeps the message and idempotency key and distinguishes retryable r
   );
   for (const [code, name, category] of [
     [401, "error", "credentials"],
+    [403, "invalid_api_key", "credentials"],
     [403, "restricted_api_key", "credentials"],
     [403, "email_above_quota", "quota"],
     [422, "validation_error", "rejected"],

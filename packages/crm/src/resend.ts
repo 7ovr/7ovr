@@ -20,7 +20,12 @@ export function resend(key: string): AlertTransport {
     if (
       response.status === 401 ||
       (response.status === 403 &&
-        ["invalid_permission", "restricted_api_key", "suspended_api_key"].includes(data?.name))
+        [
+          "invalid_api_key",
+          "invalid_permission",
+          "restricted_api_key",
+          "suspended_api_key",
+        ].includes(data?.name))
     )
       return { status: "failed", category: "credentials" };
     if (
