@@ -40,6 +40,8 @@ Show the message in a status region. Connect each input to its error with `aria-
 
 ## Response Codes
 
+Use a successful response to show the visitor a confirmation. Spam traps and suppressed duplicates can return the same response without saving a message. For [Owner Email Alerts](owner-alerts.md), let the CRM queue the alert when it saves the enquiry. Sending an email from the response handler can create false or duplicate alerts.
+
 | HTTP status | Meaning                                                         | Client action                                                                    |
 | ----------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | 202         | `{"accepted":true}`                                             | Show a confirmation                                                              |

@@ -29,6 +29,8 @@ export const cms = createCms({
 
 Send a contact form to a private inbox. Clients can search and archive messages, and newsletter forms can record consent. Submissions go straight to PostgreSQL without an email provider.
 
+With optional [Owner Email Alerts](packages/crm/docs/forms/owner-alerts.md), the owner can turn on notifications for new enquiries. Each email links to the private inbox and omits the visitor's answers. Visitors see the usual confirmation and receive no email.
+
 ```ts
 import { createCrm } from "@7ovr/crm";
 
