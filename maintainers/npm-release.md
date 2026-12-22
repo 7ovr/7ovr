@@ -15,9 +15,9 @@ Before releasing a product, pack any new dependency from the tested checkout. In
 
 Use `--tag next` for prereleases. The CMS prerelease command checks both pins against npm before packaging, so publish Core 0.0.2 and UI 0.0.2 before running it.
 
-## Release Order
+## Previous Stable Releases
 
-CMS 0.0.2 is already on npm and depends on UI 0.0.1. Published versions are immutable, so the CMS that depends on UI 0.0.2 is released as 0.0.3. Publish in this order and confirm each version with `npm view` before the next step.
+These versions shipped together. Check the registry and package manifests before preparing a new release. Never republish an existing version.
 
 | Step | Package           | Version | Needs on npm first                                       |
 | ---- | ----------------- | ------- | -------------------------------------------------------- |
@@ -29,9 +29,17 @@ CMS 0.0.2 is already on npm and depends on UI 0.0.1. Published versions are immu
 
 Test the five archives together in CI before publishing any of them.
 
-## CRM Releases
+## CRM 0.0.3 From Develop
 
-Pack with `npm run pack:crm`. Verify the exact Core and UI pins in the CRM manifest are already on npm. Check the CRM archive in a standalone site with `crm-migrate` and in a CMS site with `crm-migrate --shared-auth`. Publish the tested CRM archive by filename. The `publish:next` script below targets only the CMS.
+This release adds optional [Owner Email Alerts](../packages/crm/docs/forms/owner-alerts.md) and migrations 004 and 005. Alerts start off. Existing sites can keep saving enquiries without a mail provider. Include the migration and rollback instructions in the release notes.
+
+1. Merge the reviewed changes into `develop`. Start from a clean checkout matching `origin/develop` with green CI. Check `npm view @7ovr/crm dist-tags`. The workspace targets 0.0.3. Confirm that version is still available before stable publication.
+2. Run `pnpm install --frozen-lockfile` and `npm run pack:crm`. Compare the built Core and UI code with the published 0.0.2 packages. Inspect the archive for the `@7ovr/crm/resend` entry point, types, admin assets, license and rendered owner guide.
+3. Install the archive by absolute path in a clean consumer with the published dependencies. Run `crm-migrate` and `crm-migrate --shared-auth` on separate disposable databases. Check upgrades from 003 and 004, an empty queue with alerts off, and one owner alert per new enquiry with a fake transport. Include duplicates, spam traps, retries and the private link.
+4. For a preview, give a temporary copy a unique version such as `0.0.3-next.<timestamp>.g<commit>` before packing. Verify the archive and rehearse with `npm publish <archive> --access public --tag next --dry-run`. The workspace `publish:next` command only packages the CMS. Publish the exact tested preview only when authorised, then verify the `next` tag and test a fresh install.
+5. For stable publication, follow the release merge process below. Build and verify the stable CRM archive at the merged commit. Publish the tested file with `--tag latest` and verify the registry and an independent install. Keep a newer preview on `next`.
+
+For existing sites, back up first and use the same authentication mode as before. Migrate before deploying. Keep alerts off until the recipient, privacy notice, private link and scheduled recovery are verified. Disable alerts before a rollback, leave the schema in place and never rerun the previous migrator on the upgraded database.
 
 ## Analytics Releases
 

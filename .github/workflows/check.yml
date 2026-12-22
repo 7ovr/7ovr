@@ -104,6 +104,8 @@ jobs:
           test -s node_modules/@7ovr/crm/dist/docs/auth/share-cms-access.html
           test -s node_modules/@7ovr/crm/dist/docs/routing/react-integration.html
           test -s node_modules/@7ovr/crm/dist/docs/quick-start.html
+          test -s node_modules/@7ovr/crm/dist/docs/forms/owner-alerts.html
+          test -s node_modules/@7ovr/crm/dist/resend.d.ts
           ./node_modules/.bin/crm-credentials > /dev/null
           ./node_modules/.bin/crm-migrate
           node "$tsc" --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --module nodenext --noEmit forms.test.mts

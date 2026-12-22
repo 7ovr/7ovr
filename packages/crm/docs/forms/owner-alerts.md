@@ -11,6 +11,12 @@ The CRM queues one alert in the same transaction as each eligible new enquiry. S
 3. For Resend, [Verify the Sending Domain](https://resend.com/docs/add-a-domain), turn off open and click tracking and create a [Sending Access Key](https://resend.com/docs/dashboard/api-keys/permissions) restricted to that domain. Use one key per site. The CRM fixes the recipient separately.
 4. Choose one plain email address for each of `from` and `to`. Confirm the owner address before deployment. Keep credentials and routing on the server. The provider receives the addresses, site name and private link including the submission ID. The email omits all visitor answers and login tokens.
 
+## Review Privacy and Access
+
+Before enabling alerts, check each language of the site's published privacy notice, including any CMS overrides. Name the provider and explain who gets the email, which addresses and identifiers the provider processes, and how the private link works. Check the provider's retention and transfer terms for the account. The CRM's cleanup only removes its own job history. Provider records and copies in the owner's mailbox have separate retention settings.
+
+Test the link while signed out. A protected deployment can require a hosting account before the CRM sign-in. Give the owner access through both checks. Never put a session token or deployment credential in the link.
+
 ## Add the Server Option
 
 This example uses the [Contact Form Definition](../routing/next-integration.md#define-the-forms) and Next.js on Vercel. Set the four example environment variables only in production. For another host, replace the production check with its deployment signal. A local production build should never send real email.
@@ -22,10 +28,23 @@ import { resend } from "@7ovr/crm/resend";
 import { forms } from "@/lib/forms";
 
 function ownerAlerts(): OwnerAlerts<"contact"> | undefined {
-  if (process.env.VERCEL_ENV !== "production" || process.env.NODE_ENV === "development") return;
+  if (
+    process.env.VERCEL !== "1" ||
+    process.env.VERCEL_ENV !== "production" ||
+    process.env.NODE_ENV === "development"
+  )
+    return;
   const { CRM_ALERT_FROM: from, CRM_ALERT_TO: to, RESEND_API_KEY: key } = process.env;
   const dailyCap = Number(process.env.CRM_ALERT_DAILY_CAP);
-  if (!from || !to || !key?.trim() || !Number.isInteger(dailyCap) || dailyCap < 1) return;
+  if (
+    !from ||
+    !to ||
+    !key?.trim() ||
+    !Number.isInteger(dailyCap) ||
+    dailyCap < 1 ||
+    dailyCap > 1_000_000
+  )
+    return;
 
   return {
     forms: ["contact"],
@@ -75,6 +94,10 @@ Open **Email notifications** and check the address before enabling **New enquiri
 | `accepted`             | The provider accepted the request. Check delivery or bounce events separately.                              |
 
 Job counts cover retained records for the current switch setting since its last change. Suppression counts cover the current UTC day. Monitor the redacted `CRM owner alert skipped` warning for each capped enquiry, including those between the last check and midnight UTC. Each recovery run reports `newFailures` once per failed or expired job. It returns `ok: false` for these losses even when a later alert succeeded. Once reported, a newer acceptance clears the warning. `failureReasons` counts retained outcomes by category without including provider messages or recipient addresses. A final crashed attempt counts as `exhausted`. Monitor exceptions and `ok: false`. Keep secrets, email addresses and private URLs out of logs.
+
+Record failures before changing the switch. Recovery reports cover the current activation, so switching off and on can hide earlier losses. Check the logs for `CRM owner alert failed` and `CRM owner alerts require attention`. A final failure can keep recovery unhealthy until a newer alert succeeds.
+
+Resend rate limits can be retried. Daily and monthly quota errors end the job. A quota reset or a replacement key does not resend a failed alert. Check the inbox for missed enquiries, fix the cause and use a new test enquiry to check delivery.
 
 ## Disable or Transfer
 
