@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   BellIcon,
   BellOffIcon,
@@ -41,6 +41,7 @@ const statusColor = {
 
 export function NotificationSettings() {
   const t = useCopy();
+  const statusId = useId();
   const [value, setValue] = useState<AlertSettings>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -161,28 +162,40 @@ export function NotificationSettings() {
         <div className="flex min-w-0 flex-col gap-3 px-4 pb-5 sm:px-6 sm:pb-6">
           {value && (
             <FieldGroup className="gap-0 border">
-              <Field orientation="horizontal">
+              <Field
+                orientation="horizontal"
+                className="relative min-h-16 gap-3 px-4 py-3 hover:bg-muted/50"
+              >
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="text-sm font-medium">{label}</span>
+                  <span
+                    id={statusId}
+                    role="status"
+                    className="flex items-start gap-1.5 text-xs leading-4 text-muted-foreground"
+                  >
+                    {busy ? (
+                      <Spinner aria-hidden="true" />
+                    ) : (
+                      <StatusIcon
+                        aria-hidden="true"
+                        className={`size-4 shrink-0 ${statusColor[value.status]}`}
+                      />
+                    )}
+                    {busy ? updating : status[value.status]}
+                  </span>
+                </div>
                 <Button
                   type="button"
-                  className="h-auto min-h-16 w-full min-w-0 justify-between gap-3 px-4 py-3 text-left whitespace-normal"
+                  className="static size-11 shrink-0 p-0 after:absolute after:inset-0"
                   variant="ghost"
                   role="switch"
                   aria-label={label}
+                  aria-describedby={statusId}
                   aria-checked={value.enabled}
                   aria-busy={busy}
                   disabled={busy}
                   onClick={() => void update(value)}
                 >
-                  <span className="flex min-w-0 flex-col gap-1">
-                    <span>{label}</span>
-                    <span
-                      className="flex items-start gap-1.5 text-xs leading-4 font-normal text-muted-foreground"
-                      aria-hidden="true"
-                    >
-                      {busy ? <Spinner /> : <StatusIcon className={statusColor[value.status]} />}
-                      {busy ? updating : status[value.status]}
-                    </span>
-                  </span>
                   <span
                     aria-hidden="true"
                     className="ovr-notification-switch"
@@ -211,10 +224,13 @@ export function NotificationSettings() {
               </div>
             </FieldGroup>
           )}
-          {busy && !value && <Skeleton className="h-32" />}
-          <p role="status" className="sr-only">
-            {busy ? updating : value ? status[value.status] : ""}
-          </p>
+          {busy && !value && (
+            <Skeleton className="h-32">
+              <span role="status" className="sr-only">
+                {updating}
+              </span>
+            </Skeleton>
+          )}
           {value?.status === "changed" && (
             <Button
               type="button"
