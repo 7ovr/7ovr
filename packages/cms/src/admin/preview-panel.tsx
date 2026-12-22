@@ -203,7 +203,7 @@ function SnapshotPreview({ snapshot }: { snapshot: Snapshot | null | undefined }
       {snapshot === undefined ? (
         <div
           role="status"
-          aria-label={t("Loading preview?")}
+          aria-label={t("Loading preview…")}
           className="mx-auto grid w-full max-w-[38rem] gap-4 p-4"
         >
           <Skeleton className="h-5 w-32" />

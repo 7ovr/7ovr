@@ -167,7 +167,7 @@ Traffic shows unique visitors and page views for the whole range. Select **Table
 
 Pages lists 25 paths at a time, sorted by page views. Select a path badge to open the page in a new tab. Up to 500 pages are sorted and paged in the browser. Larger lists are sorted and paged by PostgreSQL in the same order. The dashboard loads data on open, on filter changes and on Refresh. It never polls. Back and forward restore earlier filters and cancel a report that is still loading. Every report request is authorized and answered with `Cache-Control: private, no-store`.
 
-Pass `brand` for your logo, `defaultLanguage="pl"` for Polish and `navigation` for links to other products. Language and theme are saved under `7ovr-analytics-language` and `7ovr-analytics-theme`.
+Pass `brand` for your logo, `defaultLanguage="pl"` for Polish and `navigation` for links to other products. Standalone dashboards save language and theme under `7ovr-analytics-language` and `7ovr-analytics-theme`. For a combined workspace, [Share Admin Preferences](shared-access.md#share-admin-preferences).
 
 ## Verify the Setup
 

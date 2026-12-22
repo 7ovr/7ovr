@@ -34,6 +34,10 @@ For a site with only the CRM, use `authorizeAdmin: crm.authorizeAdmin` and `auth
 
 Pass the same verified pool from `connect()` in `@7ovr/core/postgres` to every factory, as above. The pool owner calls `pool.end()` on shutdown. `analytics.close()` only ends a pool that analytics opened from `databaseUrl`. Use `pool` or `databaseUrl`, never both.
 
+## Share Admin Preferences
+
+Wrap the admin routes in `<AdminPreferences namespace="cms" defaultLanguage="pl" documentLanguage fallback="Studio">{children}</AdminPreferences>` from `@7ovr/ui/provider`. Use a UI release that exports `AdminPreferences` across all three products. Choose `namespace="crm"` when the inbox owns the preferences. Signing in through another product alone leaves Analytics on its own language and theme keys.
+
 ## Share the Sidebar
 
 Mount the dashboard at `/admin/analytics` with the same `basePath` as the other products.
