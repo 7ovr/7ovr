@@ -40,6 +40,7 @@ import { useCopy, senderLabel, type Entry } from "@/admin/presentation";
 import { useFolders, UnreadBadge } from "@/admin/navigation";
 import { ContactSidebar, Submission } from "@/admin/details";
 import { DeleteDialog, type DeleteTarget } from "@/admin/delete-dialog";
+import { NotificationSettings } from "@/admin/notification-settings";
 import { InboxTable } from "@/admin/inbox-table";
 
 export interface AdminProps {
@@ -399,17 +400,20 @@ function Inbox({
               current={item ? (page.contact ? item.label : senderLabel(item)) : contactTitle}
             />
           )}
-          <AccountMenu
-            changeInterfaceLanguage={changeInterfaceLanguage}
-            busy={busy}
-            onSignOut={() =>
-              void run(async () => {
-                await signOut(mode);
-                navigate(initial, true);
-                clear();
-              })
-            }
-          />
+          <div className="ml-auto flex items-center gap-1">
+            {data.ownerAlerts && <NotificationSettings />}
+            <AccountMenu
+              changeInterfaceLanguage={changeInterfaceLanguage}
+              busy={busy}
+              onSignOut={() =>
+                void run(async () => {
+                  await signOut(mode);
+                  navigate(initial, true);
+                  clear();
+                })
+              }
+            />
+          </div>
         </WorkspaceHeader>
         {!item && page.contact && (
           <header className="flex min-h-13 shrink-0 items-center justify-end border-b px-4 py-2.5">

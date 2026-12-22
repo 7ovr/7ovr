@@ -53,7 +53,26 @@ export const deleteContact = z.strictObject({
   submissions: z.number().int().positive(),
 });
 export type DeleteContact = z.infer<typeof deleteContact>;
-export const command = z.discriminatedUnion("action", [mutation, search, deleteContact]);
+export const setOwnerAlerts = z.strictObject({
+  action: z.literal("setOwnerAlerts"),
+  enabled: z.boolean(),
+  revision: z.string().max(100),
+});
+export type SetOwnerAlerts = z.infer<typeof setOwnerAlerts>;
+export const alertSettings = z.strictObject({
+  recipient: z.string(),
+  enabled: z.boolean(),
+  revision: z.string(),
+  suppressed: z.number(),
+  status: z.enum(["changed", "off", "failed", "limit", "pending", "accepted", "ready"]),
+});
+export type AlertSettings = z.infer<typeof alertSettings>;
+export const command = z.discriminatedUnion("action", [
+  mutation,
+  search,
+  deleteContact,
+  setOwnerAlerts,
+]);
 export const unreadCount = z.strictObject({ unread: z.number().int().nonnegative() });
 export const summary = z.object({
   id: z.uuid(),
@@ -76,6 +95,7 @@ export const detail = summary.extend({
 });
 export type Detail = z.infer<typeof detail>;
 export const listing = z.object({
+  ownerAlerts: z.boolean().optional(),
   forms: z.array(z.object({ name: z.string(), label: z.string() })),
   items: z.array(summary),
   next: z.string().nullable(),

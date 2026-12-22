@@ -9,6 +9,8 @@
 
 **The client manages the inbox.** In `/admin/inbox`, search messages, mark them unread, archive or delete them. The inbox works without an email provider. Newsletter forms record consent without sending campaigns.
 
+**[Owner Email Alerts](#owner-email-alerts) are optional.** Use the built-in Resend integration or connect another provider. The owner receives a private link to the saved enquiry. The email omits the visitor's answers, and the visitor receives no email.
+
 ## Requirements
 
 | What you need                 | What it does                                                                                                                                    |
@@ -57,6 +59,20 @@ export const POST = crm.submit("contact", { successPath: "/contact?sent=1" });
 ```
 
 Post `email` and `message` to `/api/contact`. A successful HTML submission redirects to `/contact?sent=1`. The [Next.js Guide](https://unpkg.com/@7ovr/crm/dist/docs/routing/next-integration.html) includes the contact page, sign-in routes and inbox.
+
+## Owner Email Alerts
+
+The CRM includes a server-side Resend adapter. You can use it without installing the Resend SDK.
+
+```ts
+import { resend } from "@7ovr/crm/resend";
+```
+
+Set `ownerAlerts.transport` to `resend(apiKey)` or supply your own [AlertTransport](docs/forms/owner-alerts.md#use-another-provider). The form and its confirmation stay the same either way.
+
+1. Follow [Set Up Owner Email Alerts](docs/forms/owner-alerts.md) to configure the sender, one fixed recipient, eligible forms and a daily cap on the server.
+2. [Schedule Recovery](docs/forms/owner-alerts.md#schedule-recovery) with an hourly job that calls `crm.drainAlerts()`.
+3. In the inbox, open **Email notifications**, check the recipient and turn on **New enquiries**. Alerts start off and only apply to new submissions.
 
 ## License
 
