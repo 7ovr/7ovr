@@ -162,7 +162,7 @@ The URL restores the folder, filters, sort order, page, page size and open recor
 
 For shareable searches, explicitly set `<Admin searchInUrl />`. Then `/admin/contacts?q=maya&type=enquiry&status=read` opens matching contacts with path routing. Query values can appear in browser history, request logs and analytics. Set the HTTP header `Referrer-Policy: no-referrer` on all admin pages and exclude them from analytics.
 
-The inbox supports English and Polish, the shared theme and a custom `brand`. Use `defaultLanguage="pl"` to start in Polish.
+The inbox supports English and Polish, the shared theme and a custom `brand`. Use `defaultLanguage="pl"` to start in Polish. For a combined admin, wrap the pages in `<AdminPreferences namespace="cms" defaultLanguage="pl" documentLanguage fallback="Studio">{children}</AdminPreferences>` from `@7ovr/ui/provider`. Use the same UI release across products. This applies the CMS language and theme while the inbox is still loading. Without the wrapper, the inbox starts with CRM preferences and switches to CMS preferences when the server confirms shared access.
 
 ## Browse Contacts
 

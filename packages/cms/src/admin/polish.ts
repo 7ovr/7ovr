@@ -60,7 +60,7 @@ export const polish = {
   Languages: "Języki",
   Home: "Strona główna",
   "Account settings": "Ustawienia konta",
-  "Could not load this view": "Nie uda?o si? wczyta? widoku",
+  "Could not load this view": "Nie udało się wczytać widoku",
   "Could not load this draft": "Nie udało się wczytać szkicu",
   Theme: "Motyw",
   System: "Systemowy",

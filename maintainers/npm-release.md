@@ -13,7 +13,16 @@ Before releasing a product, pack any new dependency from the tested checkout. In
 | Core    | `npm run pack:core` | `npm publish ./packages/core/7ovr-core-0.0.2.tgz --access public --registry=https://registry.npmjs.org` | `npm view @7ovr/core@0.0.2 version` |
 | UI      | `npm run pack:ui`   | `npm publish ./packages/ui/7ovr-ui-0.0.2.tgz --access public --registry=https://registry.npmjs.org`     | `npm view @7ovr/ui@0.0.2 version`   |
 
-Use `--tag next` for prereleases. The CMS prerelease command checks both pins against npm before packaging, so publish Core 0.0.2 and UI 0.0.2 before running it.
+Use `--tag next` for prereleases. The CMS-only prerelease command checks both exact pins against npm before packaging. Use it when both dependencies are already published.
+
+## Shared Admin Preferences Preview
+
+The workspace targets UI 0.0.3, CMS 0.0.4, CRM 0.0.3 and Analytics 0.0.2. Core stays on 0.0.2. Publish matching previews together so that all panels use one preference context.
+
+1. Start from the tested `develop` commit. Pack the four packages and unpack each archive into its own temporary directory. Append the same `-next.<timestamp>.g<commit>` suffix to each workspace version in those copies.
+2. Set the exact `@7ovr/ui` dependency in all three temporary product manifests to the new UI preview. Repack with `npm pack --ignore-scripts`. Verify the four archives together in a fresh consumer and rehearse each with `npm publish <archive> --access public --tag next --dry-run`.
+3. Publish the tested UI archive first with `--access public --tag next`. Verify the published version before publishing the three dependent archives with the same flags. Check all four `next` tags and confirm that `latest` stayed unchanged.
+4. Install the matching versions in a test site. Check that `npm ls @7ovr/ui` resolves a single version. Verify loading, sign-in and navigation with both a saved preference and a fresh browser.
 
 ## Previous Stable Releases
 
@@ -57,7 +66,7 @@ After adding a connection, run **Sync npm next tags** on `develop` in GitHub Act
 
 Clear the preview checkbox to apply changes. If a tag changed during a run, inspect the new versions and rerun. No npm token is needed in GitHub. Locally, run `npm run sync:next -- --dry-run` with dependencies installed. Omitting `--dry-run` uses your npm account and may prompt for verification per package.
 
-## Test With next
+## Test a CMS-Only Change With next
 
 After CI passes, run `npm run publish:next` from a clean, up-to-date `develop` checkout with dependencies installed. Add `-- --dry-run` to rehearse. The command builds the package and assigns a unique prerelease version in a temporary directory. Only the `next` tag moves. Check both tags with `npm view @7ovr/cms dist-tags`.
 

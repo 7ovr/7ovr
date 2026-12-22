@@ -1,6 +1,6 @@
 {
   "name": "@7ovr/ui",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Shared React controls and styles for 7Ovr admin interfaces.",
   "license": "MIT",
   "repository": {

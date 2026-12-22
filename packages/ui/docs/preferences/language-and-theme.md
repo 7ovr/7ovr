@@ -26,6 +26,29 @@ Built-in dialogs inherit the provider settings. For a custom portal, spread the 
 
 To follow an existing product’s settings, call `useAdminPreferences("cms", "en")`, `useAdminPreferences("crm", "en")` or `useAdminPreferences("analytics", "en")` from `@7ovr/ui/provider`. Pass `language` and `themeKey` to the provider as `lang` and `storageKey`. Use `changeLanguage` in your language picker.
 
+## Share Settings Across Admin Pages
+
+When the CMS, CRM and Analytics share an admin layout, wrap its children once. Install the same version of `@7ovr/ui` as the products and check for a single copy with `npm ls @7ovr/ui`.
+
+```tsx
+import type { ReactNode } from "react";
+import { AdminPreferences } from "@7ovr/ui/provider";
+
+export default function AdminLayout({ children }: { children: ReactNode }) {
+  return (
+    <AdminPreferences namespace="cms" defaultLanguage="pl" documentLanguage fallback="Studio">
+      {children}
+    </AdminPreferences>
+  );
+}
+```
+
+The CMS, inbox and reports now use `7ovr-cms-language` and `7ovr-cms-theme` before the first session request completes. Saved choices take precedence over the shared default. The other products' stored values stay untouched. Changes reach other open tabs on the same origin. If storage is blocked, the current panel still accepts changes.
+
+Choose `namespace="crm"` for a workspace centered on the CRM. This sets only the preference keys. Configure authentication separately. Standalone installations can omit the wrapper.
+
+Use a neutral `fallback` such as a logo to avoid flashing the default language before the browser reads a saved choice. Omit it to render the default language on the server. Set `documentLanguage` only when the admin owns the whole page. It keeps the document's language in sync with the active panel.
+
 ## Save a Theme
 
 The provider saves the selection in local storage under `7ovr-theme`. Set `storageKey` to reuse an existing preference or keep separate settings for different workspaces. The supported values are `system`, `light` and `dark`.

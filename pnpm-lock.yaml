@@ -191,7 +191,7 @@ importers:
         specifier: 0.0.2
         version: link:../core
       '@7ovr/ui':
-        specifier: 0.0.2
+        specifier: 0.0.3
         version: link:../ui
       lucide-react:
         specifier: ^1.83.0
@@ -237,7 +237,7 @@ importers:
         specifier: 0.0.2
         version: link:../core
       '@7ovr/ui':
-        specifier: 0.0.2
+        specifier: 0.0.3
         version: link:../ui
       '@tanstack/react-table':
         specifier: ^8.21.3
@@ -365,7 +365,7 @@ importers:
         specifier: 0.0.2
         version: link:../core
       '@7ovr/ui':
-        specifier: 0.0.2
+        specifier: 0.0.3
         version: link:../ui
       lucide-react:
         specifier: ^1.83.0
