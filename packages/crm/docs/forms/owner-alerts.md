@@ -74,7 +74,7 @@ Open **Email notifications** and check the address before enabling **New enquiri
 | `failed` or `expired`  | Check provider errors, key permissions, quota and scheduler history. The enquiry stays in the inbox.        |
 | `accepted`             | The provider accepted the request. Check delivery or bounce events separately.                              |
 
-Job counts cover retained records for the current switch setting since its last change. Suppression counts cover the current UTC day. Each recovery run reports `newFailures` once per failed or expired job. It returns `ok: false` for these losses even when a later alert succeeded. Once reported, a newer acceptance clears the warning. `failureReasons` counts retained outcomes by category without including provider messages or recipient addresses. A final crashed attempt counts as `exhausted`. Monitor exceptions and `ok: false`. Keep secrets, email addresses and private URLs out of logs.
+Job counts cover retained records for the current switch setting since its last change. Suppression counts cover the current UTC day. Monitor the redacted `CRM owner alert skipped` warning for each capped enquiry, including those between the last check and midnight UTC. Each recovery run reports `newFailures` once per failed or expired job. It returns `ok: false` for these losses even when a later alert succeeded. Once reported, a newer acceptance clears the warning. `failureReasons` counts retained outcomes by category without including provider messages or recipient addresses. A final crashed attempt counts as `exhausted`. Monitor exceptions and `ok: false`. Keep secrets, email addresses and private URLs out of logs.
 
 ## Disable or Transfer
 

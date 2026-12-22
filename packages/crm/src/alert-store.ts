@@ -58,10 +58,13 @@ export function enqueueSql(insert: string) {
           WHEN reserved >= $6 THEN suppressed+1 ELSE suppressed END
       WHERE enabled AND binding=$5 AND EXISTS(SELECT 1 FROM inserted)
       RETURNING generation,last_reserved
+    ), queued AS (
+      INSERT INTO crm_alerts(submission_id,generation)
+      SELECT id,generation FROM inserted CROSS JOIN reservation WHERE last_reserved
+      RETURNING submission_id
     )
-    INSERT INTO crm_alerts(submission_id,generation)
-    SELECT id,generation FROM inserted CROSS JOIN reservation WHERE last_reserved
-    RETURNING submission_id`;
+    SELECT submission_id,NOT last_reserved AS suppressed
+    FROM reservation LEFT JOIN queued ON true`;
 }
 
 export function missingSchema(error: unknown) {

@@ -153,7 +153,8 @@ suite("standalone requires its existing login for settings", async ({ create }) 
 
 suite(
   "cap survives concurrent reservations, toggles and UTC rollover",
-  async ({ pool, send, toggle, settings }) => {
+  async ({ t, pool, send, toggle, settings }) => {
+    const warnings = t.mock.method(console, "warn", () => {});
     await toggle(true);
     for (let i = 0; i < 100; i += 10) {
       const responses = await Promise.all(
@@ -182,6 +183,10 @@ suite(
     await send("next day");
     assert.equal((await settings()).suppressed, 0);
     assert.equal((await pool.query("SELECT * FROM crm_alerts")).rowCount, 21);
+    await send("next day");
+    assert.equal(warnings.mock.callCount(), 82);
+    for (const call of warnings.mock.calls)
+      assert.deepEqual(call.arguments, ["CRM owner alert skipped: daily cap reached"]);
   },
 );
 

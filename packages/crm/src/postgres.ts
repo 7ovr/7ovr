@@ -145,12 +145,13 @@ export async function saveSubmission(
   const params = [key, form, label, JSON.stringify(answers)];
   if (alerts) {
     try {
-      const result = await pool.query<{ submission_id: string }>(accepted + enqueueSql(insert), [
-        ...params,
-        alerts.binding,
-        alerts.dailyCap,
-      ]);
-      return result.rows[0]?.submission_id;
+      const result = await pool.query<{ submission_id: string | null; suppressed: boolean }>(
+        accepted + enqueueSql(insert),
+        [...params, alerts.binding, alerts.dailyCap],
+      );
+      const job = result.rows[0];
+      if (job?.suppressed) console.warn("CRM owner alert skipped: daily cap reached");
+      return job?.submission_id ?? undefined;
     } catch (error) {
       if (!(await schemaUnavailable(pool, error))) throw error;
       alerts.unavailable();
