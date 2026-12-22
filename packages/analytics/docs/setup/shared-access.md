@@ -28,7 +28,7 @@ export const analytics = createAnalytics({
 });
 ```
 
-For a site with only the CRM, use `authorizeAdmin: crm.authorizeAdmin` and `authNamespace: "crm"`. Use `@7ovr/cms` 0.0.3 and `@7ovr/crm` 0.0.2 with Analytics 0.0.1. All three pin `@7ovr/ui` 0.0.2 and `@7ovr/core` 0.0.2 so the sidebar shares the language and theme context and the server shares the pool. Check for a single UI installation with `npm ls @7ovr/ui`. In shared installs without `SITE_URL`, the origin follows the CMS fallback to `https://` plus `VERCEL_PROJECT_PRODUCTION_URL`, then `CMS_ORIGIN`.
+For a site with only the CRM, use `authorizeAdmin: crm.authorizeAdmin` and `authNamespace: "crm"`. Install matching releases of the products you use. Check `npm ls @7ovr/ui @7ovr/core` for one copy of each shared package so the sidebar shares the language and theme context and the server shares the pool. In shared installs without `SITE_URL`, the origin follows the CMS fallback to `https://` plus `VERCEL_PROJECT_PRODUCTION_URL`, then `CMS_ORIGIN`.
 
 ## Reuse a Connection Pool
 

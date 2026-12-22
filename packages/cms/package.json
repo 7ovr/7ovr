@@ -1,6 +1,6 @@
 {
   "name": "@7ovr/cms",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "A headless CMS for Next.js websites.",
   "license": "MIT",
   "repository": {
@@ -62,7 +62,7 @@
   },
   "dependencies": {
     "@7ovr/core": "0.0.2",
-    "@7ovr/ui": "0.0.2",
+    "@7ovr/ui": "0.0.3",
     "@tanstack/react-table": "^8.21.3",
     "@vercel/blob": "2.4.0",
     "cn": "^0.5.2",
