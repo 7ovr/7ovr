@@ -8,7 +8,7 @@ The CRM queues one alert in the same transaction as each eligible new enquiry. S
 
 1. Give each installation its own CRM database. Back up before upgrading. Run `npx crm-migrate` for standalone access or `npx crm-migrate --shared-auth` for [Shared CMS Access](../auth/share-cms-access.md). Keep the existing authentication mode. Wait for success before deploying. Migration 005 adds failure reporting for installations already using 004. Use the same database role as the application, or grant it SELECT and UPDATE on `crm_alert_settings` plus SELECT, INSERT, UPDATE and DELETE on `crm_alerts`. Confirm that a test submission saves with alerts off.
 2. Set `SITE_URL` to the exact HTTPS origin serving the form and inbox, without a trailing slash. Use the final host after redirects for both the site and any recovery request. The default private link is `/admin/inbox?submission=<uuid>`. For a custom mount, set `inboxPath` to a path on that origin without a query or fragment.
-3. For Resend, [Verify the Sending Domain](https://resend.com/docs/add-a-domain), turn off open and click tracking and create a [Sending Access Key](https://resend.com/docs/dashboard/api-keys/permissions) restricted to that domain. Use one key per site. The CRM fixes the recipient separately.
+3. For Resend, [Verify the Sending Domain](https://resend.com/docs/add-a-domain), turn off open and click tracking and create a [Sending Access Key](https://resend.com/docs/dashboard/api-keys/permissions) restricted to that domain. Use one key per site. You can also [Use Another Provider](#use-another-provider).
 4. Choose one plain email address for each of `from` and `to`. Confirm the owner address before deployment. Keep credentials and routing on the server. The provider receives the addresses, site name and private link including the submission ID. The email omits all visitor answers and login tokens.
 
 ## Review Privacy and Access
@@ -19,7 +19,16 @@ Test the link while signed out. A protected deployment can require a hosting acc
 
 ## Add the Server Option
 
-This example uses the [Contact Form Definition](../routing/next-integration.md#define-the-forms) and Next.js on Vercel. Set the four example environment variables only in production. For another host, replace the production check with its deployment signal. A local production build should never send real email.
+This example uses the [Contact Form Definition](../routing/next-integration.md#define-the-forms), the built-in Resend adapter and Next.js on Vercel. Use a CRM build that exports `@7ovr/crm/resend`. The 0.0.2 release predates owner alerts.
+
+Set these server variables only in production. For another host, replace the production check with its deployment signal. A local production build should never send real email.
+
+| Variable              | Value                                            |
+| --------------------- | ------------------------------------------------ |
+| `CRM_ALERT_FROM`      | A sender address on your verified domain         |
+| `CRM_ALERT_TO`        | The site owner's address, fixed on the server    |
+| `CRM_ALERT_DAILY_CAP` | Maximum new alerts per UTC day, for example `20` |
+| `RESEND_API_KEY`      | The site's sending key, stored as a secret       |
 
 ```ts
 import { after } from "next/server";
@@ -58,14 +67,20 @@ function ownerAlerts(): OwnerAlerts<"contact"> | undefined {
   };
 }
 
-export const crm = createCrm(forms, { ownerAlerts: ownerAlerts() });
+const alerts = ownerAlerts();
+export const crm = createCrm(forms, alerts ? { ownerAlerts: alerts } : {});
 ```
 
 For an existing integration, add `ownerAlerts` alongside your current options. Preserve `authorizeAdmin`, the connection pool and retention settings. Omit the option to keep the inbox free of notification controls. A missing migration can leave the bell visible but settings unavailable. Enquiries saved during that gap get no alert.
 
 - **Forms and language.** List eligible form names. The email uses the configured `siteName` or the form label, and `locale` defaults to `"en"`. Choose `"pl"` for Polish.
 - **Daily cap.** Set an integer from 1 to 1,000,000. For example, `20` allows 20 new jobs per UTC day across eligible forms. Additional enquiries are saved and their alerts skipped. Toggling the switch leaves this count intact. Allocate caps across sites sharing a provider account and allow for other email and retries.
-- **Provider.** Resend is the included adapter. A custom `AlertTransport` receives the rendered message and `{ idempotencyKey, signal }`. Honor cancellation and deduplicate each key for at least 24 hours, matching [Resend Idempotency Keys](https://resend.com/docs/dashboard/emails/idempotency-keys). Return `accepted` with a provider ID, `retry` with an optional `retryAfterMs`, or `failed` with category `credentials`, `sender`, `quota`, `rejected` or `uncertain`.
+
+## Use Another Provider
+
+Import `AlertTransport` as a type from `@7ovr/crm`. Replace `resend(key)` with your transport and replace the Resend key check with your provider's credential check. Keep the form handler, recipient, daily cap and recovery job unchanged.
+
+The transport receives the rendered message and `{ idempotencyKey, signal }`. Honor cancellation and deduplicate each key for at least 24 hours, matching [Resend Idempotency Keys](https://resend.com/docs/dashboard/emails/idempotency-keys). Return `accepted` with a provider ID, `retry` with an optional `retryAfterMs`, or `failed` with category `credentials`, `sender`, `quota`, `rejected` or `uncertain`.
 
 ## Schedule Recovery
 
