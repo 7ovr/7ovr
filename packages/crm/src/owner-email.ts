@@ -63,7 +63,7 @@ export function ownerEmail(
 <h1 style="margin:0;font-size:28px;line-height:34px;letter-spacing:-0.8px;color:#131927">${heading}</h1>
 <p style="margin:12px auto 24px;max-width:320px;font-size:16px;line-height:24px;color:#515e73">${notice}</p>
 <table ${table}><tr><td bgcolor="#294fdf" style="border-radius:8px">
-<a href="${escapeHtml(url)}" style="display:inline-block;border:solid #294fdf;border-width:13px 22px;border-radius:8px;background:#294fdf;color:#ffffff;font:600 15px/20px Arial,Helvetica,sans-serif;text-decoration:none">${link}&nbsp;&nbsp;&#8594;</a>
+<a href="${escapeHtml(url)}" style="display:inline-block;border:solid #294fdf;border-width:13px 22px;border-radius:8px;background:#294fdf;color:#ffffff;font:600 15px/20px Arial,Helvetica,sans-serif;text-decoration:none">${link}</a>
 </td></tr></table>
 </td></tr>
 <tr><td align="center" style="border-top:1px solid #edf0f5;padding:18px 24px">
