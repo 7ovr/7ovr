@@ -1,5 +1,5 @@
 "use client";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   BellIcon,
   BellOffIcon,
@@ -7,6 +7,7 @@ import {
   CircleAlertIcon,
   ClockIcon,
   LockKeyholeIcon,
+  MailIcon,
   ShieldCheckIcon,
   TriangleAlertIcon,
 } from "lucide-react";
@@ -39,7 +40,68 @@ const statusColor = {
   off: "text-muted-foreground",
 };
 
-export function NotificationSettings() {
+export function useNotificationControls(available: boolean, inbox: boolean) {
+  const t = useCopy();
+  const bell = useRef<HTMLButtonElement>(null);
+  const [off, setOff] = useState(false);
+  const pending = useRef<Promise<AlertSettings> | null>(null);
+
+  useEffect(() => {
+    if (!available || !inbox) return;
+    const check = notifications();
+    pending.current = check;
+    void check
+      .catch(() => undefined)
+      .then((settings) => {
+        if (pending.current !== check) return;
+        pending.current = null;
+        setOff(settings?.status === "off");
+      });
+    return () => {
+      pending.current = null;
+      setOff(false);
+    };
+  }, [available, inbox]);
+
+  function showStatus(status: AlertSettings["status"] | undefined) {
+    // A settings read or write supersedes the earlier background check.
+    pending.current = null;
+    setOff(inbox && status === "off");
+  }
+
+  return {
+    bell: available && <NotificationSettings ref={bell} onStatus={showStatus} />,
+    notice: available && inbox && off && (
+      <Alert role="note" className="col-span-full basis-full md:mb-2">
+        <MailIcon aria-hidden="true" />
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3">
+          <AlertDescription className="min-w-0 flex-1 basis-44">
+            {t(
+              "Get an email when a new enquiry arrives.",
+              "Możesz otrzymywać e‑maile o nowych zapytaniach.",
+            )}
+          </AlertDescription>
+          <Button
+            type="button"
+            variant="link"
+            className="h-auto px-0 max-md:min-h-11"
+            onClick={() => bell.current?.click()}
+          >
+            {t("Set up notifications", "Ustaw powiadomienia")}
+          </Button>
+        </div>
+      </Alert>
+    ),
+  };
+}
+
+function NotificationSettings({
+  ref,
+  onStatus,
+}: {
+  ref: React.RefObject<HTMLButtonElement | null>;
+  onStatus: (status: AlertSettings["status"] | undefined) => void;
+}) {
   const t = useCopy();
   const statusId = useId();
   const [value, setValue] = useState<AlertSettings>();
@@ -51,12 +113,13 @@ export function NotificationSettings() {
     setError("");
     setBusy(true);
     try {
-      setValue(
-        await notifications(
-          current ? { action: "setOwnerAlerts", enabled, revision: current.revision } : undefined,
-        ),
+      const settings = await notifications(
+        current ? { action: "setOwnerAlerts", enabled, revision: current.revision } : undefined,
       );
+      setValue(settings);
+      onStatus(settings.status);
     } catch (reason) {
+      onStatus(undefined);
       if (reason instanceof RequestError && reason.status === 409) {
         setValue(undefined);
         setError(
@@ -117,19 +180,12 @@ export function NotificationSettings() {
       }}
     >
       <DialogTrigger
-        render={
-          <Button
-            disabled={busy}
-            variant="ghost"
-            aria-label={title}
-            className="min-h-11 min-w-11 px-2"
-          />
-        }
+        ref={ref}
+        render={<Button disabled={busy} variant="ghost" size="icon" aria-label={title} />}
       >
-        <BellIcon data-icon="inline-start" />
-        <span className="hidden lg:inline">{t("Notifications", "Powiadomienia")}</span>
+        <BellIcon aria-hidden="true" />
       </DialogTrigger>
-      <DialogContent className="gap-0 p-0 shadow-xl sm:max-w-md">
+      <DialogContent finalFocus={ref} className="gap-0 p-0 shadow-xl sm:max-w-md">
         <DialogHeader className="gap-0">
           <div
             className="ovr-notification-art flex h-24 items-center justify-center"

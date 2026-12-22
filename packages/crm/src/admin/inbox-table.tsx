@@ -165,6 +165,7 @@ function EmptyInbox({ page, reset }: { page: Page; reset: () => void }) {
 }
 
 export function InboxTable({
+  notice,
   page,
   data,
   folderLabel,
@@ -174,6 +175,7 @@ export function InboxTable({
   perform,
   onRefresh,
 }: {
+  notice?: React.ReactNode;
   page: Page;
   data: Listing;
   folderLabel: string;
@@ -217,17 +219,20 @@ export function InboxTable({
         title={page.contact ? t("Submissions", "Zgłoszenia") : folderLabel}
         compactTitle={!!page.contact}
         search={
-          <InboxSearch
-            key={page.contact?.id ?? page.folder}
-            label={
-              directory
-                ? t("Search contacts", "Szukaj kontaktów")
-                : t("Search submissions", "Szukaj w zgłoszeniach")
-            }
-            query={page.search}
-            busy={busy}
-            onSearch={(search) => go({ ...page, search, ...firstPage }, true)}
-          />
+          <>
+            {notice}
+            <InboxSearch
+              key={page.contact?.id ?? page.folder}
+              label={
+                directory
+                  ? t("Search contacts", "Szukaj kontaktów")
+                  : t("Search submissions", "Szukaj w zgłoszeniach")
+              }
+              query={page.search}
+              busy={busy}
+              onSearch={(search) => go({ ...page, search, ...firstPage }, true)}
+            />
+          </>
         }
         filters={
           <TableToolbarFilters>

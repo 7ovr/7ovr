@@ -40,7 +40,7 @@ import { useCopy, senderLabel, type Entry } from "@/admin/presentation";
 import { useFolders, UnreadBadge } from "@/admin/navigation";
 import { ContactSidebar, Submission } from "@/admin/details";
 import { DeleteDialog, type DeleteTarget } from "@/admin/delete-dialog";
-import { NotificationSettings } from "@/admin/notification-settings";
+import { useNotificationControls } from "@/admin/notification-settings";
 import { InboxTable } from "@/admin/inbox-table";
 
 export interface AdminProps {
@@ -225,6 +225,10 @@ function Inbox({
   }, [item, data]);
 
   const folders = useFolders();
+  const notifications = useNotificationControls(
+    !!data?.ownerAlerts,
+    page.folder === "inbox" && !item && !page.contact,
+  );
   const folderLabel =
     folders.find((folder) => folder.key === page.folder)?.label ?? folders[0].label;
   const directory = page.folder === "contacts" && !page.contact;
@@ -401,7 +405,7 @@ function Inbox({
             />
           )}
           <div className="ml-auto flex items-center gap-1">
-            {data.ownerAlerts && <NotificationSettings />}
+            {notifications.bell}
             <AccountMenu
               changeInterfaceLanguage={changeInterfaceLanguage}
               busy={busy}
@@ -459,6 +463,7 @@ function Inbox({
           >
             {page.contact && <ContactSidebar contact={page.contact} />}
             <InboxTable
+              notice={notifications.notice}
               page={page}
               data={data}
               busy={busy}
