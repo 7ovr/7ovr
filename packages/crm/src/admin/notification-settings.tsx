@@ -72,10 +72,13 @@ export function useNotificationControls(available: boolean, inbox: boolean) {
   return {
     bell: available && <NotificationSettings ref={bell} onStatus={showStatus} />,
     notice: available && inbox && off && (
-      <Alert role="note" className="col-span-full basis-full md:mb-2">
+      <Alert
+        role="note"
+        className="col-span-full basis-full border-info/30 bg-info/10 text-info md:mb-2"
+      >
         <MailIcon aria-hidden="true" />
         <div className="flex min-w-0 flex-wrap items-center gap-x-3">
-          <AlertDescription className="min-w-0 flex-1 basis-44">
+          <AlertDescription className="min-w-0 flex-1 basis-44 text-foreground">
             {t(
               "Get an email when a new enquiry arrives.",
               "Możesz otrzymywać e‑maile o nowych zapytaniach.",
@@ -84,7 +87,7 @@ export function useNotificationControls(available: boolean, inbox: boolean) {
           <Button
             type="button"
             variant="link"
-            className="h-auto px-0 max-md:min-h-11"
+            className="h-auto px-0 text-info max-md:min-h-11"
             onClick={() => bell.current?.click()}
           >
             {t("Set up notifications", "Ustaw powiadomienia")}
