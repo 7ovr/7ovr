@@ -1,6 +1,21 @@
 "use client";
 import { useState } from "react";
-import { BellIcon } from "lucide-react";
+import {
+  BellIcon,
+  BellOffIcon,
+  CheckCircle2Icon,
+  CircleAlertIcon,
+  ClockIcon,
+  LockKeyholeIcon,
+  ShieldCheckIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
+import { Alert, AlertDescription } from "@7ovr/ui/alert";
+import { Field, FieldGroup } from "@7ovr/ui/field";
+import { Separator } from "@7ovr/ui/separator";
+import { Skeleton } from "@7ovr/ui/skeleton";
+import { Spinner } from "@7ovr/ui/spinner";
+import { mailArt } from "@/mail-art";
 import { Button } from "@7ovr/ui/button";
 import {
   Dialog,
@@ -14,12 +29,23 @@ import { notifications, RequestError } from "@/admin/client";
 import { useCopy } from "@/admin/presentation";
 import type { AlertSettings } from "@/contract";
 
+const statusColor = {
+  ready: "text-success",
+  accepted: "text-success",
+  pending: "text-info",
+  failed: "text-destructive",
+  limit: "text-warning",
+  changed: "text-warning",
+  off: "text-muted-foreground",
+};
+
 export function NotificationSettings() {
   const t = useCopy();
   const [value, setValue] = useState<AlertSettings>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const title = t("Email notifications", "Powiadomienia e-mail");
+  const updating = t("Updating…", "Aktualizowanie…");
   async function update(current?: AlertSettings, enabled = !current?.enabled) {
     setError("");
     setBusy(true);
@@ -69,6 +95,17 @@ export function NotificationSettings() {
       "Błąd wysyłki. Zapytania nadal trafiają do skrzynki.",
     ),
   };
+  const StatusIcon =
+    value?.status === "failed"
+      ? CircleAlertIcon
+      : value?.status === "limit" || value?.status === "changed"
+        ? TriangleAlertIcon
+        : value?.status === "pending"
+          ? ClockIcon
+          : value?.enabled
+            ? CheckCircle2Icon
+            : BellOffIcon;
+  const label = t("New enquiries", "Nowe zapytania");
   return (
     <Dialog
       onOpenChange={(open) => {
@@ -79,68 +116,140 @@ export function NotificationSettings() {
       }}
     >
       <DialogTrigger
-        render={<Button disabled={busy} size="icon" variant="ghost" aria-label={title} />}
+        render={
+          <Button
+            disabled={busy}
+            variant="ghost"
+            aria-label={title}
+            className="min-h-11 min-w-11 px-2"
+          />
+        }
       >
-        <BellIcon />
+        <BellIcon data-icon="inline-start" />
+        <span className="hidden lg:inline">{t("Notifications", "Powiadomienia")}</span>
       </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>
-            {t(
-              "Alerts link to your private inbox and omit message contents.",
-              "Powiadomienia zawierają link do prywatnej skrzynki bez treści wiadomości.",
-            )}
-          </DialogDescription>
+      <DialogContent className="gap-0 p-0 shadow-xl sm:max-w-md">
+        <DialogHeader className="gap-0">
+          <div
+            className="ovr-notification-art flex h-24 items-center justify-center"
+            aria-hidden="true"
+          >
+            <svg width="63" height="45" viewBox="0 0 21 15" shapeRendering="crispEdges">
+              {mailArt.map((row, y) => {
+                let x = 0;
+                return row.map(({ width, color }) => {
+                  x += width;
+                  return (
+                    color && (
+                      <rect key={x} x={x - width} y={y} width={width} height="1" fill={color} />
+                    )
+                  );
+                });
+              })}
+            </svg>
+          </div>
+          <div className="flex flex-col items-center gap-2 px-5 pt-1 pb-5 text-center sm:px-7">
+            <DialogTitle className="text-xl leading-tight tracking-tight">{title}</DialogTitle>
+            <DialogDescription className="max-w-80 text-pretty leading-5">
+              {t(
+                "Get a private inbox link when someone sends an enquiry.",
+                "Wyślemy Ci link do każdego nowego zapytania.",
+              )}
+            </DialogDescription>
+          </div>
         </DialogHeader>
-        {value && (
-          <>
+        <div className="flex min-w-0 flex-col gap-3 px-4 pb-5 sm:px-6 sm:pb-6">
+          {value && (
+            <FieldGroup className="gap-0 border">
+              <Field orientation="horizontal">
+                <Button
+                  type="button"
+                  className="h-auto min-h-16 w-full min-w-0 justify-between gap-3 px-4 py-3 text-left whitespace-normal"
+                  variant="ghost"
+                  role="switch"
+                  aria-label={label}
+                  aria-checked={value.enabled}
+                  aria-busy={busy}
+                  disabled={busy}
+                  onClick={() => void update(value)}
+                >
+                  <span className="flex min-w-0 flex-col gap-1">
+                    <span>{label}</span>
+                    <span
+                      className="flex items-start gap-1.5 text-xs leading-4 font-normal text-muted-foreground"
+                      aria-hidden="true"
+                    >
+                      {busy ? <Spinner /> : <StatusIcon className={statusColor[value.status]} />}
+                      {busy ? updating : status[value.status]}
+                    </span>
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="ovr-notification-switch"
+                    data-on={value.enabled}
+                  >
+                    <span />
+                  </span>
+                </Button>
+              </Field>
+              <Separator />
+              <div className="flex min-w-0 items-center gap-3 bg-muted/50 px-4 py-3">
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="text-xs text-muted-foreground">
+                    {t("Send to", "Adres odbiorcy")}
+                  </span>
+                  <bdi className="text-sm font-medium wrap-anywhere">{value.recipient}</bdi>
+                </div>
+                <LockKeyholeIcon
+                  className="size-4 shrink-0 text-muted-foreground"
+                  role="img"
+                  aria-label={t(
+                    "Set by the site administrator",
+                    "Adres ustawiony przez administratora",
+                  )}
+                />
+              </div>
+            </FieldGroup>
+          )}
+          {busy && !value && <Skeleton className="h-32" />}
+          <p role="status" className="sr-only">
+            {busy ? updating : value ? status[value.status] : ""}
+          </p>
+          {value?.status === "changed" && (
             <Button
               type="button"
-              className="h-auto min-h-11 justify-between whitespace-normal"
+              className="h-auto min-h-11 whitespace-normal"
               variant="secondary"
-              role="switch"
-              aria-checked={value.enabled}
-              aria-busy={busy}
               disabled={busy}
-              onClick={() => void update(value)}
+              onClick={() => void update(value, false)}
             >
-              {t("New enquiries", "Nowe zapytania")}
-              <span
-                aria-hidden="true"
-                className="flex h-5 w-9 shrink-0 rounded-full bg-muted-foreground p-0.5 data-[on=true]:bg-primary"
-                data-on={value.enabled}
-              >
-                <span
-                  className="size-4 rounded-full bg-background data-[on=true]:ml-auto"
-                  data-on={value.enabled}
-                />
-              </span>
+              {t("Turn off everywhere", "Wyłącz wszędzie")}
             </Button>
-            <p className="break-all">{value.recipient}</p>
-            {value.status === "changed" && (
+          )}
+          {error && (
+            <Alert variant="destructive">
+              <CircleAlertIcon />
+              <AlertDescription>{error}</AlertDescription>
               <Button
-                type="button"
+                className="mt-1 min-h-11"
                 variant="secondary"
                 disabled={busy}
-                onClick={() => void update(value, false)}
+                onClick={() => void update()}
               >
-                {t("Turn off everywhere", "Wyłącz wszędzie")}
+                {t("Reload", "Odśwież")}
               </Button>
-            )}
-          </>
-        )}
-        <p role="status" className="text-sm text-muted-foreground">
-          {busy ? t("Updating…", "Aktualizowanie…") : value ? status[value.status] : ""}
-        </p>
-        {error && (
-          <div role="alert" className="flex flex-col gap-2">
-            <p>{error}</p>
-            <Button variant="secondary" disabled={busy} onClick={() => void update()}>
-              {t("Reload", "Odśwież")}
-            </Button>
-          </div>
-        )}
+            </Alert>
+          )}
+          <p className="flex items-start justify-center gap-2 pt-1 text-xs leading-5 text-muted-foreground">
+            <ShieldCheckIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            <span>
+              {t(
+                "Emails exclude visitor details and message content.",
+                "E-mail nie zawiera danych nadawcy ani treści zapytania.",
+              )}
+            </span>
+          </p>
+        </div>
       </DialogContent>
     </Dialog>
   );

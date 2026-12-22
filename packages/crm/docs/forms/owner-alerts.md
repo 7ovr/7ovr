@@ -1,6 +1,8 @@
 # Owner Email Alerts
 
-A signed-in administrator can open the bell in the inbox header, check the fixed recipient and turn on **New enquiries**. The switch starts off and applies to the whole site. The developer configures the sender, recipient and eligible forms on the server. Visitors get the usual confirmation and no email.
+A signed-in administrator can open **Notifications** next to the account menu in the inbox header. On smaller screens, look for the bell icon. Check the locked recipient and turn on **New enquiries**. The switch starts off and applies to the whole site. The developer configures the sender, recipient and eligible forms on the server. Visitors get the usual confirmation and no email.
+
+The owner receives a short email in English or Polish with the site name and a link to the private enquiry. The HTML and plain-text versions both leave visitor details and message content in the inbox. The illustration uses no remote images.
 
 The CRM queues one alert in the same transaction as each eligible new enquiry. Spam traps and suppressed duplicates can return a [Success Response](submissions.md#response-codes) without creating an enquiry. Sending mail from the form handler based on that response would alert the owner incorrectly.
 
@@ -97,7 +99,9 @@ The example shows the defaults. Leave time for database work within the host tim
 
 ## Check Delivery
 
-Open **Email notifications** and check the address before enabling **New enquiries**. With the owner's agreement, save one new test enquiry. Confirm that the link opens the right message after sign-in. Reopen the panel for the latest status.
+Open **Notifications** and check the address before enabling **New enquiries**. With the owner's agreement, save one new test enquiry. Confirm that the link opens the right message after sign-in. Reopen the panel for the latest status.
+
+Before deploying a template change, let pending jobs finish. Retries reuse their original idempotency key and a provider can reject a different message with the same key.
 
 | Result                 | What to check                                                                                               |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------- |

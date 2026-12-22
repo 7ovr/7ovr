@@ -1,3 +1,4 @@
+import { ownerEmail } from "@/owner-email";
 import { createHash } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { z } from "zod";
@@ -37,38 +38,6 @@ export interface OwnerAlerts<K extends string = string> {
   inboxPath?: string;
   transport: AlertTransport;
   schedule?: (work: () => Promise<void>) => void;
-}
-
-const escapeHtml = (text: string) =>
-  text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-
-function message(options: OwnerAlerts, site: string, url: string) {
-  const pl = options.locale === "pl";
-  const subject = (pl ? "Nowe zapytanie ze strony " : "New enquiry from ") + site;
-  const notice = pl
-    ? "Masz nową wiadomość w skrzynce odbiorczej."
-    : "You have a new message in your inbox.";
-  const link = pl ? "Otwórz zapytanie" : "Open enquiry";
-  return {
-    from: options.from,
-    to: options.to,
-    subject,
-    text: subject + "\n\n" + notice + "\n" + link + "\n" + url,
-    html:
-      "<p>" +
-      escapeHtml(subject) +
-      "</p><p>" +
-      notice +
-      '</p><p><a href="' +
-      escapeHtml(url) +
-      '">' +
-      link +
-      "</a></p>",
-  };
 }
 
 function configure(forms: Forms, options: OwnerAlerts, origin: string) {
@@ -161,7 +130,7 @@ export function createOwnerAlerts(
     const signal = AbortSignal.timeout(5000);
     try {
       return await Promise.race([
-        options.transport(message(options, options.siteName ?? forms[form]!.label, url.href), {
+        options.transport(ownerEmail(options, options.siteName ?? forms[form]!.label, url.href), {
           idempotencyKey: "crm-alert/" + id,
           signal,
         }),

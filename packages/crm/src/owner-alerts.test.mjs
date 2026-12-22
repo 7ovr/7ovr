@@ -135,6 +135,39 @@ suite(
   },
 );
 
+suite(
+  "owner email is localized, self-contained and private in HTML and plain text",
+  async ({ create, toggle, send, tasks, calls }) => {
+    for (const [locale, heading, action] of [
+      ["en", "New enquiry", "Open enquiry"],
+      ["pl", "Nowe zapytanie", "Otwórz zapytanie"],
+    ]) {
+      const siteName = 'A & B <Studio> "North"';
+      const instance = create({ locale, siteName, inboxPath: "/private/inbox" });
+      await toggle(true, instance);
+      await send("visitor-canary-" + locale, instance);
+      await tasks.shift()();
+      const { message, idempotencyKey } = calls.shift();
+      const link = origin + "/private/inbox?submission=" + idempotencyKey.split("/")[1];
+      assert.ok(message.subject.includes(siteName));
+      assert.ok(message.html.includes('<html lang="' + locale + '"'));
+      assert.ok(message.html.includes("A &amp; B &lt;Studio&gt; &quot;North&quot;"));
+      assert.deepEqual(
+        [...message.html.matchAll(/href="([^"]+)"/g)].map((match) => match[1]),
+        [link],
+      );
+      assert.doesNotMatch(message.html, /<Studio>|<script|<img|url\(/i);
+      assert.ok(message.html.length < 50000);
+      for (const part of [message.text, message.html]) {
+        assert.ok(part.includes(heading));
+        assert.ok(part.includes(action));
+        assert.ok(part.includes(link));
+        assert.doesNotMatch(part, /visitor-canary|private@example.net/);
+      }
+    }
+  },
+);
+
 suite("standalone requires its existing login for settings", async ({ create }) => {
   const password = randomUUID();
   const crm = create({}, { passwordHash: await hashAdminPassword(password) });
