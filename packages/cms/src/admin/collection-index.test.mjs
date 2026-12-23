@@ -119,3 +119,34 @@ test("saved drafts replace placeholders and keep other languages and publication
   assert.equal(changed[2], second);
   assert.equal(recordSavedDraft(changed, "one", "en", { revision: 1 }), changed);
 });
+
+test("a save across a revision gap reflects a publish or unpublish missed by the catalog", () => {
+  const entry = {
+    id: "one",
+    kind: "posts",
+    model: "note",
+    scope: "en",
+    revision: 1,
+    liveRevision: null,
+    publicPath: null,
+    title: "Old",
+    path: "/old",
+  };
+  const draft = { content: { title: "Updated" }, path: "/edited" };
+  const live = recordSavedDraft([entry], "one", "en", {
+    ...draft,
+    revision: 3,
+    publication: { liveRevision: 2, publicPath: "/en/live" },
+  });
+  assert.equal(state(live[0]), "Changed");
+  assert.equal(live[0].publicPath, "/en/live");
+  assert.equal(live[0].path, "/edited");
+  const offline = recordSavedDraft(live, "one", "en", {
+    ...draft,
+    revision: 5,
+    publication: { liveRevision: null, publicPath: null },
+  });
+  assert.equal(state(offline[0]), "Draft");
+  assert.equal(offline[0].publicPath, null);
+  assert.equal(offline[0].liveRevision, null);
+});

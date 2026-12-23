@@ -73,6 +73,7 @@ export function useDraftRecovery(
   document: string,
   baseline: RecoveryData["baseline"],
   edits: RecoveryData["drafts"] | null,
+  report: (error: unknown) => void,
 ) {
   const [state, setState] = useState<State>({ kind: enabled ? "starting" : "off" });
   const [ready, setReady] = useState(false);
@@ -130,6 +131,10 @@ export function useDraftRecovery(
       .finally(() => window.clearTimeout(timeout))
       .catch((error) => {
         if (!active) return;
+        if (request.kind === "enabling" && error instanceof RequestError && error.status === 401) {
+          report(error);
+          return;
+        }
         if (
           request.kind === "checking" &&
           error instanceof RequestError &&

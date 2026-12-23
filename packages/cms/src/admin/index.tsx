@@ -55,6 +55,7 @@ import {
 import { Spinner } from "@7ovr/ui/spinner";
 import {
   api,
+  draftReadTimeout,
   endpoint,
   label,
   pathLabel,
@@ -320,7 +321,9 @@ function Workspace({
     setError(t(message(e)));
   }
   async function refresh(restoreRoute = true) {
-    const data = await api(responses.catalog, endpoint);
+    const data = await api(responses.catalog, endpoint, {
+      signal: AbortSignal.timeout(draftReadTimeout),
+    });
     if (!data.draftRecovery) clearRecovery();
     setCatalog(data);
     if (restoreRoute) restoreLocation(data);

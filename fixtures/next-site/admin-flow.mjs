@@ -742,6 +742,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     assert.ok(await page.getByRole("button", { name: "Publish", exact: true }).isEnabled());
     await checkRecovery(page, origin, password);
     await checkTranslations(page, origin);
+    await checkMissedPublication(page, origin);
     await page.goto(origin + "/admin/pages?q=sample");
     await page.getByRole("searchbox").waitFor();
     assert.equal(new URL(page.url()).searchParams.has("q"), false);
@@ -938,6 +939,53 @@ async function checkTranslations(page, origin) {
   await page.keyboard.press("Escape");
 }
 
+async function checkMissedPublication(page, origin) {
+  const entryId = new URL(page.url()).searchParams.get("entry");
+  assert.ok(entryId);
+  const endpoint = origin + "/api/cms/edit";
+  const scope = { entryId, locale: "en" };
+  for (const publish of [true, false]) {
+    await page.goto(origin + "/admin/posts?locale=en");
+    const title = publish ? "News" : "Live news";
+    const open = page.getByRole("button", { name: title, exact: true });
+    await open.waitFor();
+    const draft = await (
+      await page.request.get(endpoint + "?view=draft&entryId=" + entryId + "&locale=en")
+    ).json();
+    const remote = await page.request.post(endpoint, {
+      headers: { origin },
+      data: {
+        operation: publish ? "publish" : "unpublish",
+        scope,
+        revision: draft.revision,
+      },
+    });
+    assert.equal(remote.status(), 200);
+    await open.click();
+    await page
+      .getByRole("textbox", { name: "Title", exact: true })
+      .fill(publish ? "Live news" : "Private news");
+    const response = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url() === endpoint,
+    );
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const saved = await (await response).json();
+    assert.equal(saved.revision, draft.revision + 2);
+    assert.equal(saved.liveRevision, publish ? draft.revision + 1 : null);
+    assert.equal(Boolean(saved.publicPath), publish);
+    await page.getByText("Draft saved", { exact: true }).waitFor();
+    assert.equal(
+      await page.getByRole("button", { name: "Unpublish English", exact: true }).count(),
+      publish ? 1 : 0,
+    );
+    await page.getByRole("combobox", { name: "Language", exact: true }).click();
+    await page
+      .getByRole("option", { name: publish ? /English.*Published \+ draft/ : /English.*Draft/ })
+      .waitFor();
+    await page.keyboard.press("Escape");
+  }
+}
+
 async function checkRecovery(page, origin, password) {
   const title = page.getByRole("textbox", { name: "Title", exact: true });
   const credit = page.getByLabel("Credit", { exact: true });
@@ -962,6 +1010,22 @@ async function checkRecovery(page, origin, password) {
   }
   try {
     assert.equal(await toggle.isChecked(), false);
+    await title.fill("Unsaved at sign-in expiry");
+    const revoked = await page.request.post(origin + "/api/cms/auth/sign-out", {
+      headers: { origin },
+      data: {},
+    });
+    assert.ok(revoked.ok());
+    const denied = page.waitForResponse((response) =>
+      response.url().endsWith("/auth/recovery-key"),
+    );
+    await toggle.click();
+    assert.equal((await denied).status(), 401);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByText(/Recovery is off for this sign-in/).waitFor();
+    assert.equal(await toggle.isChecked(), false);
+    assert.equal(await title.inputValue(), "Unsaved at sign-in expiry");
     await title.fill("Opted out");
     await page.reload();
     await savedOnly();

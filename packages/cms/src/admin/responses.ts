@@ -50,6 +50,10 @@ const trashed = z.object({ id: z.string(), title: z.string() });
 export const responses = {
   catalog,
   revision,
+  saved: z.union([
+    revision,
+    z.object({ revision, liveRevision: revision.nullable(), publicPath: text }),
+  ]),
   draft: draft.nullable(),
   preview: snapshot.nullable(),
   history: z.array(

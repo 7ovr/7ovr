@@ -225,6 +225,50 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
     );
     return rows;
   }
+  function saveDraftWithPublication(
+    scope: Scope,
+    expected: number,
+    snapshot: Snapshot,
+    options?: { lockPagePath: boolean },
+  ) {
+    return withLockedDraft(scope, expected, async (client, key, fields, draft, hostPage, kind) => {
+      if (options?.lockPagePath && kind === "pages" && snapshot.path !== (draft?.path ?? null))
+        throw new Error("Invalid path change for a developer-managed page");
+      if (hostPage && snapshot.path !== null)
+        throw new Error("Invalid path for a host-rendered page");
+      const images = new Set<string>();
+      validateContent(
+        fields,
+        scope.locale === null ? "shared" : "localized",
+        snapshot.content,
+        "draft",
+        (id) => images.add(id.toLowerCase()),
+      );
+      if (images.size) {
+        const media = await client.query<{ url: string | null }>(
+          "SELECT url FROM cms_media WHERE id=ANY($1::uuid[]) AND url='/api/cms/media/'||id::text ORDER BY id FOR SHARE",
+          [[...images]],
+        );
+        if (media.rows.length !== images.size || media.rows.some((row) => row.url === null))
+          throw new Error("Unknown or incomplete image upload");
+      }
+      if (scope.locale === null && snapshot.path !== null)
+        throw new Error("Shared fields cannot have a path");
+      if (snapshot.path !== null && typeof snapshot.path !== "string")
+        throw new Error("Invalid draft path");
+      const { rows } = await client.query<{
+        revision: number;
+        liveRevision: number | null;
+        publicPath: string | null;
+      }>(
+        `INSERT INTO cms_drafts(entry_id,scope,revision,content,path) VALUES ($1,$2,$3,$4,$5)
+          ON CONFLICT(entry_id,scope) DO UPDATE SET revision=excluded.revision, content=excluded.content, path=excluded.path
+          RETURNING revision, live_revision AS "liveRevision", public_path AS "publicPath"`,
+        [...key, expected + 1, snapshot.content, snapshot.path],
+      );
+      return rows[0]!;
+    });
+  }
   return {
     site,
     publishedRouteRows,
@@ -431,48 +475,14 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       const row = await document(scope, false);
       return row ? { content: row.content, path: row.path } : null;
     },
-    saveDraft(
+    saveDraftWithPublication,
+    async saveDraft(
       scope: Scope,
       expected: number,
       snapshot: Snapshot,
       options?: { lockPagePath: boolean },
     ) {
-      return withLockedDraft(
-        scope,
-        expected,
-        async (client, key, fields, draft, hostPage, kind) => {
-          if (options?.lockPagePath && kind === "pages" && snapshot.path !== (draft?.path ?? null))
-            throw new Error("Invalid path change for a developer-managed page");
-          if (hostPage && snapshot.path !== null)
-            throw new Error("Invalid path for a host-rendered page");
-          const images = new Set<string>();
-          validateContent(
-            fields,
-            scope.locale === null ? "shared" : "localized",
-            snapshot.content,
-            "draft",
-            (id) => images.add(id.toLowerCase()),
-          );
-          if (images.size) {
-            const media = await client.query<{ url: string | null }>(
-              "SELECT url FROM cms_media WHERE id=ANY($1::uuid[]) AND url='/api/cms/media/'||id::text ORDER BY id FOR SHARE",
-              [[...images]],
-            );
-            if (media.rows.length !== images.size || media.rows.some((row) => row.url === null))
-              throw new Error("Unknown or incomplete image upload");
-          }
-          if (scope.locale === null && snapshot.path !== null)
-            throw new Error("Shared fields cannot have a path");
-          if (snapshot.path !== null && typeof snapshot.path !== "string")
-            throw new Error("Invalid draft path");
-          await client.query(
-            `INSERT INTO cms_drafts(entry_id,scope,revision,content,path) VALUES ($1,$2,$3,$4,$5)
-          ON CONFLICT(entry_id,scope) DO UPDATE SET revision=excluded.revision, content=excluded.content, path=excluded.path`,
-            [...key, expected + 1, snapshot.content, snapshot.path],
-          );
-          return expected + 1;
-        },
-      );
+      return (await saveDraftWithPublication(scope, expected, snapshot, options)).revision;
     },
     publish(scope: Scope, expected: number, refreshToken?: string) {
       return withLockedDraft(scope, expected, async (client, key, fields, draft, hostPage) => {

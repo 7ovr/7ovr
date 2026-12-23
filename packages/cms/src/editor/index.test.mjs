@@ -299,6 +299,34 @@ test(
     await editor.publish(post(second), scope, 7);
     assert.equal((await store.readPublished(scope)).content.cover.alt, "Okładka");
     assert.equal((await store.readPublished(en)).content.cover.alt, "Cover");
+    const saveViaApi = async (revision, includePublication) => {
+      const result = await editor.adminHandler(
+        post(
+          second,
+          JSON.stringify({
+            operation: "save",
+            scope,
+            revision,
+            includePublication,
+            snapshot: { ...draft(original, "Okładka"), path: path + "-new" },
+          }),
+        ),
+      );
+      assert.equal(result.status, 200);
+      return result.json();
+    };
+    assert.deepEqual(await saveViaApi(8, true), {
+      revision: 9,
+      liveRevision: 8,
+      publicPath: path + "-new",
+    });
+    await store.unpublish(scope, 9);
+    assert.deepEqual(await saveViaApi(10, true), {
+      revision: 11,
+      liveRevision: null,
+      publicPath: null,
+    });
+    assert.equal(await saveViaApi(11), 12);
     assert.ok(files.has("cms/private/" + original + ".webp"));
     const third = await signIn(editor, password);
     const nextPassword = randomUUID();

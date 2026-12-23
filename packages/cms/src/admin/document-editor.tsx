@@ -1,6 +1,7 @@
 ﻿"use client";
 import { Checkbox } from "@7ovr/ui/checkbox";
 import { recoveryFields } from "@/admin/recovery";
+import type { SavedDraft } from "@/admin/collection-index";
 import { useDraftRecovery } from "@/admin/use-draft-recovery";
 import { responses } from "@/admin/responses";
 import { useAdminLanguage } from "@/admin/i18n";
@@ -106,7 +107,7 @@ export interface DocumentEditorProps {
   report: (error: unknown) => void;
   clearError: () => void;
   refresh: () => Promise<unknown>;
-  onDraftSaved: (scope: string, draft: Draft) => void;
+  onDraftSaved: (scope: string, draft: SavedDraft) => void;
 }
 
 interface ScopeEditorProps extends DocumentEditorProps {
@@ -407,6 +408,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     recoveryScope,
     baseline,
     dirty && !differences.length ? drafts : null,
+    props.report,
   );
   useEffect(() => props.setDirty(dirty), [dirty]);
   useEffect(() => () => props.setDirty(false), []);
@@ -518,14 +520,19 @@ function ScopeEditor(props: ScopeEditorProps) {
         pendingEmptyLocal && hostPage && key === "local" && !draft.revision;
       const changed = key === "local" ? localDirty : sharedDirty;
       if (!firstHostPublication && (!changed || draft === baseline[key])) continue;
-      const revision = await post(responses.revision, {
+      const result = await post(responses.saved, {
         operation: "save",
+        includePublication: true,
         scope: scopeFor(key),
         revision: draft.revision,
         snapshot: { content: draft.content, path: key === "local" ? draft.path : null },
       });
+      const revision = typeof result === "number" ? result : result.revision;
       const stored = { ...draft, revision };
-      props.onDraftSaved(key === "local" ? locale : sharedScope, stored);
+      props.onDraftSaved(
+        key === "local" ? locale : sharedScope,
+        typeof result === "number" ? stored : { ...stored, publication: result },
+      );
       next = { ...next, [key]: stored };
       setBaseline((value) => ({ ...value, [key]: stored }));
       setDrafts((value) =>

@@ -30,6 +30,7 @@ const operation = z.discriminatedUnion("operation", [
   }),
   z.object({
     operation: z.literal("save"),
+    includePublication: z.boolean().optional(),
     scope,
     revision,
     snapshot: z.object({ path: z.string().nullable(), content: z.record(z.string(), z.unknown()) }),
@@ -189,12 +190,17 @@ export function createAdminHandler(
             lockPagePath: true,
           }),
         );
-      if (input.operation === "save")
-        return json(
-          await store.saveDraft(input.scope, input.revision, input.snapshot as Snapshot, {
+      if (input.operation === "save") {
+        const saved = await store.saveDraftWithPublication(
+          input.scope,
+          input.revision,
+          input.snapshot as Snapshot,
+          {
             lockPagePath: true,
-          }),
+          },
         );
+        return json(input.includePublication ? saved : saved.revision);
+      }
       if (input.operation === "refresh") {
         return (await refresh(input.scope, await store.pendingRefreshToken(input.scope)))
           ? json(null)

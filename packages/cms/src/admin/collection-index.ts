@@ -48,7 +48,8 @@ interface DocumentRows {
   fallbackTitle: string | null;
 }
 
-export function recordSavedDraft(entries: Row[], id: string, scope: string, draft: Draft) {
+export type SavedDraft = Draft & { publication?: Pick<Row, "liveRevision" | "publicPath"> };
+export function recordSavedDraft(entries: Row[], id: string, scope: string, draft: SavedDraft) {
   const first = entries.findIndex((row) => row.id === id);
   if (first < 0) return entries;
   const entry = entries[first]!;
@@ -66,8 +67,8 @@ export function recordSavedDraft(entries: Row[], id: string, scope: string, draf
       (typeof title === "string" ? title : title === undefined ? "" : JSON.stringify(title)) ||
       draft.path,
     path: draft.path,
-    publicPath: old?.publicPath ?? null,
-    liveRevision: old?.liveRevision ?? null,
+    publicPath: draft.publication ? draft.publication.publicPath : (old?.publicPath ?? null),
+    liveRevision: draft.publication ? draft.publication.liveRevision : (old?.liveRevision ?? null),
   };
   const result = entries.slice();
   if (index >= 0) result[index] = saved;
