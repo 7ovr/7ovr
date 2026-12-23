@@ -1,4 +1,8 @@
 export const polish = {
+  "The recovery copy could not be verified. Unsaved changes could not be restored.":
+    "Nie udało się zweryfikować kopii. Nie można przywrócić niezapisanych zmian.",
+  "Your previous sign-in ended. The recovery copy was discarded.":
+    "Poprzednia sesja zakończyła się. Kopia została usunięta.",
   "The recovery copy expired or no longer matches this draft or sign-in.":
     "Kopia wygasła lub nie pasuje do tego szkicu albo bieżącej sesji.",
   "Recovery is off for this sign-in. Select it again to protect your edits.":
@@ -171,6 +175,7 @@ export const polish = {
   "Saving…": "Zapisywanie…",
   "Publishing…": "Publikowanie…",
   "Unsaved changes": "Niezapisane zmiany",
+  "Saved version": "Zapisana wersja",
   "All changes saved": "Zapisano wszystkie zmiany",
   "Not saved yet": "Jeszcze nie zapisano",
   "Document views": "Widoki dokumentu",

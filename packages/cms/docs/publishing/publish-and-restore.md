@@ -36,7 +36,11 @@ Select **Recover edits after a refresh** in the document. The option applies to 
 
 The editor prepares an encrypted copy in memory and uses session storage when the page unloads. The copy expires 15 minutes after the last edit or when the sign-in ends, whichever comes first. The CMS checks the active sign-in again on Restore. A new sign-in, even with the same site password, cannot restore an older session's copy. If your session expires with the editor still open, sign in again in that tab and select recovery again.
 
-If the CMS cannot check a copy because of a connection or server problem, choose **Retry** or **Discard**. Retrying keeps the original expiry time. You can recover across changes to labels and help text. An expired copy, a different sign-in or an incompatible field change prevents recovery. The editor will tell you when a copy cannot be used.
+If the editor opens but cannot check a recovery copy because of a connection or server problem, choose **Retry** or **Discard**. Retrying keeps the original expiry time.
+
+If the browser shows its own error page during a refresh, it may lose the marker that identifies the tab. When the editor opens again, it discards a copy it cannot verify and explains why. If the session ends before you restore a copy, the editor discards it. Sign in again on the same screen to see the notice. Refreshing or leaving the sign-in screen clears the notice.
+
+You can recover across changes to labels and help text. An expired copy, a different sign-in or an incompatible field change prevents recovery. The editor will tell you when a copy cannot be used.
 
 **Save changes in every CMS tab before signing out.** On sites with refresh recovery enabled, signing out of the CMS or a panel sharing its sign-in clears recovery and discards unsaved edits in other open CMS tabs, even where the checkbox was off. Anyone using the still-signed-in tab can restore edits. Sign out before handing over a device.
 

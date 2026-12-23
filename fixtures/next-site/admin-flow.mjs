@@ -889,7 +889,7 @@ async function checkRecovery(page, origin, password) {
     assert.ok(await toggle.isChecked());
   }
   async function savedOnly() {
-    await page.getByText("All changes saved", { exact: true }).first().waitFor();
+    await page.getByText("Saved version", { exact: true }).first().waitFor();
     assert.equal(await title.inputValue(), saved);
     assert.equal(await prompt.count(), 0);
     assert.equal(await readCopy(), null);
@@ -917,7 +917,7 @@ async function checkRecovery(page, origin, password) {
     await page.evaluate(() => void window.open(location.href));
     const other = await opened;
     const otherTitle = other.getByRole("textbox", { name: "Title", exact: true });
-    await other.getByText("All changes saved", { exact: true }).first().waitFor();
+    await other.getByText("Saved version", { exact: true }).first().waitFor();
     assert.equal(await otherTitle.inputValue(), saved);
     assert.equal(await other.getByRole("alertdialog").count(), 0);
     await otherTitle.fill("Another editor");
@@ -967,6 +967,12 @@ async function checkRecovery(page, origin, password) {
     if (process.env.CMS_SCREENSHOTS)
       await page.screenshot({ path: process.env.CMS_SCREENSHOTS + "/recovery-mobile.png" });
     assert.ok(await polish.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    assert.deepEqual(
+      await polish
+        .getByRole("button")
+        .evaluateAll((buttons) => buttons.map((button) => button.offsetHeight >= 44)),
+      [true, true],
+    );
     await polish.getByRole("button", { name: "Odrzuć" }).press("Enter");
     await polish.waitFor({ state: "hidden" });
     await page.setViewportSize({ width: 1280, height: 844 });
@@ -992,10 +998,41 @@ async function checkRecovery(page, origin, password) {
       await title.fill(value);
       await ready.waitFor();
     }
+    async function screenshot(name) {
+      if (process.env.CMS_SCREENSHOTS)
+        await page.screenshot({
+          path: process.env.CMS_SCREENSHOTS + "/" + name + ".png",
+          animations: "disabled",
+        });
+    }
+    await stage("Offline refresh");
+    await page.route(page.url(), (route) => route.abort("internetdisconnected"), { times: 1 });
+    await Promise.all([
+      page.waitForEvent("framenavigated", (frame) => frame === page.mainFrame()),
+      assert.rejects(page.reload(), /ERR_INTERNET_DISCONNECTED/),
+    ]);
+    await page.waitForLoadState("load");
+    await page.reload();
+    await page.getByText(/The recovery copy could not be verified/).waitFor();
+    await savedOnly();
+    await screenshot("recovery-offline");
+    await interfaceLanguage(page, true);
+    await page.setViewportSize({ width: 320, height: 844 });
+    const warning = page.getByText(/Nie udało się zweryfikować kopii/);
+    await warning.waitFor();
+    assert.ok(await warning.evaluate((el) => el.getBoundingClientRect().right <= innerWidth));
+    await screenshot("recovery-offline-pl");
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await interfaceLanguage(page, false);
     await stage("Retry after another reload");
     await page.route(keyEndpoint, (route) => route.abort(), { times: 1 });
     await page.reload();
     await failed.waitFor();
+    const deadline = JSON.parse(await readCopy()).expiresAt;
+    await page.route(keyEndpoint, (route) => route.fulfill({ status: 503 }), { times: 1 });
+    await page.reload();
+    await failed.waitFor();
+    assert.equal(JSON.parse(await readCopy()).expiresAt, deadline);
     await page.reload();
     await prompt.waitFor();
     await prompt.getByRole("button", { name: "Discard" }).click();
@@ -1007,6 +1044,87 @@ async function checkRecovery(page, origin, password) {
     await failed.getByRole("button", { name: "Discard" }).click();
     await failed.waitFor({ state: "hidden" });
     await savedOnly();
+    const hidden = await page.context().newPage();
+    try {
+      await hidden.route(
+        keyEndpoint,
+        async (route) => {
+          const response = await route.fetch();
+          const json = await response.json();
+          await route.fulfill({ response, json: { ...json, expiresAt: Date.now() + 15000 } });
+        },
+        { times: 1 },
+      );
+      await hidden.goto(page.url());
+      hidden.on("dialog", allowRefresh);
+      const optIn = hidden.getByRole("checkbox", { name: "Recover edits after a refresh" });
+      await optIn.click();
+      await optIn.and(hidden.locator('[aria-checked="true"]')).waitFor();
+      await hidden
+        .getByRole("textbox", { name: "Title", exact: true })
+        .fill("Expires behind a loading error");
+      await hidden.locator('[data-recovery-ready="true"]').first().waitFor();
+      await hidden.route(keyEndpoint, (route) => route.fulfill({ status: 503 }), { times: 1 });
+      await hidden.route(
+        "**/api/cms/edit?view=draft&**",
+        (route) => route.fulfill({ status: 503 }),
+        { times: 1 },
+      );
+      await Promise.all([
+        hidden.waitForResponse(
+          (response) => response.url().endsWith("/auth/recovery-key") && response.status() === 503,
+        ),
+        hidden.reload(),
+      ]);
+      await hidden.getByText("Could not load this draft").waitFor();
+      await hidden.waitForFunction((name) => sessionStorage.getItem(name) === null, slot, {
+        timeout: 30000,
+      });
+      const logout = await hidden.request.post(origin + "/api/cms/auth/sign-out", {
+        headers: { origin },
+        data: {},
+      });
+      assert.ok(logout.ok());
+      await hidden.getByRole("button", { name: "Retry", exact: true }).click();
+      await hidden.getByLabel("Password").fill(password);
+      await hidden.getByRole("button", { name: "Sign in" }).click();
+      await hidden.getByText(/The recovery copy expired or no longer matches/).waitFor();
+      await hidden.getByText("Saved version", { exact: true }).first().waitFor();
+      assert.equal(
+        await hidden.getByRole("textbox", { name: "Title", exact: true }).inputValue(),
+        saved,
+      );
+    } finally {
+      await hidden.close();
+    }
+    await page.reload();
+    await savedOnly();
+    for (const duringPrompt of [false, true]) {
+      await stage("Private edits");
+      if (duringPrompt) {
+        await page.reload();
+        await prompt.waitFor();
+      }
+      const logout = await page.request.post(origin + "/api/cms/auth/sign-out", {
+        headers: { origin },
+        data: {},
+      });
+      assert.ok(logout.ok());
+      if (duringPrompt) await prompt.getByRole("button", { name: "Restore" }).click();
+      else await page.reload();
+      await page.getByLabel("Password").fill(password);
+      assert.equal(await readCopy(), null);
+      await page.getByRole("button", { name: "Sign in" }).click();
+      await page
+        .getByText("Your previous sign-in ended. The recovery copy was discarded.", { exact: true })
+        .waitFor();
+      await savedOnly();
+      assert.equal(await page.getByText(/Recovery is off for this sign-in/).count(), 0);
+      await screenshot(duringPrompt ? "recovery-revoked-prompt" : "recovery-revoked-reload");
+      await page.reload();
+      await savedOnly();
+      assert.equal(await page.getByText(/Your previous sign-in ended/).count(), 0);
+    }
     await stage("Revoked");
     await page.route(keyEndpoint, (route) => route.fulfill({ status: 401 }), { times: 1 });
     await page.reload();
@@ -1081,7 +1199,10 @@ async function checkRecovery(page, origin, password) {
       await remote.getByText(/Save your edits in all CMS tabs/).waitFor();
       assert.ok(await signOut.getAttribute("aria-describedby"));
       if (process.env.CMS_SCREENSHOTS && panel === "inbox")
-        await remote.screenshot({ path: process.env.CMS_SCREENSHOTS + "/sign-out-warning.png" });
+        await remote.screenshot({
+          path: process.env.CMS_SCREENSHOTS + "/sign-out-warning.png",
+          animations: "disabled",
+        });
       await signOut.click();
       await unprotected.getByLabel("Password").waitFor();
       assert.equal(await unprotected.locator("#cms-field-title").count(), 0);

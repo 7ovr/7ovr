@@ -1,5 +1,5 @@
 "use client";
-import { clearRecovery, onCmsSignOut, notifyCmsSignOut } from "@7ovr/ui/cms-session";
+import { clearRecovery, onCmsSignOut, notifyCmsSignOut, recoverySlot } from "@7ovr/ui/cms-session";
 import { responses } from "@/admin/responses";
 import { TableToolbarActions } from "@7ovr/ui/table-toolbar";
 import { maxPasswordLength } from "@7ovr/core/limits";
@@ -141,6 +141,7 @@ function Workspace({
     [locale, setLocale] = useState("");
 
   const [session, setSession] = useState(0);
+  const lostRecovery = useRef(false);
   const [dirty, setDirty] = useState(false),
     [leaving, setLeaving] = useState<(() => void) | null>(null);
 
@@ -297,6 +298,13 @@ function Workspace({
   }, [catalog?.draftRecovery, entryId]);
   function report(e: unknown) {
     if (e instanceof RequestError && e.status === 401) {
+      if (!catalog && !lostRecovery.current) {
+        try {
+          lostRecovery.current = !!sessionStorage.getItem(recoverySlot);
+        } catch {
+          lostRecovery.current = false;
+        }
+      }
       clearRecovery();
       setLogin(true);
       setError(
@@ -457,6 +465,10 @@ function Workspace({
           await post(responses.signedIn, { password }, "/api/cms/auth/password");
           clearRecovery();
           await refresh();
+          if (lostRecovery.current) {
+            lostRecovery.current = false;
+            setError(t("Your previous sign-in ended. The recovery copy was discarded."));
+          }
           setLogin(false);
           setSession((value) => value + 1);
         })

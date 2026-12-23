@@ -769,7 +769,9 @@ function ScopeEditor(props: ScopeEditorProps) {
           (dirty
             ? t("Unsaved changes")
             : local?.revision
-              ? t("All changes saved")
+              ? props.recoveryEnabled
+                ? t("Saved version")
+                : t("All changes saved")
               : t("Not saved yet"));
   const statusTone =
     Object.keys(errors).length > 0 ? "bg-destructive" : dirty ? "bg-warning" : "bg-success";
@@ -1011,7 +1013,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       <div className="flex min-w-0 flex-col gap-4 xl:min-h-0 xl:flex-1">
         {props.recoveryEnabled && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-2 text-sm">
-            <label className="inline-flex min-h-9 cursor-pointer items-center gap-2">
+            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2">
               <Checkbox
                 checked={recovery.active}
                 disabled={loading || props.busy || recovery.pending}
@@ -1022,6 +1024,18 @@ function ScopeEditor(props: ScopeEditorProps) {
             <span className="text-muted-foreground">
               {t("This tab and sign-in only, for up to 15 minutes.")}
             </span>
+            {recovery.status === "unverified" && (
+              <span role="alert" className="text-destructive">
+                {t(
+                  "The recovery copy could not be verified. Unsaved changes could not be restored.",
+                )}
+              </span>
+            )}
+            {recovery.status === "revoked" && (
+              <span role="alert" className="text-destructive">
+                {t("Your previous sign-in ended. The recovery copy was discarded.")}
+              </span>
+            )}
             {recovery.status === "rejected" && (
               <span role="alert" className="text-destructive">
                 {t("The recovery copy expired or no longer matches this draft or sign-in.")}
@@ -1238,7 +1252,7 @@ function ScopeEditor(props: ScopeEditorProps) {
               {t(restoreError)}
             </p>
           )}
-          <AlertDialogFooter>
+          <AlertDialogFooter className="max-md:[&_button]:min-h-11!">
             <AlertDialogAction variant="secondary" disabled={props.busy} onClick={recovery.discard}>
               {t("Discard")}
             </AlertDialogAction>

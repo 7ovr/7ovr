@@ -16,7 +16,17 @@ const storedCopy = z.object({
 });
 type Copy = z.infer<typeof storedCopy>;
 type State =
-  | { kind: "off" | "unavailable" | "rejected" | "reauthenticated" | "starting" | "enabling" }
+  | {
+      kind:
+        | "off"
+        | "unavailable"
+        | "unverified"
+        | "revoked"
+        | "rejected"
+        | "reauthenticated"
+        | "starting"
+        | "enabling";
+    }
   | { kind: "checking" | "retry"; marker: string; copy: Copy }
   | { kind: "active"; marker: string; session: RecoverySession; copy: Copy | null };
 
@@ -25,12 +35,31 @@ function scopeFor(document: string, marker: string) {
 }
 
 export function readRecovery(raw: string, marker: unknown, navigation?: string): State {
-  if (navigation !== "reload" || typeof marker !== "string") return { kind: "off" };
+  if (navigation !== "reload" || typeof marker !== "string" || !marker)
+    return { kind: "unverified" };
   try {
     return { kind: "checking", marker, copy: storedCopy.parse(JSON.parse(raw)) };
   } catch {
     return { kind: "rejected" };
   }
+}
+
+function keepNotice(previous: State): State {
+  switch (previous.kind) {
+    case "unverified":
+    case "rejected":
+    case "revoked":
+    case "reauthenticated":
+      return previous;
+    default:
+      return { kind: "off" };
+  }
+}
+
+export function afterSessionLoss(previous: State): State {
+  if ("copy" in previous && previous.copy) return { kind: "revoked" };
+  if (previous.kind === "active") return { kind: "reauthenticated" };
+  return keepNotice(previous);
 }
 
 function markEntry(marker: string) {
@@ -49,18 +78,13 @@ export function useDraftRecovery(
 
   useEffect(() => {
     if (!enabled) {
-      setState((previous) => ({
-        kind:
-          previous.kind === "active" || previous.kind === "reauthenticated"
-            ? "reauthenticated"
-            : "off",
-      }));
+      setState(afterSessionLoss);
       return;
     }
     try {
       const raw = sessionStorage.getItem(recoverySlot);
       if (!raw) {
-        setState((previous) => (previous.kind === "reauthenticated" ? previous : { kind: "off" }));
+        setState(keepNotice);
         return;
       }
       const navigation = performance.getEntriesByType("navigation")[0] as
