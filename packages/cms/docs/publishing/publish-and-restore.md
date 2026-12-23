@@ -32,7 +32,7 @@ If two editors save changes to the same draft, the editor keeps independent edit
 
 The site developer can enable the option with `createCms(site, { draftRecovery: true })` or the same option on `openEditor`. It is off by default. Keep the CMS auth route available for POST requests and exclude it from caches and response logging.
 
-Select **Recover edits after a refresh** in the document. The option applies to this tab, entry, content language and shared fields. After refreshing, choose **Restore** to review changes against the latest saved draft, or **Discard** to keep the saved version. **Save** and **Publish** remain manual. Preview still shows the saved draft.
+Select **Recover edits after a refresh** in the document. You can continue editing and saving while it turns on. Wait for confirmation before refreshing. If a check times out, dismiss the warning and try enabling it again, or use **Retry** when a copy is already waiting. The option applies to this tab, entry, content language and shared fields. After refreshing, choose **Restore** to review changes against the latest saved draft, or **Discard** to keep the saved version. **Save** and **Publish** remain manual. Preview still shows the saved draft.
 
 The editor prepares an encrypted copy in memory and uses session storage when the page unloads. The copy expires 15 minutes after the last edit or when the sign-in ends, whichever comes first. The CMS checks the active sign-in again on Restore. A new sign-in, even with the same site password, cannot restore an older session's copy. If your session expires with the editor still open, sign in again in that tab and select recovery again.
 

@@ -40,6 +40,7 @@ test("a session ending before Restore reports a discarded copy, not a renewed op
     assert.deepEqual(afterSessionLoss(next), next);
   }
   assert.deepEqual(afterSessionLoss({ kind: "active", copy: null }), { kind: "reauthenticated" });
+  assert.deepEqual(afterSessionLoss({ kind: "enabling" }), { kind: "reauthenticated" });
   assert.deepEqual(afterSessionLoss({ kind: "off" }), { kind: "off" });
 });
 

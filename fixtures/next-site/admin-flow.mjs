@@ -187,6 +187,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await polishExport.click();
     await csvDialog.waitFor();
     assert.ok(await csvDialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await csvDialog.getByText(/wierszy i 10 MiB/).waitFor();
     await csvDialog.getByRole("combobox", { name: "Separator" }).click();
     await page.getByRole("option", { name: /Średnik/ }).click();
     if (process.env.CRM_SCREENSHOTS)
@@ -689,7 +690,31 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await row.getByText("Polish · Published + draft").waitFor();
     await row.getByRole("button", { name: "English draft", exact: true }).click();
     const recoveryToggle = page.getByRole("checkbox", { name: "Recover edits after a refresh" });
+    const slowKey = "**/api/cms/auth/recovery-key";
+    const pendingKey = Promise.withResolvers();
+    await page.route(
+      slowKey,
+      async (route) => {
+        await pendingKey.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
     await recoveryToggle.click();
+    try {
+      await page.getByText("Turning on recovery…", { exact: true }).waitFor();
+      const input = page.getByRole("textbox", { name: "Title", exact: true });
+      await input.fill("Editable while enabling");
+      assert.ok(await page.getByRole("button", { name: "Save", exact: true }).isEnabled());
+      if (process.env.CMS_SCREENSHOTS)
+        await page.screenshot({
+          path: process.env.CMS_SCREENSHOTS + "/preparing.png",
+          animations: "disabled",
+        });
+    } finally {
+      pendingKey.resolve();
+    }
+
     await recoveryToggle.and(page.locator('[aria-checked="true"]')).waitFor();
     await page.getByRole("textbox", { name: "Title", exact: true }).fill("Draft across login");
     await page.locator('[data-recovery-ready="true"]').first().waitFor();
@@ -703,8 +728,18 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       await page.getByRole("textbox", { name: "Title", exact: true }).inputValue(),
       "Draft across login",
     );
+    const reads = [];
+    const logReads = (req) => {
+      const url = new URL(req.url());
+      if (req.method() === "GET" && url.pathname === "/api/cms/edit")
+        reads.push(url.searchParams.get("view"));
+    };
+    page.on("request", logReads);
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByText("Draft saved", { exact: true }).waitFor();
+    page.off("request", logReads);
+    assert.ok(!reads.includes(null) && !reads.includes("entries") && !reads.includes("entry"));
+    assert.ok(await page.getByRole("button", { name: "Publish", exact: true }).isEnabled());
     await checkRecovery(page, origin, password);
     await checkTranslations(page, origin);
     await page.goto(origin + "/admin/pages?q=sample");
@@ -731,8 +766,10 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await csvDialog.getByRole("combobox", { name: "Records" }).click();
     await page.getByRole("option", { name: "Newsletter consent records" }).click();
     assert.ok(await csvDialog.getByRole("button", { name: "Download CSV" }).isDisabled());
-    await csvDialog.getByRole("combobox", { name: "Newsletter form" }).click();
-    await page.getByRole("option", { name: /Newsletter \(newsletter\)/ }).click();
+    await csvDialog.getByText(/5,000 rows and 10 MiB/).waitFor();
+    const newsletterForm = csvDialog.getByRole("combobox", { name: "Newsletter form" });
+    assert.match(await newsletterForm.innerText(), /Newsletter \(newsletter\)/);
+    assert.ok(await newsletterForm.isDisabled());
     await csvDialog.getByRole("combobox", { name: "Consent field" }).click();
     await page.getByRole("option", { name: /Send me news/ }).click();
     if (process.env.CRM_SCREENSHOTS)
@@ -850,6 +887,35 @@ async function checkTranslations(page, origin) {
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 1280, height: 840 });
   }
+  const languageFilter = page.getByRole("combobox", { name: "Language", exact: true });
+  const statusFilter = page.getByRole("combobox", { name: "Translation status", exact: true });
+  async function choose(control, name) {
+    await control.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("option", { name, exact: true }).click();
+  }
+  await choose(languageFilter, "Polish");
+  await choose(statusFilter, "Missing translation");
+  const missingNote = page.getByRole("button", { name: "Untitled note", exact: true });
+  await missingNote.waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("translation"), "missing");
+  await page.reload();
+  await missingNote.waitFor();
+  assert.equal(await page.getByRole("button", { name: "News", exact: true }).count(), 0);
+  await choose(languageFilter, "English");
+  await missingNote.waitFor({ state: "hidden" });
+  await choose(statusFilter, "Draft");
+  await missingNote.waitFor();
+  await choose(statusFilter, "Published");
+  await missingNote.waitFor({ state: "hidden" });
+  await choose(languageFilter, "Polish");
+  await choose(statusFilter, "Unpublished changes");
+  await page.getByText("Polish · Published + draft", { exact: true }).first().waitFor();
+  await page.getByRole("searchbox").fill("no-results-in-this-language");
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  assert.equal(new URL(page.url()).searchParams.has("translation"), false);
+  assert.equal(await page.getByRole("searchbox").inputValue(), "");
+  await choose(languageFilter, "English");
   const news = page
     .locator("tbody tr")
     .filter({ has: page.getByRole("button", { name: "News", exact: true }) });
@@ -939,8 +1005,29 @@ async function checkRecovery(page, origin, password) {
     if (process.env.CMS_SCREENSHOTS)
       await page.screenshot({ path: process.env.CMS_SCREENSHOTS + "/recovery.png" });
     await page.waitForFunction(() => document.activeElement?.textContent === "Restore");
+    const bothReads = Promise.withResolvers();
+    const seen = new Set();
+    const order = [];
+    const watch = (req) => {
+      if (req.url().endsWith("/auth/recovery-key")) order.push("key");
+    };
+    page.on("request", watch);
+    await page.route(
+      "**/api/cms/edit?view=draft&**",
+      async (route) => {
+        const scope = new URL(route.request().url()).searchParams.get("locale");
+        seen.add(scope);
+        if (seen.size === 2) bothReads.resolve();
+        await bothReads.promise;
+        order.push("draft");
+        await route.continue();
+      },
+      { times: 2 },
+    );
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "Keep mine" }).waitFor();
+    page.off("request", watch);
+    assert.deepEqual(order, ["draft", "draft", "key"]);
     assert.ok(await page.getByRole("button", { name: "Save", exact: true }).isDisabled());
     await page.getByRole("button", { name: "Keep mine" }).click();
     assert.equal(await title.inputValue(), "My unsaved title");
@@ -989,6 +1076,28 @@ async function checkRecovery(page, origin, password) {
     }, slot);
     await toggle.click();
     await page.getByText(/Recovery unavailable/).waitFor();
+    await title.fill("Unsaved during outage");
+    await page.route("**/api/cms/edit", (route) => route.abort(), { times: 1 });
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const saveError = page.getByText(/The CMS is unreachable/);
+    await saveError.waitFor();
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      const a = await saveError.locator("xpath=ancestor::*[@role='alert']").boundingBox();
+      const b = await page
+        .getByText(/Recovery unavailable/)
+        .locator("xpath=ancestor::*[@role='alert']")
+        .boundingBox();
+      assert.ok(a && b && (a.y + a.height <= b.y || b.y + b.height <= a.y));
+      if (process.env.CMS_SCREENSHOTS)
+        await page.screenshot({
+          path: process.env.CMS_SCREENSHOTS + "/errors-" + width + ".png",
+          animations: "disabled",
+        });
+    }
+    await page.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await page.getByRole("button", { name: "Dismiss recovery notice" }).click();
+    await page.getByText(/Recovery unavailable/).waitFor({ state: "hidden" });
     await title.fill("Can still edit");
     await page.reload();
     await savedOnly();
@@ -1024,6 +1133,7 @@ async function checkRecovery(page, origin, password) {
     await screenshot("recovery-offline-pl");
     await page.setViewportSize({ width: 1280, height: 844 });
     await interfaceLanguage(page, false);
+    await page.getByRole("button", { name: "Dismiss recovery notice" }).click();
     await stage("Retry after another reload");
     await page.route(keyEndpoint, (route) => route.abort(), { times: 1 });
     await page.reload();
@@ -1039,7 +1149,7 @@ async function checkRecovery(page, origin, password) {
     await prompt.waitFor({ state: "hidden" });
     await savedOnly();
     await stage("Discard during outage");
-    await page.route(keyEndpoint, (route) => route.fulfill({ status: 503 }), { times: 1 });
+    await page.route(keyEndpoint, () => {}, { times: 1 });
     await page.reload();
     await failed.getByRole("button", { name: "Discard" }).click();
     await failed.waitFor({ state: "hidden" });

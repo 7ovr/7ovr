@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openRecovery, recoveryFields, sealRecovery } from "../../dist/admin/recovery.js";
+import {
+  openRecovery,
+  recoveryFields,
+  sealRecovery,
+  recoverySession,
+} from "../../dist/admin/recovery.js";
 import { api } from "../../dist/admin/client.js";
 import { responses } from "../../dist/admin/responses.js";
 
@@ -102,4 +107,38 @@ test("recovery ignores presentation changes but binds field types, localization 
     { gallery: { ...gallery, maxRows: 1 } },
   ])
     assert.notDeepEqual(recoveryFields({ ...fields, ...change }), scope);
+});
+
+test(
+  "native and fallback Base64 readers can open each other's recovery copies",
+  { skip: !Uint8Array.fromBase64 || !Uint8Array.prototype.toBase64 },
+  async () => {
+    const active = await session();
+    const data = { baseline, drafts };
+    const native = await sealRecovery(active, scope, data);
+    const encode = Object.getOwnPropertyDescriptor(Uint8Array.prototype, "toBase64");
+    const decode = Object.getOwnPropertyDescriptor(Uint8Array, "fromBase64");
+    let legacy;
+    try {
+      delete Uint8Array.prototype.toBase64;
+      delete Uint8Array.fromBase64;
+      assert.deepEqual((await openRecovery(active, scope, native.value)).drafts, drafts);
+      legacy = await sealRecovery(active, scope, data);
+    } finally {
+      if (encode) Object.defineProperty(Uint8Array.prototype, "toBase64", encode);
+      if (decode) Object.defineProperty(Uint8Array, "fromBase64", decode);
+    }
+    assert.deepEqual((await openRecovery(active, scope, legacy.value)).drafts, drafts);
+  },
+);
+
+test("a timed-out recovery key check is retryable", async (t) => {
+  t.mock.method(globalThis, "fetch", async (_, options) => {
+    options.signal.throwIfAborted();
+    throw new Error("Missing cancellation");
+  });
+  await assert.rejects(
+    recoverySession(AbortSignal.abort(new DOMException("Timed out", "TimeoutError"))),
+    { status: 0 },
+  );
 });

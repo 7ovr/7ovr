@@ -11,6 +11,8 @@ export type Catalog = {
 };
 export type Kind = "pages" | "posts";
 export type PublicationState = "Not started" | "Draft" | "Published" | "Changed";
+export const recoveryKeyTimeout = 8000;
+export const draftReadTimeout = 30000;
 export const endpoint = "/api/cms/edit";
 export const sharedScope = "";
 export class RequestError extends Error {
@@ -45,7 +47,7 @@ export async function api<T>(schema: ZodType<T>, url: string, options?: RequestI
       redirect: "error",
     });
   } catch (error) {
-    if (!(error instanceof TypeError)) throw error;
+    if (!(error instanceof TypeError) && !options?.signal?.aborted) throw error;
     throw new RequestError("The CMS is unreachable. Check your connection and try again.", 0);
   }
   const body: unknown = await response.json().catch(() => undefined);
@@ -53,6 +55,8 @@ export async function api<T>(schema: ZodType<T>, url: string, options?: RequestI
     const detail = body && typeof body === "object" && "error" in body ? body.error : undefined;
     throw new RequestError(requestMessage(response.status, url, detail), response.status);
   }
+  if (options?.signal?.aborted)
+    throw new RequestError("The CMS is unreachable. Check your connection and try again.", 0);
   const parsed = schema.safeParse(body);
   if (!parsed.success)
     throw new RequestError("The CMS returned an invalid response. Try again.", 502);

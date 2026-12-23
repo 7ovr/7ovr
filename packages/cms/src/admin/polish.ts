@@ -1,4 +1,15 @@
 export const polish = {
+  "Dismiss recovery notice": "Zamknij komunikat o odzyskiwaniu",
+  "All statuses": "Wszystkie statusy",
+  "Translation status": "Status tłumaczenia",
+  "Missing translation": "Brak tłumaczenia",
+  "Try a different status or clear the filters.": "Wybierz inny status lub wyczyść filtry.",
+  "Clear filters": "Wyczyść filtry",
+  "Turning on recovery…": "Włączanie odzyskiwania…",
+  "Checking recovery…": "Sprawdzanie kopii…",
+  "Resolve conflicts to resume recovery.": "Rozwiąż konflikty, aby wznowić odzyskiwanie.",
+  "Recovery on for this tab and sign-in, up to 15 minutes.":
+    "Odzyskiwanie włączone w tej karcie i sesji na maksymalnie 15 minut.",
   "The recovery copy could not be verified. Unsaved changes could not be restored.":
     "Nie udało się zweryfikować kopii. Nie można przywrócić niezapisanych zmian.",
   "Your previous sign-in ended. The recovery copy was discarded.":

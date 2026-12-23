@@ -65,3 +65,18 @@ test("model labels reuse the configured wording and preserve the generated fallb
   assert.equal(modelLabel("eventPage", copy), "Event page");
   assert.equal(modelLabel("article"), "Article");
 });
+
+test("a timeout while reading the body is a connection error, not invalid JSON", async (t) => {
+  const controller = new AbortController();
+  t.mock.method(globalThis, "fetch", async () => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      controller.abort();
+      throw controller.signal.reason;
+    },
+  }));
+  await assert.rejects(api(responses.draft, "/api/cms/edit", { signal: controller.signal }), {
+    status: 0,
+  });
+});

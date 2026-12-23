@@ -21,7 +21,12 @@ import { WorkspaceRoot } from "@7ovr/ui/shell";
 import type { AdminBrand } from "@7ovr/ui/brand";
 import { SignIn, AccountMenu } from "@7ovr/ui/account";
 import { languageLabel } from "@/admin/language-select";
-import { indexCollections, publicationSummary } from "@/admin/collection-index";
+import {
+  indexCollections,
+  publicationSummary,
+  recordSavedDraft,
+  matchesTranslation,
+} from "@/admin/collection-index";
 import { publicUrl, seoFields } from "@/admin/seo";
 import { DocumentEditor, type DocumentView } from "@/admin/document-editor";
 import { WarningAlert } from "@7ovr/ui/alert";
@@ -416,41 +421,61 @@ function Workspace({
       return { linkTargets, selected: display(entry, locale), documentRows: [] };
     }
     const names = new Map(site.locales.map((code) => [code, languageLabel(code, uiLanguage)]));
-    const documentRows = Array.from(collection.values(), ({ row, scopes }) => {
-      const title = display(row);
-      const publication = publicationSummary(scopes, site.locales);
-      const path = scopes.get(locale)?.path;
-      return {
-        id: row.id,
-        title: title.text,
-        fallbackTitle: title.fallbackTitle,
-        untitled: title.untitled,
-        path:
-          path && !(row.kind === "pages" && site.hostPages?.includes(row.model))
-            ? publicUrl(site, locale, path, "")
-            : "",
-        model: modelLabel(row.model, translations),
-        shared: state(scopes.get(sharedScope)),
-        liveTranslations: site.locales.flatMap((code) => {
-          const scope = scopes.get(code);
-          return scope?.liveRevision && scope.revision !== null
-            ? [{ code, name: names.get(code)!, revision: scope.revision }]
-            : [];
-        }),
-        languages: site.locales.map((code) => ({
-          status: state(scopes.get(code)),
-          code,
-          name: names.get(code)!,
-        })),
-        publicationStatus: publication.label,
-        publication: t(publication.label, {
-          live: publication.live,
-          total: publication.total,
-        }),
-      };
-    }).sort((a, b) => collator.compare(a.title, b.title));
+    const visible = Array.from(collection.values()).filter(({ scopes }) =>
+      matchesTranslation(
+        list.translation,
+        state(scopes.get(locale)),
+        state(scopes.get(sharedScope)),
+      ),
+    );
+    const documentRows = visible
+      .map(({ row, scopes }) => {
+        const title = display(row);
+        const publication = publicationSummary(scopes, site.locales);
+        const path = scopes.get(locale)?.path;
+        return {
+          id: row.id,
+          title: title.text,
+          fallbackTitle: title.fallbackTitle,
+          untitled: title.untitled,
+          path:
+            path && !(row.kind === "pages" && site.hostPages?.includes(row.model))
+              ? publicUrl(site, locale, path, "")
+              : "",
+          model: modelLabel(row.model, translations),
+          shared: state(scopes.get(sharedScope)),
+          liveTranslations: site.locales.flatMap((code) => {
+            const scope = scopes.get(code);
+            return scope?.liveRevision && scope.revision !== null
+              ? [{ code, name: names.get(code)!, revision: scope.revision }]
+              : [];
+          }),
+          languages: site.locales.map((code) => ({
+            status: state(scopes.get(code)),
+            code,
+            name: names.get(code)!,
+          })),
+          publicationStatus: publication.label,
+          publication: t(publication.label, {
+            live: publication.live,
+            total: publication.total,
+          }),
+        };
+      })
+      .sort((a, b) => collator.compare(a.title, b.title));
     return { linkTargets: [], selected: null, documentRows };
-  }, [catalog, collection, collections, entry, locale, pageNames, t, translations, uiLanguage]);
+  }, [
+    catalog,
+    collection,
+    collections,
+    entry,
+    locale,
+    list.translation,
+    pageNames,
+    t,
+    translations,
+    uiLanguage,
+  ]);
 
   const signIn = (
     <SignIn
@@ -610,6 +635,15 @@ function Workspace({
               guard={guard}
               report={report}
               clearError={() => setError("")}
+              onDraftSaved={(scope, draft) =>
+                setCatalog(
+                  (current) =>
+                    current && {
+                      ...current,
+                      entries: recordSavedDraft(current.entries, entry.id, scope, draft),
+                    },
+                )
+              }
               refresh={() => refresh(false)}
             />
           ) : (
@@ -642,6 +676,11 @@ function Workspace({
               onChange={changeList}
               kind={kind}
               locale={locale}
+              locales={site.locales}
+              changeLanguage={(next) => {
+                navigate(kind, null, next);
+                changeList({ ...list, page: 1 }, true);
+              }}
               data={listing.documentRows}
               showModel={kind === "posts" && postModels.length > 1}
               onOpen={(id, view) => {

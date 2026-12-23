@@ -2,11 +2,11 @@ import { AccessError, privateJson as json } from "@7ovr/core/security";
 import type { AuthorizeAdmin } from "@7ovr/core/auth";
 import type { Forms } from "@/forms";
 import type { Pool } from "@7ovr/core/postgres";
-import type { ExportOptions } from "@/contract";
+import { csvLimits, type ExportOptions } from "@/contract";
 import { exportQuery, type ExportRow } from "@/postgres";
 
-const maxRows = 5000;
-const maxBytes = 10 * 1024 * 1024;
+const maxRows = csvLimits.rows;
+const maxBytes = csvLimits.mebibytes * 1024 * 1024;
 const timeoutMs = 15000;
 const batchSize = 64;
 

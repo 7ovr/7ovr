@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { state } from "../../dist/admin/client.js";
-import { indexCollections, publicationSummary } from "../../dist/admin/collection-index.js";
+import {
+  indexCollections,
+  publicationSummary,
+  matchesTranslation,
+  recordSavedDraft,
+} from "../../dist/admin/collection-index.js";
 
 test("summarizes started translations and accounts for unpublished shared edits", () => {
   const scopes = new Map();
@@ -57,4 +62,60 @@ test("configured languages stay optional and each translation follows its own pu
   scopes.set("pl", { revision: 3, liveRevision: null });
   assert.equal(state(scopes.get("pl")), "Draft");
   assert.deepEqual(summary(), { label: "{{live}} of {{total}} live", live: 1, total: 2 });
+});
+
+test("language filters distinguish private drafts, missing translations and changes to live content", () => {
+  for (const [status, shared, expected] of [
+    ["Not started", "Changed", ["all", "missing"]],
+    ["Draft", "Draft", ["all", "draft"]],
+    ["Published", "Not started", ["all", "published"]],
+    ["Published", "Published", ["all", "published"]],
+    ["Changed", "Published", ["all", "published", "changed"]],
+    ["Published", "Draft", ["all", "published", "changed"]],
+    ["Published", "Changed", ["all", "published", "changed"]],
+  ]) {
+    assert.deepEqual(
+      ["all", "missing", "draft", "published", "changed"].filter((filter) =>
+        matchesTranslation(filter, status, shared),
+      ),
+      expected,
+    );
+  }
+});
+
+test("saved drafts replace placeholders and keep other languages and publication metadata intact", () => {
+  const empty = {
+    id: "one",
+    kind: "posts",
+    model: "note",
+    scope: null,
+    liveRevision: null,
+    revision: null,
+    publicPath: null,
+    title: null,
+    path: null,
+  };
+  const second = { ...empty, id: "two" };
+  const shared = recordSavedDraft([empty, second], "one", "", {
+    content: {},
+    path: null,
+    revision: 1,
+  });
+  assert.deepEqual(shared, [{ ...empty, scope: "", revision: 1 }, second]);
+  const created = recordSavedDraft(shared, "one", "en", {
+    content: { title: "Title" },
+    path: "/a",
+    revision: 1,
+  });
+  assert.equal(created[1].title, "Title");
+  assert.equal(state(created[1]), "Draft");
+  const published = { ...created[1], publicPath: "/en/a", liveRevision: 1 };
+  const prior = [shared[0], published, second];
+  const changed = recordSavedDraft(prior, "one", "en", { content: {}, path: "/b", revision: 2 });
+  assert.equal(state(changed[1]), "Changed");
+  assert.equal(changed[1].title, "/b");
+  assert.equal(changed[1].publicPath, "/en/a");
+  assert.equal(prior[1].revision, 1);
+  assert.equal(changed[2], second);
+  assert.equal(recordSavedDraft(changed, "one", "en", { revision: 1 }), changed);
 });

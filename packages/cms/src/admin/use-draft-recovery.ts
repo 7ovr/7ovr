@@ -8,7 +8,7 @@ import {
   type RecoverySession,
   type RecoveryData,
 } from "@/admin/recovery";
-import { RequestError } from "@/admin/client";
+import { recoveryKeyTimeout, RequestError } from "@/admin/client";
 
 const storedCopy = z.object({
   value: z.string().min(1),
@@ -58,7 +58,8 @@ function keepNotice(previous: State): State {
 
 export function afterSessionLoss(previous: State): State {
   if ("copy" in previous && previous.copy) return { kind: "revoked" };
-  if (previous.kind === "active") return { kind: "reauthenticated" };
+  if (previous.kind === "active" || previous.kind === "enabling")
+    return { kind: "reauthenticated" };
   return keepNotice(previous);
 }
 
@@ -102,8 +103,10 @@ export function useDraftRecovery(
     if (!enabled || (state.kind !== "checking" && state.kind !== "enabling")) return;
     let active = true;
     const request = state;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), recoveryKeyTimeout);
     async function start() {
-      const session = await recoverySession();
+      const session = await recoverySession(controller.signal);
       if (!active) return;
       if (request.kind === "checking") {
         const { marker, copy } = request;
@@ -123,22 +126,26 @@ export function useDraftRecovery(
         setState({ kind: "active", session, marker, copy: null });
       }
     }
-    void start().catch((error) => {
-      if (!active) return;
-      if (
-        request.kind === "checking" &&
-        error instanceof RequestError &&
-        error.status !== 401 &&
-        error.status !== 403
-      ) {
-        setState({ ...request, kind: "retry" });
-        return;
-      }
-      clearRecovery();
-      setState({ kind: request.kind === "checking" ? "rejected" : "unavailable" });
-    });
+    void start()
+      .finally(() => window.clearTimeout(timeout))
+      .catch((error) => {
+        if (!active) return;
+        if (
+          request.kind === "checking" &&
+          error instanceof RequestError &&
+          error.status !== 401 &&
+          error.status !== 403
+        ) {
+          setState({ ...request, kind: "retry" });
+          return;
+        }
+        clearRecovery();
+        setState({ kind: request.kind === "checking" ? "rejected" : "unavailable" });
+      });
     return () => {
       active = false;
+      window.clearTimeout(timeout);
+      controller.abort();
     };
   }, [enabled, document, state]);
 
@@ -234,7 +241,8 @@ export function useDraftRecovery(
   }
 
   return {
-    checking: state.kind === "starting" || state.kind === "checking" || state.kind === "enabling",
+    checking: state.kind === "starting" || state.kind === "checking",
+    enabling: state.kind === "enabling",
     ready,
     status: state.kind,
     active: state.kind === "active",

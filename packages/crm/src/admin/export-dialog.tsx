@@ -24,7 +24,7 @@ import {
 import { Spinner } from "@7ovr/ui/spinner";
 import { useCopy } from "@/admin/presentation";
 import { downloadCsv, type Page, RequestError } from "@/admin/client";
-import { exportOptions, type Listing } from "@/contract";
+import { csvLimits, exportOptions, type Listing } from "@/contract";
 
 interface Props {
   page: Page;
@@ -83,7 +83,10 @@ function ExportForm({ page, forms, status, onExpired, close }: Props & { close: 
   const t = useCopy();
   const directory = page.folder === "contacts";
   const [kind, setKind] = useState(directory ? "contacts" : "enquiries");
-  const [form, setForm] = useState("");
+  const eligible = forms.filter(
+    (f) => f.consent?.length && f.emails?.length && (!page.form || f.name === page.form),
+  );
+  const [form, setForm] = useState(eligible.length === 1 ? eligible[0]!.name : "");
   const [field, setField] = useState("");
   const [email, setEmail] = useState("");
   const [delimiter, setDelimiter] = useState(",");
@@ -91,9 +94,6 @@ function ExportForm({ page, forms, status, onExpired, close }: Props & { close: 
   const [busy, setBusy] = useState(false);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
-  const eligible = forms.filter(
-    (f) => f.consent?.length && f.emails?.length && (!page.form || f.name === page.form),
-  );
   const selected = eligible.find((f) => f.name === form);
   const consent = kind === "consent";
   const source = selected?.emails?.length === 1 ? selected.emails[0]!.name : email;
@@ -162,6 +162,12 @@ function ExportForm({ page, forms, status, onExpired, close }: Props & { close: 
         <DialogTitle className="pr-8">{t("Export CSV", "Eksport CSV")}</DialogTitle>
         <DialogDescription className="wrap-anywhere">
           {t("All filtered results", "Wszystkie wyniki po filtrowaniu")} · {filters.join(" · ")}
+          <span className="block mt-1">
+            {t(
+              `Up to ${csvLimits.rows.toLocaleString("en")} rows and ${csvLimits.mebibytes} MiB per file.`,
+              `Maksymalnie ${csvLimits.rows.toLocaleString("pl")} wierszy i ${csvLimits.mebibytes} MiB na plik.`,
+            )}
+          </span>
         </DialogDescription>
       </DialogHeader>
       {!directory && eligible.length ? (
@@ -187,7 +193,7 @@ function ExportForm({ page, forms, status, onExpired, close }: Props & { close: 
             label={t("Newsletter form", "Formularz newslettera")}
             items={choices(eligible)}
             value={form}
-            disabled={busy}
+            disabled={busy || eligible.length === 1}
             onChange={(next) => {
               setForm(next);
               setField("");
@@ -201,7 +207,10 @@ function ExportForm({ page, forms, status, onExpired, close }: Props & { close: 
               items={choices(selected.consent)}
               value={field}
               disabled={busy}
-              onChange={setField}
+              onChange={(next) => {
+                setField(next);
+                setError("");
+              }}
             />
           )}
           {selected?.emails && selected.emails.length > 1 && (
@@ -210,7 +219,10 @@ function ExportForm({ page, forms, status, onExpired, close }: Props & { close: 
               items={choices(selected.emails)}
               value={email}
               disabled={busy}
-              onChange={setEmail}
+              onChange={(next) => {
+                setEmail(next);
+                setError("");
+              }}
             />
           )}
           <p className="text-sm text-muted-foreground">
@@ -225,7 +237,10 @@ function ExportForm({ page, forms, status, onExpired, close }: Props & { close: 
         label={t("Delimiter", "Separator")}
         value={delimiter}
         disabled={busy}
-        onChange={setDelimiter}
+        onChange={(next) => {
+          setDelimiter(next);
+          setError("");
+        }}
         items={[
           { value: ",", label: t("Comma (,)", "Przecinek (,)") },
           { value: ";", label: t("Semicolon (;)", "Średnik (;)") },
@@ -243,11 +258,11 @@ function ExportForm({ page, forms, status, onExpired, close }: Props & { close: 
         </p>
       )}
       <DialogFooter>
-        <DialogClose render={<Button variant="secondary" className="max-md:min-h-11" />}>
+        <DialogClose render={<Button variant="secondary" className="max-md:min-h-11!" />}>
           {t("Cancel", "Anuluj")}
         </DialogClose>
         <Button
-          className="max-md:min-h-11"
+          className="max-md:min-h-11!"
           disabled={busy || (consent && (!form || !field || !source))}
           onClick={() => void download()}
         >

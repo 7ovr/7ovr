@@ -434,6 +434,7 @@ export async function checkAnalytics(origin, password, screenshots, history) {
     const changes = page.locator('[data-slot="metric-change"]');
     await page.getByText(/Previous period ·/).waitFor();
     assert.equal(await changes.count(), 0);
+    await page.getByText(/Change is hidden while today/).waitFor();
     const beforeShift = statsLoads;
     const shift = page.getByRole("button", { name: "End range yesterday" });
     await shift.focus();
@@ -476,6 +477,7 @@ export async function checkAnalytics(origin, password, screenshots, history) {
     await history.gap(report.today);
     await page.getByRole("button", { name: "Odśwież", exact: true }).click();
     await page.getByText("Niepełne dane w poprzednim okresie").waitFor();
+    await page.getByText(/dane z części dni są niepełne/).waitFor();
     await page.getByText(/Osiągnięto limit miejsca/).waitFor();
     assert.equal(await changes.count(), 0);
     assert.equal(await page.locator(".ovr-gap").count(), 0);

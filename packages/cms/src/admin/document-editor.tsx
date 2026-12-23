@@ -4,7 +4,7 @@ import { recoveryFields } from "@/admin/recovery";
 import { useDraftRecovery } from "@/admin/use-draft-recovery";
 import { responses } from "@/admin/responses";
 import { useAdminLanguage } from "@/admin/i18n";
-import { WarningAlert } from "@7ovr/ui/alert";
+import { Alert, AlertAction, AlertTitle, WarningAlert } from "@7ovr/ui/alert";
 import { StatePanel } from "@7ovr/ui/state-panel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -16,6 +16,8 @@ import {
 } from "@/admin/merge-draft";
 import { cn } from "cn";
 import {
+  TriangleAlertIcon,
+  XIcon,
   EyeIcon,
   EyeOffIcon,
   HistoryIcon,
@@ -63,6 +65,7 @@ import { StatusBadge } from "@/admin/status-badge";
 import { Badge } from "@7ovr/ui/badge";
 import {
   api,
+  draftReadTimeout,
   endpoint,
   label,
   languageName,
@@ -103,6 +106,7 @@ export interface DocumentEditorProps {
   report: (error: unknown) => void;
   clearError: () => void;
   refresh: () => Promise<unknown>;
+  onDraftSaved: (scope: string, draft: Draft) => void;
 }
 
 interface ScopeEditorProps extends DocumentEditorProps {
@@ -123,6 +127,13 @@ type Pending =
   | "unpublish"
   | null;
 type TabMark = "error" | "dirty" | null;
+
+const recoveryFailures: Partial<Record<ReturnType<typeof useDraftRecovery>["status"], string>> = {
+  unverified: "The recovery copy could not be verified. Unsaved changes could not be restored.",
+  revoked: "Your previous sign-in ended. The recovery copy was discarded.",
+  rejected: "The recovery copy expired or no longer matches this draft or sign-in.",
+  unavailable: "Recovery unavailable. Save your changes before refreshing.",
+};
 
 const emptyDraft: Draft = { revision: 0, path: null, content: {} };
 
@@ -400,6 +411,7 @@ function ScopeEditor(props: ScopeEditorProps) {
   useEffect(() => props.setDirty(dirty), [dirty]);
   useEffect(() => () => props.setDirty(false), []);
 
+  const recoveryFailure = recoveryFailures[recovery.status];
   const rowFor = (scope: string) => props.scopes.get(scope);
   const localState = state(rowFor(locale));
   const sharedState = state(rowFor(sharedScope));
@@ -513,6 +525,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         snapshot: { content: draft.content, path: key === "local" ? draft.path : null },
       });
       const stored = { ...draft, revision };
+      props.onDraftSaved(key === "local" ? locale : sharedScope, stored);
       next = { ...next, [key]: stored };
       setBaseline((value) => ({ ...value, [key]: stored }));
       setDrafts((value) =>
@@ -548,7 +561,6 @@ function ScopeEditor(props: ScopeEditorProps) {
       await persist(drafts);
       setSaved((value) => value + 1);
       setNotice(t("Draft saved"));
-      await props.refresh();
     });
   }
 
@@ -647,14 +659,16 @@ function ScopeEditor(props: ScopeEditorProps) {
     const action = () =>
       void run("refresh", async () => {
         setRestoreError("");
-        const latest = { ...baseline };
-        for (const scope of ["local", "shared"] as const) {
-          if (baseline[scope])
-            latest[scope] = normalized(
-              (await api(responses.draft, endpoint + "?view=draft&" + queryFor(scope))) ??
-                emptyDraft,
-            );
-        }
+        const signal = AbortSignal.timeout(draftReadTimeout);
+        const loadScope = async (scope: ScopeKey) => {
+          if (!baseline[scope]) return null;
+          const remote = await api(responses.draft, endpoint + "?view=draft&" + queryFor(scope), {
+            signal,
+          });
+          return normalized(remote ?? emptyDraft);
+        };
+        const [local, shared] = await Promise.all([loadScope("local"), loadScope("shared")]);
+        const latest = { local, shared };
         const recovered = restoring ? await recovery.restore() : null;
         if (restoring && !recovered) return;
         const base = recovered?.baseline ?? baseline;
@@ -1016,40 +1030,46 @@ function ScopeEditor(props: ScopeEditorProps) {
             <label className="inline-flex min-h-11 cursor-pointer items-center gap-2">
               <Checkbox
                 checked={recovery.active}
-                disabled={loading || props.busy || recovery.pending}
+                disabled={loading || props.busy || recovery.pending || recovery.enabling}
                 onCheckedChange={(checked) => (checked ? recovery.enable() : recovery.discard())}
               />
               {t("Recover edits after a refresh")}
             </label>
-            <span className="text-muted-foreground">
-              {t("This tab and sign-in only, for up to 15 minutes.")}
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground" role="status">
+              {recovery.enabling || recovery.checking ? (
+                <>
+                  <Spinner />
+                  {recovery.enabling ? t("Turning on recovery…") : t("Checking recovery…")}
+                </>
+              ) : recovery.active && differences.length ? (
+                t("Resolve conflicts to resume recovery.")
+              ) : recovery.active ? (
+                t("Recovery on for this tab and sign-in, up to 15 minutes.")
+              ) : recovery.status === "reauthenticated" ? (
+                t("Recovery is off for this sign-in. Select it again to protect your edits.")
+              ) : (
+                t("This tab and sign-in only, for up to 15 minutes.")
+              )}
             </span>
-            {recovery.status === "unverified" && (
-              <span role="alert" className="text-destructive">
-                {t(
-                  "The recovery copy could not be verified. Unsaved changes could not be restored.",
-                )}
-              </span>
-            )}
-            {recovery.status === "revoked" && (
-              <span role="alert" className="text-destructive">
-                {t("Your previous sign-in ended. The recovery copy was discarded.")}
-              </span>
-            )}
-            {recovery.status === "rejected" && (
-              <span role="alert" className="text-destructive">
-                {t("The recovery copy expired or no longer matches this draft or sign-in.")}
-              </span>
-            )}
-            {recovery.status === "reauthenticated" && (
-              <span role="status">
-                {t("Recovery is off for this sign-in. Select it again to protect your edits.")}
-              </span>
-            )}
-            {(recovery.status === "unavailable" || (recovery.active && differences.length > 0)) && (
-              <span role="alert" className="text-destructive">
-                {t("Recovery unavailable. Save your changes before refreshing.")}
-              </span>
+            {recoveryFailure && (
+              <Alert
+                variant="warning"
+                className="min-h-12 items-center has-data-[slot=alert-action]:pr-14"
+              >
+                <TriangleAlertIcon aria-hidden="true" />
+                <AlertTitle>{t(recoveryFailure)}</AlertTitle>
+                <AlertAction className="top-1/2 right-1 -translate-y-1/2">
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="size-11"
+                    aria-label={t("Dismiss recovery notice")}
+                    onClick={recovery.discard}
+                  >
+                    <XIcon />
+                  </Button>
+                </AlertAction>
+              </Alert>
             )}
           </div>
         )}

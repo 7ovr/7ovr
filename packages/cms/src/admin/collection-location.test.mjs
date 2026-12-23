@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readCollection, writeCollection } from "../../dist/admin/collection-location.js";
+import {
+  readCollection,
+  writeCollection,
+  readList,
+  writeList,
+} from "../../dist/admin/collection-location.js";
 
 test("CMS collection routes upgrade old bookmarks without losing list or editor state", () => {
   const url = new URL(
@@ -28,4 +33,19 @@ test("single-page CMS installs keep their current route", () => {
   assert.equal(readCollection(url), "posts");
   writeCollection(url, "pages");
   assert.equal(url.href, "https://site.test/custom");
+});
+
+test("translation filters round-trip with language and sorting, ignoring unknown values", () => {
+  const params = new URLSearchParams("translation=changed&locale=en&sort=-languages");
+  const parsed = readList(params, "posts");
+  assert.equal(parsed.translation, "changed");
+  writeList(params, { ...parsed, translation: "missing" });
+  assert.equal(params.get("translation"), "missing");
+  assert.equal(params.get("locale"), "en");
+  assert.equal(params.get("sort"), "-languages");
+  params.set("translation", "invalid");
+  const clean = readList(params, "pages");
+  assert.equal(clean.translation, "all");
+  writeList(params, clean);
+  assert.equal(params.has("translation"), false);
 });

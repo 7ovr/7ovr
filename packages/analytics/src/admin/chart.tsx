@@ -50,8 +50,26 @@ export function TrafficChart({
   const { lang } = useAdminUI();
   const days = trafficDays(counts, gaps, t);
   const previous = comparison?.status === "available" ? comparison : undefined;
-  const showChange =
-    previous && !previous.gaps.length && !gaps.length && !range.clamped && range.to < today;
+  const reason = !previous
+    ? null
+    : gaps.length || previous.gaps.length
+      ? t(
+          "Change hidden because some days have incomplete data.",
+          "Nie pokazujemy zmiany, bo dane z części dni są niepełne.",
+        )
+      : range.clamped
+        ? t(
+            "Change hidden because the selected range was shortened.",
+            "Nie pokazujemy zmiany, bo wybrany okres został skrócony.",
+          )
+        : range.to >= today
+          ? t(
+              "Change is hidden while today is in progress.",
+              "Nie pokazujemy zmiany, bo dzisiejszy dzień jeszcze trwa.",
+            )
+          : null;
+  const zeroBaseline =
+    previous && !reason && (previous.totals.visitors === 0 || previous.totals.views === 0);
   const hasDetail = totals.views > 0 || gaps.length > 0;
   const [table, setTable] = useState(false);
   const config = {
@@ -100,7 +118,7 @@ export function TrafficChart({
               </dd>
               {previous && (
                 <dd className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs tabular-nums wrap-anywhere sm:text-sm">
-                  {showChange && (
+                  {!reason && (
                     <span className="font-medium" data-slot="metric-change">
                       {formatChange(totals[key], previous.totals[key], lang)}
                     </span>
@@ -116,6 +134,15 @@ export function TrafficChart({
         {previous && (
           <p className="border-b px-3 py-2 text-xs text-muted-foreground sm:px-5">
             {t("Previous period", "Poprzedni okres")} · {periodLabel(previous, lang)}
+            {reason && <span className="mt-1 block">{reason}</span>}
+            {zeroBaseline && (
+              <span className="mt-1 block">
+                {t(
+                  "No percentage is shown for a previous count of zero.",
+                  "Nie można obliczyć zmiany procentowej, gdy poprzedni wynik wynosił zero.",
+                )}
+              </span>
+            )}
           </p>
         )}
         {hasDetail ? (

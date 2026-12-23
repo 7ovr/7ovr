@@ -1,6 +1,6 @@
 import type { Fields } from "@/schema";
 import { z } from "zod";
-import { post } from "@/admin/client";
+import { api, recoveryKeyTimeout } from "@/admin/client";
 import { responses } from "@/admin/responses";
 
 const lifetime = 15 * 60 * 1000;
@@ -31,18 +31,31 @@ export function recoveryFields(fields: Fields): unknown[] {
 }
 
 function decode(value: string) {
+  const native = Uint8Array as typeof Uint8Array & {
+    fromBase64?: (input: string) => Uint8Array<ArrayBuffer>;
+  };
+  if (typeof native.fromBase64 === "function") return native.fromBase64(value);
   return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
 }
 
 function encode(bytes: Uint8Array) {
+  const native = bytes as Uint8Array & { toBase64?: () => string };
+  if (typeof native.toBase64 === "function") return native.toBase64();
   let binary = "";
   for (let i = 0; i < bytes.length; i += 8192)
     binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return btoa(binary);
 }
 
-export async function recoverySession() {
-  const { key, expiresAt } = await post(credentials, {}, "/api/cms/auth/recovery-key");
+export async function recoverySession(
+  signal: AbortSignal = AbortSignal.timeout(recoveryKeyTimeout),
+) {
+  const { key, expiresAt } = await api(credentials, "/api/cms/auth/recovery-key", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+    signal,
+  });
   return {
     key: await crypto.subtle.importKey("raw", decode(key), "AES-GCM", false, [
       "encrypt",

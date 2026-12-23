@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+export const csvLimits = { rows: 5000, mebibytes: 10 } as const;
 export const answer = z.strictObject({
   name: z.string(),
   label: z.string(),

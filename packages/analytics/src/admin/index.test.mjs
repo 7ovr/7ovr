@@ -320,6 +320,14 @@ test("completed comparisons show absolute and percentage change unless the basel
   assert.match(render({}, "pl"), /Poprzednio 300/);
   const zero = render({ comparison: { ...comparison, totals: { visitors: 0, views: 0 } } });
   assert.match(zero, />\+120</);
+  assert.match(zero, /No percentage is shown/);
+  assert.doesNotMatch(complete, /Change hidden|No percentage/);
+  assert.match(render({ today: day }), /while today is in progress/);
+  assert.match(render({ range: { to: day, clamped: true } }), /range was shortened/);
+  assert.match(
+    render({ gaps: [{ day, reason: "storage" }] }, "pl"),
+    /dane z części dni są niepełne/,
+  );
   assert.doesNotMatch(zero, /metric-change[^>]*>[^<]*%|NaN|Infinity/);
   const tiny = render({
     totals: { visitors: 10001, views: 9999 },

@@ -19,6 +19,12 @@ Pages and Posts list every configured language. Open the language selector in a 
 
 The publication count includes only languages with a saved revision. If Polish is live and English has never been started, the post is published. Saving an English draft changes the summary to **1 of 2 live**. Editing Polish does not mark English as outdated. Pending shared fields have a separate badge because publishing them affects all live translations.
 
+## Filter Pages and Posts
+
+Choose a content language, then filter by translation status. **Missing translation** finds entries with no draft in that language. **Draft** shows private translations, including those taken offline. **Published** includes all live translations. **Unpublished changes** finds live translations with pending edits in that language or in shared fields. On single-language sites, use **Not started** to find entries without a draft.
+
+Search and sorting work within the filtered results. Opening an entry takes you to the chosen language. Use **All statuses** to remove the status filter.
+
 ## Missing Translations
 
 Save and publish each language independently. A translation stays private until you publish it. Its public URL returns 404, and it appears in the sitemap and language alternates only after publication.
