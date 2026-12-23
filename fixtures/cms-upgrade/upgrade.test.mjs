@@ -3,6 +3,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { Client } from "pg";
+import * as oldAnalytics from "analytics-stable";
+import * as oldCrm from "crm-stable";
+import * as analytics from "@7ovr/analytics";
+import * as crm from "@7ovr/crm";
+import { hashAdminPassword } from "@7ovr/core/auth";
 import * as editor from "@7ovr/cms/editor";
 import * as postgres from "@7ovr/cms/postgres";
 
@@ -31,6 +36,102 @@ async function manifest(name) {
   return JSON.parse(await readFile(new URL("../package.json", entry), "utf8"));
 }
 
+async function isolatedDatabase(t) {
+  const database = new URL(process.env.CMS_TEST_DATABASE_URL);
+  const schema = "cms_upgrade_" + randomBytes(12).toString("hex");
+  const client = new Client({ connectionString: database.href });
+  await client.connect();
+  t.after(async () => {
+    try {
+      await client.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+    } finally {
+      await client.end();
+    }
+  });
+  await client.query("CREATE SCHEMA " + schema);
+  await client.query("SET search_path TO " + schema);
+  database.searchParams.set("options", "-c search_path=" + schema);
+  const url = database.href;
+  return { client, url };
+}
+
+test("upgrading a shared inbox and dashboard retains consent, visits and access", async (t) => {
+  const { url } = await isolatedDatabase(t);
+  const password = randomUUID();
+  const options = { databaseUrl: url, origin, secret: randomBytes(32).toString("hex") };
+  const credentials = { ...options, passwordHash: await hashAdminPassword(password) };
+  const forms = {
+    newsletter: {
+      label: "Newsletter",
+      fields: {
+        email: { type: "email", label: "Email", required: true },
+        consent: { type: "consent", label: "Send me the newsletter", required: true },
+      },
+    },
+  };
+  const shared = { sharedAuth: true };
+  await oldCrm.migrate(url);
+  await oldAnalytics.migrate(url, shared);
+  const before = oldCrm.createCrm(forms, credentials);
+  const dashboard = oldAnalytics.createAnalytics({
+    ...options,
+    enabled: true,
+    isBot: false,
+    authNamespace: "crm",
+    authorizeAdmin: before.authorizeAdmin,
+  });
+  let session;
+  try {
+    const login = await before.authHandler(request("/api/crm/auth/password", "", { password }));
+    assert.equal(login.status, 200);
+    session = login.headers
+      .getSetCookie()
+      .map((item) => item.split(";")[0])
+      .join("; ");
+    const submission = await before.submit("newsletter")(
+      request("/newsletter", "", { email: "reader@example.test", consent: true }),
+    );
+    assert.equal(submission.status, 202);
+    const grant = await dashboard.consentHandler(
+      request("/api/analytics/consent", "", { decision: "granted" }),
+    );
+    assert.equal(grant.status, 200);
+    const visitor = grant.headers.get("set-cookie").split(";")[0];
+    const view = await dashboard.viewHandler(
+      request("/api/analytics/view", visitor, dashboard.page("/news")),
+    );
+    assert.equal(view.status, 204);
+  } finally {
+    await Promise.all([before.close(), dashboard.close()]);
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    await crm.migrate(url);
+    await analytics.migrate(url, shared);
+  }
+  const after = crm.createCrm(forms, credentials);
+  const report = analytics.createAnalytics({
+    ...options,
+    authNamespace: "crm",
+    authorizeAdmin: after.authorizeAdmin,
+  });
+  try {
+    const inbox = await after.adminHandler(request("/api/crm/inbox", session));
+    assert.equal(inbox.status, 200);
+    const { items } = await inbox.json();
+    assert.equal(items.length, 1);
+    const detail = await after.adminHandler(request("/api/crm/inbox?id=" + items[0].id, session));
+    assert.deepEqual((await detail.json()).answers, [
+      { name: "email", label: "Email", value: "reader@example.test" },
+      { name: "consent", label: "Send me the newsletter", value: true },
+    ]);
+    const stats = await report.adminHandler(request("/api/analytics/stats", session));
+    assert.equal(stats.status, 200);
+    assert.deepEqual((await stats.json()).totals, { visitors: 1, views: 1 });
+  } finally {
+    await Promise.all([after.close(), report.close()]);
+  }
+});
+
 for (const name of ["cms-stable", "cms-before-workspace"]) {
   test(`upgrade and roll back from ${name} with a live session and unpublished edits`, async (t) => {
     const previous = await manifest(name);
@@ -43,21 +144,7 @@ for (const name of ["cms-stable", "cms-before-workspace"]) {
     assert.equal(mediaCommand, "./dist/editor/migrate-media-cli.js");
     const old = await import(name + "/postgres");
     const oldEditor = await import(name + "/editor");
-    const database = new URL(process.env.CMS_TEST_DATABASE_URL);
-    const schema = "cms_upgrade_" + randomBytes(12).toString("hex");
-    const client = new Client({ connectionString: database.href });
-    await client.connect();
-    t.after(async () => {
-      try {
-        await client.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
-      } finally {
-        await client.end();
-      }
-    });
-    await client.query("CREATE SCHEMA " + schema);
-    await client.query("SET search_path TO " + schema);
-    database.searchParams.set("options", "-c search_path=" + schema);
-    const url = database.href;
+    const { client, url } = await isolatedDatabase(t);
     const password = randomUUID();
     const options = {
       databaseUrl: url,

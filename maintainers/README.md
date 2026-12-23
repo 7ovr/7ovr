@@ -39,8 +39,8 @@ For the combined check, copy `fixtures/next-site` outside the workspace and run 
 
 ## Upgrade rehearsal
 
-Run `npm run pack:core`, `npm run pack:ui` and `npm run pack:cms` from the root. Copy `fixtures/cms-upgrade` to a temporary directory outside the workspace. In that copy, install all three archives with `npm install --ignore-scripts /absolute/path/to/packages/cms/7ovr-cms-0.0.3.tgz /absolute/path/to/packages/core/7ovr-core-0.0.2.tgz /absolute/path/to/packages/ui/7ovr-ui-0.0.2.tgz` and run `node --test upgrade.test.mjs` with the disposable database configured.
+Pack all five products and shared packages from the tested checkout. Copy `fixtures/cms-upgrade` to a temporary directory outside the workspace. Install the five local archives by absolute path with `npm install --ignore-scripts`. Set `CMS_TEST_DATABASE_URL` to a disposable database and run `node --test upgrade.test.mjs`.
 
-The fixture uses pinned releases from before the workspace move. It verifies active sessions, unpublished edits, translations, media references, migration history and rollback. Keep the fixture outside the workspace so local links cannot mask missing files. CI also runs the production Next.js site against the same archives.
+The fixture installs pinned previous versions under aliases. It checks that an existing CRM session, newsletter consent wording and visitor counts survive upgrading CRM and Analytics and running their migrations twice. The CMS checks also cover unpublished edits, translations, media references, migration history and rollback. Use the same five archives for the combined Next.js fixture. Keep both consumers outside the workspace so local links cannot mask missing files.
 
 [Repository Conventions](../CLAUDE.md) / [Publish to npm](npm-release.md)

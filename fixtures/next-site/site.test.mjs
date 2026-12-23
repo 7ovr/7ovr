@@ -9,8 +9,10 @@ import { test } from "node:test";
 import { Client } from "pg";
 import { hashEditorPassword, openEditor } from "@7ovr/cms/editor";
 import { migrate, openStore } from "@7ovr/cms/postgres";
-import { migrate as migrateCrm } from "@7ovr/crm";
-import { migrate as migrateAnalytics } from "@7ovr/analytics";
+import { createCrm, migrate as migrateCrm } from "@7ovr/crm";
+import { createAnalytics, migrate as migrateAnalytics } from "@7ovr/analytics";
+import { connect } from "@7ovr/core/postgres";
+import { hashAdminPassword } from "@7ovr/core/auth";
 import { site } from "./site.mjs";
 import { checkAdmin } from "./admin-flow.mjs";
 import { checkAnalytics } from "./analytics-flow.mjs";
@@ -24,7 +26,7 @@ async function availablePort() {
   return port;
 }
 
-test("publishes a Polish draft and refreshes the public page independently of English", async (t) => {
+async function isolatedDatabase(t) {
   const database = new URL(process.env.CMS_TEST_DATABASE_URL);
   const schema = "cms_next_" + randomBytes(12).toString("hex");
   const client = new Client({ connectionString: database.href });
@@ -38,6 +40,65 @@ test("publishes a Polish draft and refreshes the public page independently of En
     }
   });
   database.searchParams.set("options", "-c search_path=" + schema);
+  return { database, schema, client };
+}
+
+test("CRM owns the Analytics session without a CMS installation", async (t) => {
+  const { database } = await isolatedDatabase(t);
+  const pool = connect(database.href);
+  const origin = "https://site.test";
+  const password = randomUUID();
+  const secret = randomBytes(32).toString("hex");
+  try {
+    await migrateCrm(pool);
+    await migrateAnalytics(pool, { sharedAuth: true });
+    const crm = createCrm(
+      { contact: { label: "Contact", fields: { email: { type: "email", label: "Email" } } } },
+      { pool, origin, secret, passwordHash: await hashAdminPassword(password) },
+    );
+    const analytics = createAnalytics({
+      pool,
+      origin,
+      secret,
+      authNamespace: "crm",
+      authorizeAdmin: crm.authorizeAdmin,
+    });
+    function auth(path, body, cookie = "") {
+      return crm.authHandler(
+        new Request(origin + "/api/crm/auth/" + path, {
+          method: "POST",
+          headers: { origin, "content-type": "application/json", cookie },
+          body: JSON.stringify(body),
+        }),
+      );
+    }
+    async function check(cookie, status) {
+      const headers = { cookie };
+      const inbox = await crm.adminHandler(new Request(origin + "/api/crm/inbox", { headers }));
+      const stats = await analytics.adminHandler(
+        new Request(origin + "/api/analytics/stats", { headers }),
+      );
+      assert.equal(inbox.status, status);
+      assert.equal(stats.status, status);
+      assert.equal((await stats.json()).auth, "crm");
+    }
+    await check("", 401);
+    const login = await auth("password", { password });
+    assert.equal(login.status, 200);
+    const cookie = login.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    await check(cookie, 200);
+    assert.equal((await auth("sign-out", {}, cookie)).status, 200);
+    await check(cookie, 401);
+  } finally {
+    await pool.end();
+  }
+});
+
+test("publishes a Polish draft and refreshes the public page independently of English", async (t) => {
+  const { database, schema, client } = await isolatedDatabase(t);
   await migrate(database.href);
   await migrateCrm(database.href, { sharedAuth: true });
   await migrateAnalytics(database.href, { sharedAuth: true });

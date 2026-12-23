@@ -1714,3 +1714,32 @@ test(
     assert.equal((await pool.query("SELECT 1 FROM analytics_daily")).rowCount, 0);
   },
 );
+
+test("configuration warnings name settings once and never expose their values", async (t) => {
+  const warnings = [];
+  const make = (options) =>
+    createAnalytics({ ...options, onWarning: (message) => warnings.push(message) });
+  const pool = connect("postgresql://test@127.0.0.1:1/none");
+  t.after(() => pool.end());
+  for (const [options, setting] of [
+    [{ origin: "https://private-value.test/path" }, "SITE_URL"],
+    [{ origin, databaseUrl: "" }, "DATABASE_URL"],
+    [{ origin, pool, secret: "private-value" }, "BETTER_AUTH_SECRET"],
+    [
+      { origin, pool, secret: "s".repeat(40), passwordHash: "private-value" },
+      "ANALYTICS_ADMIN_PASSWORD_HASH",
+    ],
+  ]) {
+    const admin = make(options);
+    const before = warnings.length;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await admin.adminHandler(new Request(origin));
+      assert.equal(result.status, 503);
+      assert.deepEqual(await result.json(), { error: "unavailable" });
+    }
+    assert.equal(warnings.length, before + 1);
+    assert.ok(warnings.at(-1).includes(setting));
+    assert.doesNotMatch(warnings.at(-1), /private-value/);
+  }
+  assert.equal(pool.totalCount, 0);
+});

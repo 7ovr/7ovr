@@ -96,11 +96,6 @@ export function isLikelyBot(userAgent: string) {
   return !userAgent.trim() || botPattern.test(userAgent);
 }
 
-function required(value: string | undefined, name: string) {
-  if (!value) throw new Error("Missing " + name);
-  return value;
-}
-
 function integerSetting(
   value: number | undefined,
   variable: string,
@@ -230,6 +225,13 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     warn(message);
   }
 
+  function required(value: string | undefined, name: string) {
+    if (!value) {
+      warnOnce("7Ovr Analytics: configure " + name + " on the server.");
+      throw new Error("Missing " + name);
+    }
+    return value;
+  }
   let database: ReturnType<typeof openDatabase> | undefined;
   function pool() {
     database ??= openDatabase(
@@ -244,7 +246,12 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     return required(options.origin ?? process.env.SITE_URL ?? fallback, "SITE_URL");
   }
   function secret() {
-    return required(options.secret ?? process.env.BETTER_AUTH_SECRET, "BETTER_AUTH_SECRET");
+    const value = required(options.secret ?? process.env.BETTER_AUTH_SECRET, "BETTER_AUTH_SECRET");
+    if (value.length < 32) {
+      warnOnce("7Ovr Analytics: set BETTER_AUTH_SECRET to at least 32 characters.");
+      throw new Error("Expected a secret of at least 32 characters");
+    }
+    return value;
   }
   let cached: { secret: string; previous: string | undefined; keys: SigningKeys } | undefined;
   function keys() {
@@ -257,7 +264,14 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
   let guard: { origin: string; check: (request: Request) => void } | undefined;
   function checkOrigin(request: Request) {
     const site = origin();
-    if (guard?.origin !== site) guard = { origin: site, check: createOriginGuard(site) };
+    if (guard?.origin !== site) {
+      try {
+        guard = { origin: site, check: createOriginGuard(site) };
+      } catch (error) {
+        warnOnce("7Ovr Analytics: set SITE_URL to the canonical origin without a path.");
+        throw error;
+      }
+    }
     guard.check(request);
     return site;
   }
@@ -266,7 +280,9 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
   }
   let standalone: ReturnType<typeof createAdminAuth> | undefined;
   function auth() {
-    return (standalone ??= createAdminAuth(pool(), {
+    if (standalone) return standalone;
+    const connection = pool();
+    const settings = {
       namespace: "analytics",
       ...(options.loginTraffic && { traffic: options.loginTraffic }),
       ...(options.clientAddress && { clientAddress: options.clientAddress }),
@@ -276,7 +292,14 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
         options.passwordHash ?? process.env.ANALYTICS_ADMIN_PASSWORD_HASH,
         "ANALYTICS_ADMIN_PASSWORD_HASH",
       ),
-    }));
+    };
+    try {
+      standalone = createAdminAuth(connection, settings);
+    } catch (error) {
+      warnOnce("7Ovr Analytics: check SITE_URL, ANALYTICS_ADMIN_PASSWORD_HASH and login limits.");
+      throw error;
+    }
+    return standalone;
   }
   const authorizeAdmin: AuthorizeAdmin = (request, method) =>
     options.authorizeAdmin

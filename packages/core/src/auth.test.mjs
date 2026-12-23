@@ -102,6 +102,15 @@ test(
       (await pool.query("SELECT count(*)::int AS n FROM other_login_limits")).rows[0].n,
       0,
     );
+    const rotated = createAdminAuth(pool, {
+      ...credentials,
+      namespace: "inbox",
+      secret: randomBytes(32).toString("hex"),
+    });
+    await assert.rejects(rotated.authorize(request, "GET"), { status: 401 });
+    await auth("inbox").authorize(request, "GET");
+    await pool.query("UPDATE inbox_session SET \"expiresAt\"=now() - interval '1 day'");
+    await assert.rejects(auth("inbox").authorize(request, "GET"), { status: 401 });
     let address = "2001:db8::1";
     const limited = createAdminAuth(pool, {
       ...credentials,

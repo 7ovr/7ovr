@@ -187,14 +187,14 @@ jobs:
           node --input-type=module -e 'await import("@7ovr/cms"); await import("@7ovr/cms/editor")'
           ./node_modules/.bin/cms-migrate
           ./node_modules/.bin/cms-routes site.mjs
-      - name: Upgrade and roll back existing CMS sites
+      - name: Upgrade CRM and Analytics and rehearse CMS rollback
         env:
           CMS_TEST_DATABASE_URL: postgresql://postgres:cms_test@localhost:5432/postgres
         run: |
           consumer=$(mktemp -d)
           cp -R fixtures/cms-upgrade/. "$consumer/"
           cd "$consumer"
-          npm install --ignore-scripts --no-audit --no-fund "$CMS_ARCHIVE" "$CORE_ARCHIVE" "$UI_ARCHIVE"
+          npm install --ignore-scripts --no-audit --no-fund "$ANALYTICS_ARCHIVE" "$CRM_ARCHIVE" "$CMS_ARCHIVE" "$CORE_ARCHIVE" "$UI_ARCHIVE"
           node --test upgrade.test.mjs
       - name: Submit a form, count a consenting visit and publish a translation in a production Next.js app
         env:

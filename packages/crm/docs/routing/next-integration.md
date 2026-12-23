@@ -105,6 +105,8 @@ The basic form displays JSON on errors. For inline feedback, [Show Errors Beside
 
 ## Mount the Inbox
 
+If the inbox returns `503` during setup, check server warnings for missing settings, the canonical origin and sign-in configuration. Also verify the database connection and migrations. The browser receives a generic error.
+
 The built-in inbox calls these exact API paths. Exclude `/api/` and `/admin` from public rewrites and caching.
 
 `src/app/api/crm/inbox/route.ts` for both setups
