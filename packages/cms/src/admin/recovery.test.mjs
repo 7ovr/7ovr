@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openRecovery, sealRecovery } from "../../dist/admin/recovery.js";
+import { openRecovery, recoveryFields, sealRecovery } from "../../dist/admin/recovery.js";
 import { api } from "../../dist/admin/client.js";
 import { responses } from "../../dist/admin/responses.js";
 
@@ -78,4 +78,28 @@ test("an image removed during editing produces actionable replacement guidance",
     Response.json({ error: "Unknown or incomplete image upload" }, { status: 422 }),
   );
   await assert.rejects(api(responses.revision, "/api/cms/edit"), /Replace or remove/);
+});
+
+test("recovery ignores presentation changes but binds field types, localization and nested constraints", () => {
+  const text = { type: "text", localized: true, help: "Enter a title" };
+  const select = { type: "select", options: [{ label: "English", value: "en" }] };
+  const gallery = { type: "array", maxRows: 3, fields: { title: text } };
+  const fields = { title: text, language: select, gallery };
+  const scope = recoveryFields(fields);
+  assert.deepEqual(
+    recoveryFields({
+      gallery: { ...gallery, fields: { title: { ...text, label: "New label" } } },
+      language: { ...select, options: [{ label: "Angielski", value: "en" }] },
+      title: { ...text, section: "Other", help: "Changed guidance" },
+    }),
+    scope,
+  );
+  for (const change of [
+    { title: { ...text, localized: false } },
+    { title: { ...text, format: "markdown" } },
+    { language: { ...select, options: [{ label: "Polish", value: "pl" }] } },
+    { gallery: { ...gallery, fields: { title: { type: "number" } } } },
+    { gallery: { ...gallery, maxRows: 1 } },
+  ])
+    assert.notDeepEqual(recoveryFields({ ...fields, ...change }), scope);
 });

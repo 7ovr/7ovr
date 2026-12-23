@@ -1,3 +1,4 @@
+import type { Fields } from "@/schema";
 import { z } from "zod";
 import { post } from "@/admin/client";
 import { responses } from "@/admin/responses";
@@ -10,6 +11,24 @@ const credentials = z.object({ key: z.string(), expiresAt: z.int() });
 const encoder = new TextEncoder();
 export type RecoveryData = Omit<z.infer<typeof snapshot>, "expiresAt">;
 export type RecoverySession = Awaited<ReturnType<typeof recoverySession>>;
+
+export function recoveryFields(fields: Fields): unknown[] {
+  return Object.keys(fields)
+    .sort()
+    .map((name) => {
+      const field = fields[name]!;
+      return [
+        name,
+        field.type,
+        !!field.localized,
+        !!field.required,
+        field.type === "text" && field.format,
+        field.type === "select" && field.options.map((option) => option.value).sort(),
+        field.type === "array" && [field.minRows, field.maxRows],
+        (field.type === "group" || field.type === "array") && recoveryFields(field.fields),
+      ];
+    });
+}
 
 function decode(value: string) {
   return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));

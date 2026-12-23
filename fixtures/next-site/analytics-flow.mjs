@@ -503,6 +503,7 @@ export async function checkAnalytics(origin, password, screenshots, history) {
     }
     await checkSession(200);
     await page.getByRole("button", { name: "Ustawienia konta" }).click();
+    await page.getByText(/Przed wylogowaniem zapisz zmiany/).waitFor();
     await page.getByRole("button", { name: "Wyloguj się" }).click();
     await page.locator('input[type="password"]').waitFor();
     await checkSession(401);

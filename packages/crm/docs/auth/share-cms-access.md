@@ -2,6 +2,8 @@
 
 Use this setup when the editor, inbox and public forms share one origin. Your CMS version must expose `cms.authorizeAdmin`. Set `SITE_URL` to the canonical origin. When it is absent, shared forms follow the CMS fallback to `https://` plus `VERCEL_PROJECT_PRODUCTION_URL`, then `CMS_ORIGIN`. If you set `CMS_ORIGIN`, it must match the chosen site origin for this example. Standalone CRM installations still require `SITE_URL` or an explicit `origin`. The single administrator gains access to both products.
 
+**Save edits in all CMS tabs before signing out.** When the site enables CMS refresh recovery, signing out of any panel sharing the CMS session clears recovery copies and unsaved edits in other open CMS tabs, even if the editor never selected recovery.
+
 Keep the existing `CMS_ADMIN_PASSWORD_HASH`, `BETTER_AUTH_SECRET` and CMS auth routes. Run `npx crm-migrate --shared-auth` to create the inbox and rate-limit tables. Continue running CMS migrations separately. Sharing the database alone keeps sign-ins independent.
 
 Use this version of `src/lib/crm.ts` with the forms and routes from [Define the Forms](../routing/next-integration.md#define-the-forms). Omit `/api/crm/auth/[...path]`.

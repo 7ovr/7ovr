@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { z } from "zod";
 import { clearRecovery, recoverySlot } from "@7ovr/ui/cms-session";
 import {
   openRecovery,
@@ -9,11 +10,32 @@ import {
 } from "@/admin/recovery";
 import { RequestError } from "@/admin/client";
 
-type Copy = { value: string; expiresAt: number };
-type Protection = { session: RecoverySession; scope: string };
+const storedCopy = z.object({
+  value: z.string().min(1),
+  expiresAt: z.int().refine((value) => value > Date.now()),
+});
+type Copy = z.infer<typeof storedCopy>;
+type State =
+  | { kind: "off" | "unavailable" | "rejected" | "reauthenticated" | "starting" | "enabling" }
+  | { kind: "checking" | "retry"; marker: string; copy: Copy }
+  | { kind: "active"; marker: string; session: RecoverySession; copy: Copy | null };
 
 function scopeFor(document: string, marker: string) {
   return JSON.stringify([location.origin, location.pathname, document, marker]);
+}
+
+export function readRecovery(raw: string, marker: unknown, navigation?: string): State {
+  if (navigation !== "reload" || typeof marker !== "string") return { kind: "off" };
+  try {
+    return { kind: "checking", marker, copy: storedCopy.parse(JSON.parse(raw)) };
+  } catch {
+    return { kind: "rejected" };
+  }
+}
+
+function markEntry(marker: string) {
+  if (history.state?.cmsRecovery !== marker)
+    history.replaceState({ ...history.state, cmsRecovery: marker }, "");
 }
 
 export function useDraftRecovery(
@@ -22,80 +44,117 @@ export function useDraftRecovery(
   baseline: RecoveryData["baseline"],
   edits: RecoveryData["drafts"] | null,
 ) {
-  const [protection, setProtection] = useState<Protection | null>(null);
-  const [offer, setOffer] = useState<Copy | null>(null);
-  const [checking, setChecking] = useState(enabled);
-  const [unavailable, setUnavailable] = useState(false);
+  const [state, setState] = useState<State>({ kind: enabled ? "starting" : "off" });
   const [ready, setReady] = useState(false);
-  const [requested, setRequested] = useState(0);
 
   useEffect(() => {
-    let active = true;
-    setProtection(null);
-    setOffer(null);
-    setUnavailable(false);
-    setChecking(enabled);
     if (!enabled) {
-      setRequested(0);
+      setState((previous) => ({
+        kind:
+          previous.kind === "active" || previous.kind === "reauthenticated"
+            ? "reauthenticated"
+            : "off",
+      }));
       return;
     }
-    async function start() {
-      const marker = history.state?.cmsRecovery;
+    try {
+      const raw = sessionStorage.getItem(recoverySlot);
+      if (!raw) {
+        setState((previous) => (previous.kind === "reauthenticated" ? previous : { kind: "off" }));
+        return;
+      }
       const navigation = performance.getEntriesByType("navigation")[0] as
         | PerformanceNavigationTiming
         | undefined;
-      const resume = !requested && typeof marker === "string" && navigation?.type === "reload";
-      if (!requested && !resume) {
-        clearRecovery();
-        return;
-      }
-      if (resume && !sessionStorage.getItem(recoverySlot)) return;
+      const next = readRecovery(raw, history.state?.cmsRecovery, navigation?.type);
+      if (next.kind !== "checking") clearRecovery();
+      setState(next);
+    } catch {
+      setState({ kind: "unavailable" });
+    }
+  }, [enabled, document]);
+
+  useEffect(() => {
+    if (!enabled || (state.kind !== "checking" && state.kind !== "enabling")) return;
+    let active = true;
+    const request = state;
+    async function start() {
       const session = await recoverySession();
       if (!active) return;
-      if (resume) {
-        const value = sessionStorage.getItem(recoverySlot);
+      if (request.kind === "checking") {
+        const { marker, copy } = request;
+        const data = await openRecovery(session, scopeFor(document, marker), copy.value);
+        if (!active) return;
         clearRecovery();
-        if (!value) return;
-        const scope = scopeFor(document, marker);
-        const data = await openRecovery(session, scope, value);
-        if (!active || !data) return;
-        setProtection({ session, scope });
-        setOffer({ value, expiresAt: data.expiresAt });
+        if (!data || data.expiresAt !== copy.expiresAt) {
+          setState({ kind: "rejected" });
+          return;
+        }
+        setState({ kind: "active", session, marker, copy });
       } else {
-        const id = crypto.randomUUID();
+        const marker = crypto.randomUUID();
         sessionStorage.setItem(recoverySlot, "");
         sessionStorage.removeItem(recoverySlot);
-        history.replaceState({ ...history.state, cmsRecovery: id }, "");
-        setProtection({ session, scope: scopeFor(document, id) });
+        markEntry(marker);
+        setState({ kind: "active", session, marker, copy: null });
       }
     }
-    void start()
-      .catch(() => {
-        if (active) {
-          clearRecovery();
-          setUnavailable(true);
-        }
-      })
-      .finally(() => {
-        if (active) setChecking(false);
-      });
+    void start().catch((error) => {
+      if (!active) return;
+      if (
+        request.kind === "checking" &&
+        error instanceof RequestError &&
+        error.status !== 401 &&
+        error.status !== 403
+      ) {
+        setState({ ...request, kind: "retry" });
+        return;
+      }
+      clearRecovery();
+      setState({ kind: request.kind === "checking" ? "rejected" : "unavailable" });
+    });
     return () => {
       active = false;
     };
-  }, [enabled, document, requested]);
+  }, [enabled, document, state]);
+
+  useEffect(() => {
+    if (!enabled || (state.kind !== "checking" && state.kind !== "retry")) return;
+    const timer = window.setTimeout(
+      () => {
+        clearRecovery();
+        setState({ kind: "rejected" });
+      },
+      Math.max(0, state.copy.expiresAt - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [enabled, state]);
+
+  const marker = "marker" in state ? state.marker : null;
+  useEffect(() => {
+    if (!enabled || !marker) return;
+    const syncEntry = () => markEntry(marker);
+    window.addEventListener("popstate", syncEntry);
+    return () => window.removeEventListener("popstate", syncEntry);
+  }, [enabled, marker]);
 
   useEffect(() => {
     setReady(false);
-    if (!enabled || !protection) return;
+    if (!enabled || state.kind !== "active") return;
     let active = true;
+    const { session, copy: offer } = state;
     let copy = offer;
     let timer: number | undefined;
     function expire() {
       copy = null;
       setReady(false);
-      setOffer(null);
-      setProtection(null);
-      setUnavailable(true);
+      setState({
+        kind: offer
+          ? "rejected"
+          : session.expiresAt <= Date.now()
+            ? "reauthenticated"
+            : "unavailable",
+      });
     }
     function stage(next: Copy) {
       if (!active) return;
@@ -103,9 +162,12 @@ export function useDraftRecovery(
       timer = window.setTimeout(expire, Math.max(0, next.expiresAt - Date.now()));
       setReady(true);
     }
-    if (offer) stage(offer);
+    if (copy) stage(copy);
     else if (edits) {
-      void sealRecovery(protection.session, protection.scope, { baseline, drafts: edits })
+      void sealRecovery(session, scopeFor(document, state.marker), {
+        baseline,
+        drafts: edits,
+      })
         .then(stage)
         .catch(() => {
           if (active) expire();
@@ -115,7 +177,7 @@ export function useDraftRecovery(
       clearRecovery();
       if (!copy || event.persisted || copy.expiresAt <= Date.now()) return;
       try {
-        sessionStorage.setItem(recoverySlot, copy.value);
+        sessionStorage.setItem(recoverySlot, JSON.stringify(copy));
       } catch {
         clearRecovery();
       }
@@ -126,20 +188,17 @@ export function useDraftRecovery(
       window.clearTimeout(timer);
       window.removeEventListener("pagehide", leave);
     };
-  }, [enabled, protection, offer, baseline, edits]);
+  }, [enabled, document, state, baseline, edits]);
 
   function discard() {
     clearRecovery();
-    setProtection(null);
-    setOffer(null);
-    setRequested(0);
-    setUnavailable(false);
+    setState({ kind: "off" });
   }
 
   async function restore() {
-    if (!offer || !protection) return null;
+    if (state.kind !== "active" || !state.copy) return null;
     const session = await recoverySession();
-    const data = await openRecovery(session, protection.scope, offer.value);
+    const data = await openRecovery(session, scopeFor(document, state.marker), state.copy.value);
     if (!data) {
       discard();
       throw new RequestError(
@@ -151,14 +210,18 @@ export function useDraftRecovery(
   }
 
   return {
-    checking,
+    checking: state.kind === "starting" || state.kind === "checking" || state.kind === "enabling",
     ready,
-    unavailable,
-    active: !!protection,
-    pending: !!offer,
-    enable: () => setRequested((attempt) => attempt + 1),
+    status: state.kind,
+    active: state.kind === "active",
+    pending: state.kind === "retry" || (state.kind === "active" && !!state.copy),
+    enable: () => setState({ kind: "enabling" }),
+    retry: () => {
+      if (state.kind === "retry") setState({ ...state, kind: "checking" });
+    },
     discard,
     restore,
-    accepted: () => setOffer(null),
+    accepted: () =>
+      setState((previous) => (previous.kind === "active" ? { ...previous, copy: null } : previous)),
   };
 }

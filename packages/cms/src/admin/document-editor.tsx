@@ -1,5 +1,6 @@
 ﻿"use client";
 import { Checkbox } from "@7ovr/ui/checkbox";
+import { recoveryFields } from "@/admin/recovery";
 import { useDraftRecovery } from "@/admin/use-draft-recovery";
 import { responses } from "@/admin/responses";
 import { useAdminLanguage } from "@/admin/i18n";
@@ -380,7 +381,13 @@ function ScopeEditor(props: ScopeEditorProps) {
   const recoveryScope = useMemo(
     () =>
       props.recoveryEnabled
-        ? JSON.stringify([row.kind, row.model, row.id, locale, site[row.kind]?.[row.model]])
+        ? JSON.stringify([
+            row.kind,
+            row.model,
+            row.id,
+            locale,
+            recoveryFields(site[row.kind]?.[row.model] ?? {}),
+          ])
         : "",
     [props.recoveryEnabled, row.kind, row.model, row.id, locale, site],
   );
@@ -1015,7 +1022,17 @@ function ScopeEditor(props: ScopeEditorProps) {
             <span className="text-muted-foreground">
               {t("This tab and sign-in only, for up to 15 minutes.")}
             </span>
-            {(recovery.unavailable || (recovery.active && differences.length > 0)) && (
+            {recovery.status === "rejected" && (
+              <span role="alert" className="text-destructive">
+                {t("The recovery copy expired or no longer matches this draft or sign-in.")}
+              </span>
+            )}
+            {recovery.status === "reauthenticated" && (
+              <span role="status">
+                {t("Recovery is off for this sign-in. Select it again to protect your edits.")}
+              </span>
+            )}
+            {(recovery.status === "unavailable" || (recovery.active && differences.length > 0)) && (
               <span role="alert" className="text-destructive">
                 {t("Recovery unavailable. Save your changes before refreshing.")}
               </span>
@@ -1195,14 +1212,25 @@ function ScopeEditor(props: ScopeEditorProps) {
           />
         </TabsContent>
       </div>
-      <AlertDialog open={props.recoveryEnabled && recovery.pending && !!drafts}>
+      <AlertDialog
+        key={recovery.status === "retry" ? "retry" : "restore"}
+        open={props.recoveryEnabled && recovery.pending && !!drafts}
+      >
         <AlertDialogContent initialFocus={() => document.getElementById("cms-restore-edits")}>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t("Restore unsaved changes?")}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {recovery.status === "retry"
+                ? t("Could not check the recovery copy")
+                : t("Restore unsaved changes?")}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {t(
-                "This tab has unsaved edits from before the refresh. Restore them to review alongside the latest draft. Nothing will be saved or published automatically.",
-              )}
+              {recovery.status === "retry"
+                ? t(
+                    "Your encrypted copy is still in this tab. Retry before it expires or discard it to continue with the saved draft.",
+                  )
+                : t(
+                    "This tab has unsaved edits from before the refresh. Restore them to review alongside the latest draft. Nothing will be saved or published automatically.",
+                  )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {recovery.pending && restoreError && (
@@ -1217,9 +1245,9 @@ function ScopeEditor(props: ScopeEditorProps) {
             <AlertDialogAction
               id="cms-restore-edits"
               disabled={props.busy}
-              onClick={() => reconcile(true, true)}
+              onClick={recovery.status === "retry" ? recovery.retry : () => reconcile(true, true)}
             >
-              {t("Restore")}
+              {recovery.status === "retry" ? t("Retry") : t("Restore")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

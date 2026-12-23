@@ -2,6 +2,8 @@
 
 The site password signs an editor into a 24-hour Better Auth session. Protected requests check the signed HTTP-only cookie and database session. Sign-out ends that browser's session.
 
+**Save edits in all CMS tabs before signing out.** When the site enables CMS refresh recovery, signing out of any panel sharing the CMS session clears recovery copies and unsaved edits in other open CMS tabs, even if the editor never selected recovery.
+
 Use a canonical HTTPS origin for secure cookies. HTTP is available on loopback. Mutations require the matching browser `Origin` header.
 
 ## Share Admin Access

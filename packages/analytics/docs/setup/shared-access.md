@@ -2,6 +2,8 @@
 
 Use this setup when the site already has a CMS or CRM admin on the same origin. The client signs in once and finds Analytics beside Pages, Posts, Inbox and Contacts. Each product keeps its own tables and migration history in the same database.
 
+**Save edits in all CMS tabs before signing out.** When the site enables CMS refresh recovery, signing out of any panel sharing the CMS session clears recovery copies and unsaved edits in other open CMS tabs, even if the editor never selected recovery.
+
 ## Reuse the Existing Sign-In
 
 Keep the existing `BETTER_AUTH_SECRET` and the CMS or CRM auth route. Run `npx analytics-migrate --shared-auth` on deployment. It creates only the analytics tables. Do not mount `/api/analytics/auth/[...path]`.

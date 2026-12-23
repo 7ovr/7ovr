@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   CircleAlertIcon,
   LanguagesIcon,
@@ -31,6 +31,8 @@ import { Input } from "@/components/input";
 const polish = {
   "Account settings": "Ustawienia konta",
   "Sign out": "Wyloguj się",
+  "Save your edits in all CMS tabs before signing out. Unsaved changes and recovery copies may be lost.":
+    "Przed wylogowaniem zapisz zmiany we wszystkich kartach CMS. Możesz utracić niezapisane zmiany i kopie do odzyskania.",
   "Interface language": "Język panelu",
   English: "Angielski",
   Polish: "Polski",
@@ -144,12 +146,15 @@ export function AccountMenu({
   changeInterfaceLanguage,
   busy,
   onSignOut,
+  cmsSession = false,
 }: {
+  cmsSession?: boolean;
   changeInterfaceLanguage: (value: AdminLanguage) => void;
   busy: boolean;
   onSignOut: () => void;
 }) {
   const t = useAccountCopy();
+  const warningId = useId();
   return (
     <Popover>
       <PopoverTrigger
@@ -170,7 +175,15 @@ export function AccountMenu({
       >
         <Preferences onChange={changeInterfaceLanguage} />
         <Separator />
+        {cmsSession && (
+          <p id={warningId} className="text-sm text-muted-foreground">
+            {t(
+              "Save your edits in all CMS tabs before signing out. Unsaved changes and recovery copies may be lost.",
+            )}
+          </p>
+        )}
         <Button
+          aria-describedby={cmsSession ? warningId : undefined}
           variant="destructive"
           size="sm"
           className="border-destructive/50"

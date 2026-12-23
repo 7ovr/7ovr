@@ -408,6 +408,7 @@ function Inbox({
           <div className="ml-auto flex items-center gap-1">
             {notifications.bell}
             <AccountMenu
+              cmsSession={mode === "cms"}
               changeInterfaceLanguage={changeInterfaceLanguage}
               busy={busy}
               onSignOut={() =>

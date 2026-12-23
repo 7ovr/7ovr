@@ -1,4 +1,11 @@
 export const polish = {
+  "The recovery copy expired or no longer matches this draft or sign-in.":
+    "Kopia wygasła lub nie pasuje do tego szkicu albo bieżącej sesji.",
+  "Recovery is off for this sign-in. Select it again to protect your edits.":
+    "Odzyskiwanie jest wyłączone w tej sesji. Włącz je ponownie, aby chronić zmiany.",
+  "Could not check the recovery copy": "Nie udało się sprawdzić kopii",
+  "Your encrypted copy is still in this tab. Retry before it expires or discard it to continue with the saved draft.":
+    "Zaszyfrowana kopia jest nadal w tej karcie. Spróbuj ponownie, zanim wygaśnie, lub odrzuć ją, aby wrócić do zapisanego szkicu.",
   "Recover edits after a refresh": "Odzyskuj zmiany po odświeżeniu",
   "This tab and sign-in only, for up to 15 minutes.":
     "Tylko w tej karcie i bieżącej sesji, maksymalnie przez 15 minut.",

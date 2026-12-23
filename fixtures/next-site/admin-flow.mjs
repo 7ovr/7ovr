@@ -688,12 +688,17 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await row.getByText("English · Draft").waitFor();
     await row.getByText("Polish · Published + draft").waitFor();
     await row.getByRole("button", { name: "English draft", exact: true }).click();
+    const recoveryToggle = page.getByRole("checkbox", { name: "Recover edits after a refresh" });
+    await recoveryToggle.click();
+    await recoveryToggle.and(page.locator('[aria-checked="true"]')).waitFor();
     await page.getByRole("textbox", { name: "Title", exact: true }).fill("Draft across login");
+    await page.locator('[data-recovery-ready="true"]').first().waitFor();
     await context.clearCookies();
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
-    await page.getByRole("textbox", { name: "Title", exact: true }).waitFor();
+    await page.getByText(/Recovery is off for this sign-in/).waitFor();
+    assert.equal(await recoveryToggle.isChecked(), false);
     assert.equal(
       await page.getByRole("textbox", { name: "Title", exact: true }).inputValue(),
       "Draft across login",
@@ -894,7 +899,16 @@ async function checkRecovery(page, origin, password) {
     await title.fill("Opted out");
     await page.reload();
     await savedOnly();
+    await page.getByRole("tab", { name: /^SEO/ }).click();
     await enable();
+    await page.goBack();
+    await title.fill("Back from SEO");
+    await ready.waitFor();
+    await page.goForward();
+    await page.getByRole("tab", { name: /^SEO/, selected: true }).waitFor();
+    await toggle.click();
+    await enable();
+    await page.goBack();
     await title.fill("My unsaved title");
     await credit.fill("My shared edit");
     await ready.waitFor();
@@ -910,7 +924,16 @@ async function checkRecovery(page, origin, password) {
     await other.getByRole("button", { name: "Save", exact: true }).click();
     await other.getByText("Draft saved", { exact: true }).waitFor();
     await other.close();
+    const keyEndpoint = "**/api/cms/auth/recovery-key";
+    const failed = page.getByRole("alertdialog", { name: "Could not check the recovery copy" });
+    await page.route(keyEndpoint, (route) => route.fulfill({ status: 503 }), { times: 1 });
     await page.reload();
+    await failed.waitFor();
+    const copy = await readCopy();
+    assert.ok(copy && !copy.includes("My unsaved title"));
+    if (process.env.CMS_SCREENSHOTS)
+      await page.screenshot({ path: process.env.CMS_SCREENSHOTS + "/recovery-retry.png" });
+    await failed.getByRole("button", { name: "Retry" }).click();
     await prompt.waitFor();
     assert.equal(await readCopy(), null);
     if (process.env.CMS_SCREENSHOTS)
@@ -963,6 +986,56 @@ async function checkRecovery(page, origin, password) {
     await title.fill("Can still edit");
     await page.reload();
     await savedOnly();
+    const rejected = page.getByText(/The recovery copy expired or no longer matches/);
+    async function stage(value) {
+      await enable();
+      await title.fill(value);
+      await ready.waitFor();
+    }
+    await stage("Retry after another reload");
+    await page.route(keyEndpoint, (route) => route.abort(), { times: 1 });
+    await page.reload();
+    await failed.waitFor();
+    await page.reload();
+    await prompt.waitFor();
+    await prompt.getByRole("button", { name: "Discard" }).click();
+    await prompt.waitFor({ state: "hidden" });
+    await savedOnly();
+    await stage("Discard during outage");
+    await page.route(keyEndpoint, (route) => route.fulfill({ status: 503 }), { times: 1 });
+    await page.reload();
+    await failed.getByRole("button", { name: "Discard" }).click();
+    await failed.waitFor({ state: "hidden" });
+    await savedOnly();
+    await stage("Revoked");
+    await page.route(keyEndpoint, (route) => route.fulfill({ status: 401 }), { times: 1 });
+    await page.reload();
+    await rejected.waitFor();
+    await savedOnly();
+    async function changeTitleField(change) {
+      await page.route(
+        "**/api/cms/edit",
+        async (route) => {
+          const response = await route.fetch();
+          const json = await response.json();
+          Object.assign(json.site.posts.article.title, change);
+          await route.fulfill({ response, json });
+        },
+        { times: 1 },
+      );
+      await page.reload();
+    }
+    await stage("Survives a help change");
+    await changeTitleField({ help: "New instructions" });
+    await prompt.getByRole("button", { name: "Restore" }).click();
+    await prompt.waitFor({ state: "hidden" });
+    assert.equal(await title.inputValue(), "Survives a help change");
+    await ready.waitFor();
+    await changeTitleField({ required: false });
+    await rejected.waitFor();
+    await savedOnly();
+    await page.reload();
+    await savedOnly();
     await enable();
     await title.fill("Old login");
     await ready.waitFor();
@@ -976,6 +1049,7 @@ async function checkRecovery(page, origin, password) {
     }
     await replaceSession();
     await page.reload();
+    await rejected.waitFor();
     await savedOnly();
     await enable();
     await title.fill("Changed session during prompt");
@@ -991,10 +1065,27 @@ async function checkRecovery(page, origin, password) {
       await enable();
       await title.fill("Clear on sign-out");
       await ready.waitFor();
+      const unprotected = await page.context().newPage();
+      await unprotected.goto(page.url());
+      const unchecked = unprotected.getByRole("checkbox", {
+        name: "Recover edits after a refresh",
+      });
+      await unprotected
+        .getByRole("textbox", { name: "Title", exact: true })
+        .fill("Unsaved without recovery");
+      assert.equal(await unchecked.isChecked(), false);
       const remote = await page.context().newPage();
       await remote.goto(origin + "/admin/" + panel);
       await remote.getByRole("button", { name: "Account settings" }).click();
-      await remote.getByRole("button", { name: "Sign out" }).click();
+      const signOut = remote.getByRole("button", { name: "Sign out" });
+      await remote.getByText(/Save your edits in all CMS tabs/).waitFor();
+      assert.ok(await signOut.getAttribute("aria-describedby"));
+      if (process.env.CMS_SCREENSHOTS && panel === "inbox")
+        await remote.screenshot({ path: process.env.CMS_SCREENSHOTS + "/sign-out-warning.png" });
+      await signOut.click();
+      await unprotected.getByLabel("Password").waitFor();
+      assert.equal(await unprotected.locator("#cms-field-title").count(), 0);
+      await unprotected.close();
       await page.getByLabel("Password").waitFor();
       await remote.close();
       assert.equal(await readCopy(), null);

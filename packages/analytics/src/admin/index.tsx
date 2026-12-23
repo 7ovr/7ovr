@@ -246,6 +246,7 @@ function Dashboard({
       <WorkspacePane ref={pane} tabIndex={-1} aria-busy={busy} aria-label={title}>
         <WorkspaceHeader>
           <AccountMenu
+            cmsSession={mode === "cms"}
             changeInterfaceLanguage={changeInterfaceLanguage}
             busy={busy}
             onSignOut={() =>

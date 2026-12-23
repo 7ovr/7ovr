@@ -516,6 +516,7 @@ function Workspace({
               />
             )}
             <AccountMenu
+              cmsSession={catalog.draftRecovery === true}
               changeInterfaceLanguage={changeInterfaceLanguage}
               busy={busy}
               onSignOut={() =>
