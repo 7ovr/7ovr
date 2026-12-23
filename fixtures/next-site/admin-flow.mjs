@@ -139,6 +139,32 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await inbox.click();
     await page.getByRole("heading", { name: "Inbox" }).waitFor();
     assert.deepEqual(await sidebarOrder(), order);
+    await page.getByRole("button", { name: "Account settings" }).click();
+    await page.getByRole("combobox", { name: "Interface language" }).click();
+    await page.getByRole("option", { name: "Polish" }).click();
+    await page.keyboard.press("Escape");
+    for (const width of [320, 304]) {
+      await page.setViewportSize({ width, height: 740 });
+      const received = page
+        .getByRole("combobox", { name: "Sortuj według" })
+        .getByText("Otrzymano", { exact: true });
+      await received.waitFor();
+      assert.equal(
+        await received.evaluate(async (el) => {
+          await document.fonts.ready;
+          const word = document.createRange();
+          word.selectNodeContents(el);
+          return word.getClientRects().length;
+        }),
+        1,
+        "The Polish sort value must fit on one line",
+      );
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByRole("button", { name: "Ustawienia konta" }).click();
+    await page.getByRole("combobox", { name: "Język panelu" }).click();
+    await page.getByRole("option", { name: "Angielski" }).click();
+    await page.keyboard.press("Escape");
     const search = page.getByRole("searchbox");
     // A bookmarked detail must persist the same read state as a row click.
     const getInbox = async () => (await context.request.get(origin + "/api/crm/inbox")).json();
@@ -181,6 +207,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.goBack();
     await page.waitForURL(origin + "/admin/contacts");
     await page.goBack();
+    await page.getByRole("heading", { name: "Inbox", exact: true }).waitFor();
     await page.getByRole("button", { name: "reader@example.test", exact: true }).waitFor();
     assert.equal(await search.inputValue(), "");
     await Promise.all([
