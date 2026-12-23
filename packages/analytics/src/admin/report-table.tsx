@@ -20,7 +20,6 @@ export function ReportTable<K extends "day" | "path", R extends Counts & Record<
   disabled,
   onSort,
   render,
-  empty,
 }: {
   label: string;
   field: K;
@@ -32,7 +31,6 @@ export function ReportTable<K extends "day" | "path", R extends Counts & Record<
   disabled?: boolean;
   onSort: (key: K | Metric, descending: boolean) => void;
   render: (row: R) => ReactNode;
-  empty?: ReactNode;
 }) {
   const { lang } = useAdminUI();
   const t = useCopy();
@@ -71,39 +69,37 @@ export function ReportTable<K extends "day" | "path", R extends Counts & Record<
         </TableRow>
       </TableHeader>
       <TableBody>
-        {rows.length
-          ? rows.map((row) => (
-              <TableRow key={row[field]}>
-                <TableCell className="h-11 px-1.5 font-medium whitespace-normal sm:px-4">
-                  {render(row)}
-                </TableCell>
-                {metrics.map((key) => (
-                  <TableCell key={key} className="px-1.5 text-right whitespace-normal sm:px-4">
-                    <div className="flex items-center justify-end gap-3">
-                      {max[key] > 0 && (
-                        <span
-                          aria-hidden="true"
-                          className="hidden h-1 min-w-0 grow bg-border md:block md:max-w-22"
-                        >
-                          <span
-                            className={
-                              key === "visitors"
-                                ? "block h-full bg-(--color-visitors)"
-                                : "block h-full bg-(--color-views)"
-                            }
-                            style={{ width: `${(100 * row[key]) / max[key]}%` }}
-                          />
-                        </span>
-                      )}
-                      <span className="min-w-[5ch] font-medium wrap-anywhere">
-                        {formatNumber(row[key], lang)}
-                      </span>
-                    </div>
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))
-          : empty}
+        {rows.map((row) => (
+          <TableRow key={row[field]}>
+            <TableCell className="h-11 px-1.5 font-medium whitespace-normal sm:px-4">
+              {render(row)}
+            </TableCell>
+            {metrics.map((key) => (
+              <TableCell key={key} className="px-1.5 text-right whitespace-normal sm:px-4">
+                <div className="flex items-center justify-end gap-3">
+                  {max[key] > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="hidden h-1 min-w-0 grow bg-border md:block md:max-w-22"
+                    >
+                      <span
+                        className={
+                          key === "visitors"
+                            ? "block h-full bg-(--color-visitors)"
+                            : "block h-full bg-(--color-views)"
+                        }
+                        style={{ width: `${(100 * row[key]) / max[key]}%` }}
+                      />
+                    </span>
+                  )}
+                  <span className="min-w-[5ch] font-medium wrap-anywhere">
+                    {formatNumber(row[key], lang)}
+                  </span>
+                </div>
+              </TableCell>
+            ))}
+          </TableRow>
+        ))}
       </TableBody>
     </Table>
   );

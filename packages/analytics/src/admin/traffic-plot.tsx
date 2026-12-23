@@ -2,7 +2,7 @@
 import { useId, useState, type KeyboardEvent } from "react";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts";
 import { useAdminUI } from "@7ovr/ui/provider";
-import type { Report } from "@/contract";
+import type { TrafficDay } from "@/admin/chart";
 import {
   ChartContainer,
   ChartTooltip,
@@ -11,13 +11,7 @@ import {
 } from "@/admin/chart-container";
 import { formatDay, formatNumber, useCopy } from "@/admin/presentation";
 
-export default function TrafficPlot({
-  days,
-  config,
-}: {
-  days: Report["days"];
-  config: ChartConfig;
-}) {
+export default function TrafficPlot({ days, config }: { days: TrafficDay[]; config: ChartConfig }) {
   const { lang } = useAdminUI();
   const t = useCopy();
   const id = useId().replace(/:/g, "");
@@ -71,7 +65,7 @@ export default function TrafficPlot({
             aria-live="polite"
             className={
               "pointer-events-none absolute top-3 " +
-              ((selected ?? 0) > last / 2 ? "left-2" : "right-2")
+              ((selected ?? 0) > last / 2 ? "left-10" : "right-2")
             }
           >
             {point && <ChartTooltipContent point={point} />}
@@ -81,7 +75,7 @@ export default function TrafficPlot({
         <AreaChart
           data={days}
           accessibilityLayer={false}
-          margin={{ top: 12, right: 16, left: 4, bottom: 0 }}
+          margin={{ top: 12, right: withYear ? 44 : 26, left: 4, bottom: 0 }}
         >
           <defs>
             {(["views", "visitors"] as const).map((key) => (
@@ -141,7 +135,20 @@ export default function TrafficPlot({
                 strokeWidth={2}
               />
             ))}
-          {point && <ReferenceLine x={point.day} stroke="var(--muted-foreground)" />}
+          {days.map(
+            ({ day, gap }) =>
+              gap && (
+                <ReferenceLine
+                  key={day}
+                  x={day}
+                  stroke="var(--ovr-warning)"
+                  strokeWidth={2}
+                  strokeDasharray="4 3"
+                  className="ovr-gap"
+                />
+              ),
+          )}
+          {point && !point.gap && <ReferenceLine x={point.day} stroke="var(--muted-foreground)" />}
         </AreaChart>
       </ChartContainer>
     </div>

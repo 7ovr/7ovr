@@ -37,7 +37,7 @@ Use `copy={{ description: "With your consent, we use a cookie to count visits. S
 
 Allow and Decline have the same default size and style. The panel is a labelled region that does not trap focus. It keeps 44px touch targets, follows safe-area insets, spans the width on narrow screens, supports forced colors and is hidden when printing.
 
-The panel stays fixed to the viewport in the same position on first visit and when reopened. If it covers footer controls, use `dismissible` with `ConsentSettings`. Visitors can then close the prompt without making a choice and use the cookie button to reopen it. Closing the prompt saves no decision and never grants consent. Check the footer on both desktop and mobile.
+The panel stays fixed to the viewport in the same position on first visit and when reopened. If it covers footer controls, use `dismissible` with `ConsentSettings`. Visitors can then close the prompt without making a choice and use the cookie button to reopen it. Closing the prompt saves no decision and never grants consent. Check the first screen and footer on short phones and desktop. If the panel covers a primary action, try a different `position` or reserve space in the page layout. Check that visitors can reach both choices and see keyboard focus.
 
 Restyle it with CSS variables on `.ovr-consent`, such as `--ovr-consent-background`, `--ovr-consent-foreground`, `--ovr-consent-border`, `--ovr-consent-button`, `--ovr-consent-focus`, `--ovr-consent-radius` and `--ovr-consent-font`. You can also skip the stylesheet and style the `ovr-consent-*` classes yourself.
 

@@ -11,9 +11,41 @@ import type { ChartConfig } from "@/admin/chart-container";
 
 const TrafficPlot = lazy(() => import("@/admin/traffic-plot"));
 
-export function TrafficChart({ days, totals }: Pick<Report, "days" | "totals">) {
+export type TrafficDay = Report["days"][number] & { gap?: string };
+
+export function trafficDays(
+  days: Report["days"],
+  gaps: Report["gaps"],
+  t: ReturnType<typeof useCopy>,
+): TrafficDay[] {
+  if (!gaps.length) return days;
+  const labels = {
+    storage: t("storage limit", "limit miejsca"),
+    unavailable: t("database unavailable", "niedostępna baza danych"),
+    overloaded: t("overload", "przeciążenie"),
+  };
+  const reasons = new Map<string, string[]>();
+  for (const { day, reason } of gaps) {
+    const list = reasons.get(day) ?? [];
+    list.push(labels[reason]);
+    reasons.set(day, list);
+  }
+  return days.map((point) => {
+    const causes = reasons.get(point.day);
+    return causes
+      ? { ...point, gap: t("Incomplete", "Niepełne dane") + " · " + causes.join(", ") }
+      : point;
+  });
+}
+
+export function TrafficChart({
+  days: counts,
+  totals,
+  gaps,
+}: Pick<Report, "days" | "totals" | "gaps">) {
   const t = useCopy();
   const { lang } = useAdminUI();
+  const days = trafficDays(counts, gaps, t);
   const [table, setTable] = useState(false);
   const config = {
     visitors: {
@@ -87,7 +119,7 @@ export function TrafficChart({ days, totals }: Pick<Report, "days" | "totals">) 
 
 const daysPerPage = 5;
 
-export function DailyTable({ days }: Pick<Report, "days">) {
+export function DailyTable({ days }: { days: TrafficDay[] }) {
   const { lang } = useAdminUI();
   const t = useCopy();
   const [sort, setSort] = useState<"day" | "visitors" | "views">("day");
@@ -118,12 +150,13 @@ export function DailyTable({ days }: Pick<Report, "days">) {
           setDescending(desc);
           setPage(0);
         }}
-        render={({ day }) => (
+        render={({ day, gap }) => (
           <time dateTime={day} className="flex flex-wrap items-baseline gap-x-2">
             {formatDay(day, lang, true)}
             <span className="text-xs font-normal text-muted-foreground">
               {weekday.format(new Date(day + "T00:00:00Z"))}
             </span>
+            {gap && <span className="basis-full text-xs text-warning wrap-anywhere">{gap}</span>}
           </time>
         )}
       />

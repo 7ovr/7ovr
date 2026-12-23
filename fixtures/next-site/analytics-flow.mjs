@@ -75,7 +75,25 @@ export async function checkAnalytics(origin, password, screenshots) {
       await decline.evaluate((el) => getComputedStyle(el).backgroundColor),
     );
     assert.ok(allowBox.height >= 44);
-    await page.waitForTimeout(300);
+    for (const [width, height] of [
+      [320, 568],
+      [375, 667],
+      [360, 740],
+    ]) {
+      await page.setViewportSize({ width, height });
+      for (const choice of [decline, allow]) {
+        await choice.focus();
+        const box = await choice.boundingBox();
+        assert.ok(
+          box &&
+            box.x >= 0 &&
+            box.y >= 0 &&
+            box.x + box.width <= width &&
+            box.y + box.height <= height,
+        );
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
     assert.deepEqual(views, []);
     assert.deepEqual(
       (await context.cookies()).filter((cookie) => cookie.name.includes("analytics")),
@@ -210,6 +228,27 @@ export async function checkAnalytics(origin, password, screenshots) {
       await context.request.get(origin + "/api/analytics/stats?preset=7d")
     ).json();
     assert.deepEqual(cleared.totals, { visitors: 0, views: 0 });
+    await page.goto(origin + "/admin/analytics");
+    await page.getByText("No page views recorded in this range").waitFor();
+    assert.equal(await page.locator('[data-slot="chart"]').count(), 0);
+    if (screenshots) await page.screenshot({ path: screenshots + "/analytics-empty.png" });
+    await page.route(
+      "**/api/analytics/stats?*",
+      (route) => route.fulfill({ json: { ...cleared, enabled: false } }),
+      { times: 1 },
+    );
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await page.getByText("Collection is turned off").waitFor();
+    assert.equal(await page.getByText("No page views recorded in this range").count(), 0);
+    await page.route(
+      "**/api/analytics/stats?*",
+      (route) => route.fulfill({ status: 503, json: { error: "unavailable" } }),
+      { times: 1 },
+    );
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await page.getByText("Could not load the statistics. Try again.").waitFor();
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await page.getByText("No page views recorded in this range").waitFor();
     // Seed a separate consenting browser for the dashboard checks.
     for (const paths of [
       ["/", "/en", "/wpis", "/", "/en", "/"],
@@ -252,6 +291,16 @@ export async function checkAnalytics(origin, password, screenshots) {
       400,
     );
 
+    await page.route(
+      "**/api/analytics/stats?*",
+      async (route) => {
+        const response = await route.fetch();
+        const json = await response.json();
+        json.gaps = [{ day: json.today, reason: "overloaded" }];
+        await route.fulfill({ response, json });
+      },
+      { times: 1 },
+    );
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(origin + "/admin/analytics");
     await page.getByRole("heading", { name: "Analytics", level: 1 }).waitFor();
@@ -310,11 +359,23 @@ export async function checkAnalytics(origin, password, screenshots) {
       .getByText(/Unique visitors\s*2/)
       .first()
       .waitFor();
+    await chart.getByText("Incomplete · overload", { exact: true }).first().waitFor();
+    const marker = chart.locator(".ovr-gap line").first();
+    await marker.waitFor({ state: "attached" });
+    assert.ok(
+      await marker.evaluate(
+        (line) => line.getTotalLength() > 0 && getComputedStyle(line).stroke !== "none",
+      ),
+    );
+    if (screenshots)
+      await page.screenshot({ path: screenshots + "/analytics-gap.png", fullPage: true });
+    assert.equal(await page.locator("header").getByText("Analytics", { exact: true }).count(), 0);
     await chart.locator(".recharts-area-area").first().waitFor();
     assert.equal(await chart.locator(".recharts-area-area").count(), 2);
     await page.getByRole("button", { name: "Table", exact: true }).click();
     const daily = page.getByRole("table", { name: "Daily traffic" });
     await daily.waitFor();
+    await daily.getByText("Incomplete · overload", { exact: true }).waitFor();
     assert.equal(await daily.locator("tbody tr").count(), 5);
     await page.getByRole("button", { name: "Next page of days" }).click();
     await page.getByText("6–10 of 30 days").waitFor();
@@ -373,6 +434,29 @@ export async function checkAnalytics(origin, password, screenshots) {
     for (const name of ["Strony", "Skrzynka", "Statystyki"])
       await sidebar.getByRole("link", { name, exact: true }).waitFor();
     assert.deepEqual(unread, []);
+    const other = await context.newPage();
+    await other.goto(origin + "/admin/pages");
+    await other.getByRole("button", { name: /Account settings|Ustawienia konta/ }).waitFor();
+    const cookie = (await context.cookies())
+      .map(({ name, value }) => name + "=" + value)
+      .join("; ");
+    const paths = ["/api/cms/edit", "/api/crm/inbox", "/api/analytics/stats"];
+    async function checkSession(status) {
+      for (const path of paths) {
+        const response = await fetch(origin + path, { headers: { cookie } });
+        assert.equal(response.status, status, path);
+      }
+    }
+    await checkSession(200);
+    await page.getByRole("button", { name: "Ustawienia konta" }).click();
+    await page.getByRole("button", { name: "Wyloguj się" }).click();
+    await page.locator('input[type="password"]').waitFor();
+    await checkSession(401);
+    await page.goBack();
+    await page.locator('input[type="password"]').waitFor();
+    await other.reload();
+    await other.locator('input[type="password"]').waitFor();
+    await other.close();
     assert.ok(referrers.length > 10);
     assert.ok(referrers.every((referrer) => !referrer));
   } finally {

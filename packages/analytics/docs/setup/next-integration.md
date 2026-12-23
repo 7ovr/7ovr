@@ -163,11 +163,15 @@ export const POST = analytics.authHandler;
 
 The dashboard opens on the last 30 days, including today, in the configured time zone. Choose today, yesterday, 7, 90 or 365 days, or a custom inclusive range. Ranges never reach past today or before the oldest kept day, and a longer preset starts at that day with a note. The badges below the title show the actual range and time zone.
 
-Traffic shows unique visitors and page views for the whole range. Select **Table** to see five days at a time, newest first. Sort by date, unique visitors or page views without reloading the report. Each visitor counts once per selected range, even if they visited on several days. Days without views show zero.
+Traffic shows unique visitors and page views for the whole range. Select **Table** to see five days at a time, newest first. Sort by date, unique visitors or page views without reloading the report. Each visitor counts once per selected range, even if they visited on several days. A dashed line marks each day with a known collection gap. Hover over the chart or focus it and use the arrow keys to read the date, recorded counts and cause. The daily table includes the same warning. A zero on a marked day can mean visits went unrecorded. [How gaps are recorded](../operations/retention-and-costs.md#database-failures-and-incomplete-days)
+
+For a range with no views or known gaps, the dashboard shows a short message. When collection is turned off, the dashboard still shows earlier traffic. A failed request offers a retry or refresh.
 
 Pages lists 25 paths at a time, sorted by page views. Select a path badge to open the page in a new tab. Up to 500 pages are sorted and paged in the browser. Larger lists are sorted and paged by PostgreSQL in the same order. The dashboard loads data on open, on filter changes and on Refresh. It never polls. Back and forward restore earlier filters and cancel a report that is still loading. Every report request is authorized and answered with `Cache-Control: private, no-store`.
 
 Pass `brand` for your logo, `defaultLanguage="pl"` for Polish and `navigation` for links to other products. Standalone dashboards save language and theme under `7ovr-analytics-language` and `7ovr-analytics-theme`. For a combined workspace, [Share Admin Preferences](shared-access.md#share-admin-preferences).
+
+If the dashboard returns `503` during setup, check the server warnings for missing settings or invalid credentials. Analytics sends these warnings through `onWarning` when configured. The browser receives a generic error. Also verify the database connection and migration history.
 
 ## Verify the Setup
 

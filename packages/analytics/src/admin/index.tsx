@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   CalendarRangeIcon,
+  ChartAreaIcon,
   CircleAlertIcon,
   DatabaseIcon,
   GlobeIcon,
@@ -15,6 +16,7 @@ import { AdminProvider, useAdminPreferences, useAdminUI } from "@7ovr/ui/provide
 import { WorkspaceRoot } from "@7ovr/ui/shell";
 import { SignIn, AccountMenu } from "@7ovr/ui/account";
 import { Alert, AlertDescription, AlertTitle } from "@7ovr/ui/alert";
+import { EmptyState } from "@7ovr/ui/empty-state";
 import { Badge } from "@7ovr/ui/badge";
 import {
   Popover,
@@ -243,7 +245,6 @@ function Dashboard({
     >
       <WorkspacePane ref={pane} tabIndex={-1} aria-busy={busy} aria-label={title}>
         <WorkspaceHeader>
-          <span className="truncate font-medium text-foreground">{title}</span>
           <AccountMenu
             changeInterfaceLanguage={changeInterfaceLanguage}
             busy={busy}
@@ -367,12 +368,30 @@ function Dashboard({
               </AlertDescription>
             </Alert>
           )}
-          <TrafficChart
-            key={data.range.from + data.range.to}
-            days={data.days}
-            totals={data.totals}
-          />
-          <PathsTable data={data} view={view} busy={busy} onChange={change} />
+          {data.totals.views || gapDays.size ? (
+            <TrafficChart
+              key={data.range.from + data.range.to}
+              days={data.days}
+              totals={data.totals}
+              gaps={data.gaps}
+            />
+          ) : data.enabled && data.storage.state !== "full" ? (
+            <EmptyState
+              compact
+              icon={ChartAreaIcon}
+              title={t(
+                "No page views recorded in this range",
+                "Brak zarejestrowanych wyświetleń w tym okresie",
+              )}
+              description={t(
+                "Try another date range. Only visits with analytics consent are counted.",
+                "Wybierz inny okres. Liczymy tylko wizyty osób, które wyraziły zgodę na statystyki.",
+              )}
+            />
+          ) : null}
+          {data.paths.total > 0 && (
+            <PathsTable data={data} view={view} busy={busy} onChange={change} />
+          )}
           <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
             <Badge variant="secondary" className="h-auto min-h-6 gap-1.5">
               <HistoryIcon data-icon="inline-start" aria-hidden="true" />

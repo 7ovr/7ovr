@@ -1,11 +1,10 @@
 "use client";
-import { ArrowUpRightIcon, FileTextIcon } from "lucide-react";
+import { ArrowUpRightIcon } from "lucide-react";
 import { Badge } from "@7ovr/ui/badge";
 import { ReportTable } from "@/admin/report-table";
 import { ReportPanel } from "@/admin/report-panel";
 import { useAdminUI } from "@7ovr/ui/provider";
 import { TablePagination } from "@7ovr/ui/pagination";
-import { EmptyState, EmptyTableRow } from "@7ovr/ui/empty-state";
 import { pageSizes, type Report, type SortColumn } from "@/contract";
 import { pageCount, visiblePaths, type View } from "@/admin/client";
 import { formatNumber, useCopy } from "@/admin/presentation";
@@ -60,19 +59,6 @@ export function PathsTable({
             <ArrowUpRightIcon aria-hidden="true" data-icon="inline-end" className="max-sm:hidden" />
           </Badge>
         )}
-        empty={
-          <EmptyTableRow columns={3}>
-            <EmptyState
-              compact
-              icon={FileTextIcon}
-              title={t("No page views in this range", "Brak wyświetleń w tym okresie")}
-              description={t(
-                "Views appear here after visitors accept analytics on public pages.",
-                "Wyświetlenia pojawią się tutaj, gdy odwiedzający zaakceptują statystyki na stronach publicznych.",
-              )}
-            />
-          </EmptyTableRow>
-        }
       />
       {data.paths.total > pageSizes[0] && (
         <div className="border-t p-3">

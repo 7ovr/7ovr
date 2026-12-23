@@ -15,7 +15,7 @@ import {
   viewUrl,
   visiblePaths,
 } from "../../dist/admin/client.js";
-import { TrafficChart, DailyTable } from "../../dist/admin/chart.js";
+import { TrafficChart, DailyTable, trafficDays } from "../../dist/admin/chart.js";
 
 test("the dashboard opens with a branded, localized loading state", () => {
   const markup = renderToStaticMarkup(
@@ -146,7 +146,7 @@ test("traffic displays range uniques without adding the daily counts and defers 
     element(
       AdminProvider,
       { lang: "pl" },
-      element(TrafficChart, { days, totals: { visitors: 4, views: 11 } }),
+      element(TrafficChart, { days, gaps: [], totals: { visitors: 4, views: 11 } }),
     ),
   );
   assert.match(markup, /Unikalni odwiedzający/);
@@ -255,4 +255,26 @@ test("a stale bookmarked range falls back to the default range once", async (t) 
   await assert.rejects(loadReportOrDefault(stale), { status: 400 });
   await assert.rejects(loadReportOrDefault(initial), { status: 400 });
   assert.equal(fetch.mock.callCount(), 9);
+});
+
+test("daily reports distinguish a partial day from measured zero and preserve every cause", () => {
+  const days = [
+    { day: "2026-01-01", visitors: 0, views: 0 },
+    { day: "2026-01-02", visitors: 1, views: 3 },
+    { day: "2026-01-03", visitors: 0, views: 0 },
+  ];
+  const gaps = [
+    { day: days[1].day, reason: "storage" },
+    { day: days[1].day, reason: "overloaded" },
+    { day: days[2].day, reason: "unavailable" },
+  ];
+  const points = trafficDays(days, gaps, (_, pl) => pl);
+  assert.equal(points[0].gap, undefined);
+  assert.equal(points[1].views, 3);
+  assert.equal(points[1].gap, "Niepełne dane · limit miejsca, przeciążenie");
+  const markup = renderToStaticMarkup(
+    element(AdminProvider, { lang: "pl" }, element(DailyTable, { days: points })),
+  );
+  assert.equal((markup.match(/Niepełne dane/g) ?? []).length, 2);
+  assert.match(markup, /niedostępna baza danych/);
 });
