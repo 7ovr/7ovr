@@ -543,6 +543,7 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
       deadline,
       (client) =>
         readReport(client, {
+          retainedFrom,
           from: range.from,
           to: range.to,
           sort: query.sort,
@@ -564,6 +565,7 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
       retainedFrom,
       range,
       totals: data.totals,
+      comparison: data.comparison,
       days: data.days,
       paths: data.paths,
       gaps: data.gaps,

@@ -13,7 +13,7 @@ import {
 const database = process.argv[2] ?? process.env.ANALYTICS_BENCHMARK_DATABASE_URL;
 if (!database)
   throw new Error("Usage: node scripts/benchmark-report.mjs <disposable database URL>");
-const days = Number(process.env.BENCHMARK_DAYS ?? 365);
+const days = Number(process.env.BENCHMARK_DAYS ?? 730);
 const visitorsPerDay = Number(process.env.BENCHMARK_VISITORS ?? 1500);
 const pathCount = Number(process.env.BENCHMARK_PATHS ?? 300);
 const upserts = Number(process.env.BENCHMARK_UPSERTS ?? 4000);
@@ -114,11 +114,15 @@ try {
     "SELECT count(*)::int AS rows, sum(views)::float8 AS views FROM analytics_daily",
   );
   const today = new Date().toISOString().slice(0, 10);
+  const dayBefore = (offset) =>
+    new Date(Date.parse(today) - offset * 86400000).toISOString().slice(0, 10);
+  const retainedFrom = dayBefore(days - 1);
   const { storage } = await bounded(
     pool,
     Date.now() + 10000,
     (client) =>
       createReportReader()(client, {
+        retainedFrom,
         from: today,
         to: today,
         sort: "views",
@@ -137,7 +141,6 @@ try {
     `Storage: ${(storage.allocated / 1048576).toFixed(1)} MB allocated, ${Math.round(storage.allocated / rows[0].rows)} bytes per row, estimate ${(storage.used / 1048576).toFixed(1)} MB at the default budget`,
   );
   const report = [];
-  const dayBefore = (offset) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10);
   const windows = [
     ...ranges.map((range) => ({ label: range + " days", from: dayBefore(range - 1), to: today })),
     ...(days > 45
@@ -149,12 +152,13 @@ try {
       "SELECT count(*)::int AS rows FROM analytics_daily WHERE day BETWEEN $1 AND $2",
       [from, to],
     );
-    const run = (readReport, start = from) =>
+    const run = (readReport, start = from, cutoff = retainedFrom) =>
       bounded(
         pool,
-        Date.now() + 60000,
+        Date.now() + reportDeadlineMs,
         (client) =>
           readReport(client, {
+            retainedFrom: cutoff,
             from: start,
             to,
             sort: "views",
@@ -166,6 +170,8 @@ try {
           }),
         { readOnly: true },
       );
+    const currentOnly = await timed(() => run(createReportReader(), from, from));
+    assert.deepEqual(currentOnly.result.comparison, { status: "retention" });
     const shipped = await timed(() => run(createReportReader()));
     const readAgain = createReportReader();
     await run(readAgain);
@@ -184,9 +190,34 @@ try {
     }
     const reference = await timed(() => pool.query(referenceReport, [from, to]));
     verify(label, shipped.result, reference.result.rows[0]);
+    verify(label, currentOnly.result, reference.result.rows[0]);
+    const prior = await pool.query(
+      `WITH dates AS (SELECT $1::date - ($2::date - $1::date + 1) AS first, $1::date-1 AS last)
+       SELECT to_char(first,'YYYY-MM-DD') AS "from",to_char(last,'YYYY-MM-DD') AS "to",
+         (SELECT count(DISTINCT visitor)::int FROM analytics_daily WHERE day BETWEEN first AND last) AS visitors,
+         (SELECT coalesce(sum(views),0)::float8 FROM analytics_daily WHERE day BETWEEN first AND last) AS views
+       FROM dates`,
+      [from, to],
+    );
+    const { from: priorFrom, to: priorTo, visitors, views } = prior.rows[0];
+    assert.deepEqual(
+      shipped.result.comparison,
+      priorFrom < retainedFrom
+        ? { status: "retention" }
+        : {
+            status: "available",
+            from: priorFrom,
+            to: priorTo,
+            totals: { visitors, views },
+            gaps: [],
+          },
+      label + ": previous period",
+    );
     report.push({
       range: label,
-      "rows scanned": scoped[0].rows,
+      "current rows": scoped[0].rows,
+      "prior visitors": shipped.result.comparison.totals?.visitors ?? null,
+      "current only ms": +currentOnly.ms.toFixed(2),
       "unique visitors": shipped.result.totals.visitors,
       "first ms": +shipped.ms.toFixed(2),
       "repeat ms": +repeat.ms.toFixed(2),
@@ -197,6 +228,10 @@ try {
     });
   }
   console.table(report);
+  assert.ok(
+    report.every((row) => row["within 5 s"]),
+    "Report exceeded the five-second budget",
+  );
 
   const ingestion = [];
   const writeBatch = (views) =>

@@ -8,7 +8,8 @@ import {
   type Pool,
   type PoolClient,
 } from "@7ovr/core/postgres";
-import type { Direction, GapReason, SortColumn } from "@/contract";
+import { previousPeriod } from "@/day";
+import type { Comparison, Direction, GapReason, SortColumn } from "@/contract";
 import type { HoldWork } from "@/work";
 
 export const migrations: readonly Migration[] = [
@@ -348,6 +349,7 @@ const orders = {
 } satisfies Record<SortColumn, (direction: string) => string>;
 
 export interface ReportRequest {
+  retainedFrom: string;
   from: string;
   to: string;
   sort: SortColumn;
@@ -362,6 +364,7 @@ interface ReportRow {
   visitors: number;
   views: number;
   days: { day: string; visitors: number; views: number }[];
+  prior: { visitors: number; views: number; gaps: ReportRow["gaps"] } | null;
   path_total: number;
   paths: { path: string; visitors: number; views: number }[];
   gaps: { day: string; reason: GapReason }[];
@@ -381,6 +384,7 @@ export function createReportReader() {
   // Keep a few recent ranges for comparisons. PostgreSQL still validates every reuse.
   const recent = new Map<string, SavedReport>();
   return async (client: PoolClient, request: ReportRequest) => {
+    const period = previousPeriod(request, request.retainedFrom);
     const key = JSON.stringify(request);
     const previous = recent.get(key);
     const order = orders[request.sort](request.direction === "asc" ? "ASC" : "DESC");
@@ -407,6 +411,15 @@ export function createReportReader() {
   OFFSET CASE WHEN (SELECT total <= $5 OR total <= $4 FROM path_count) THEN 0 ELSE $4 END
 ), ${measured("$6")}, metrics AS (
 SELECT
+  CASE WHEN $7::date IS NOT NULL AND EXISTS (
+    SELECT 1 FROM analytics_daily WHERE day BETWEEN $8::date AND $7::date
+  ) THEN (
+    SELECT json_build_object(
+      'visitors', count(DISTINCT visitor)::int, 'views', coalesce(sum(views),0)::float8,
+      'gaps', (SELECT coalesce(json_agg(json_build_object('day', to_char(day, 'YYYY-MM-DD'), 'reason', reason)
+        ORDER BY day, reason), '[]') FROM analytics_gaps WHERE day >= $7::date AND day < $1::date)
+    ) FROM analytics_daily WHERE day >= $7::date AND day < $1::date
+  ) END AS prior,
   coalesce((SELECT visitors FROM grouped WHERE level = 3), 0) AS visitors,
   coalesce((SELECT views FROM grouped WHERE level = 3), 0) AS views,
   (SELECT json_agg(json_build_object('day', to_char(g.day, 'YYYY-MM-DD'),
@@ -418,7 +431,7 @@ SELECT
      ORDER BY position), '[]') FROM ranked) AS paths,
   (SELECT coalesce(json_agg(json_build_object('day', to_char(day, 'YYYY-MM-DD'), 'reason', reason)
      ORDER BY day, reason), '[]') FROM analytics_gaps WHERE day BETWEEN $1::date AND $2::date) AS gaps
-WHERE (SELECT snapshot IS NULL OR snapshot IS DISTINCT FROM $7::text FROM version)
+WHERE (SELECT snapshot IS NULL OR snapshot IS DISTINCT FROM $9::text FROM version)
 )
 SELECT snapshot, allocated, used, (SELECT row_to_json(m) FROM metrics m) AS data
 FROM measured CROSS JOIN version`,
@@ -429,6 +442,8 @@ FROM measured CROSS JOIN version`,
         request.offset,
         request.localLimit,
         request.budgetBytes,
+        period?.from ?? null,
+        request.retainedFrom,
         previous?.snapshot ?? null,
       ],
     );
@@ -440,7 +455,18 @@ FROM measured CROSS JOIN version`,
       recent.set(key, { snapshot: result.snapshot, data: row });
       if (recent.size > 4) recent.delete(recent.keys().next().value!);
     }
+    const comparison: Comparison = !period
+      ? { status: "retention" }
+      : row.prior
+        ? {
+            status: "available",
+            ...period,
+            totals: { visitors: row.prior.visitors, views: row.prior.views },
+            gaps: row.prior.gaps,
+          }
+        : { status: "insufficient_history", ...period };
     return {
+      comparison,
       totals: { visitors: row.visitors, views: row.views },
       days: row.days,
       paths: {

@@ -650,6 +650,7 @@ test(
       preset: "365d",
       clamped: true,
     });
+    assert.deepEqual(year.comparison, { status: "retention" });
     assert.equal(year.retainedFrom, addDays(today, -29));
     assert.equal(year.days.length, 30);
     assert.deepEqual(year.totals, { visitors: 30, views: 30 });
@@ -661,6 +662,7 @@ test(
     const partly = await stats(analytics, `?from=${addDays(today, -50)}&to=${addDays(today, -20)}`);
     assert.equal(partly.range.from, addDays(today, -29));
     assert.equal(partly.range.clamped, true);
+    assert.equal(partly.comparison.status, "retention");
     assert.equal(partly.totals.views, 10);
     for (const query of [
       `?from=${addDays(today, -50)}&to=${addDays(today, -40)}`,
@@ -1743,3 +1745,70 @@ test("configuration warnings name settings once and never expose their values", 
   }
   assert.equal(pool.totalCount, 0);
 });
+
+test(
+  "previous totals deduplicate across days and pages without changing the current report",
+  { skip: !database },
+  async (t) => {
+    const { pool, open } = await isolated(t, true);
+    const writer = open(1);
+    const analytics = shared(pool, { timeZone: "Europe/Warsaw" });
+    const empty = await stats(analytics, "?preset=365d");
+    assert.deepEqual(empty.comparison, { status: "retention" });
+    const date = (n) => addDays(empty.today, n);
+    const query = `?from=${date(-7)}&to=${date(-1)}`;
+    const prior = { from: date(-14), to: date(-8) };
+    const missing = { ...prior, status: "insufficient_history" };
+    assert.deepEqual((await stats(analytics, query)).comparison, missing);
+    await pool.query("INSERT INTO analytics_paths(path) VALUES ('/current'), ('/old')");
+    const a = randomUUID(),
+      b = randomUUID();
+    await pool.query(
+      `INSERT INTO analytics_daily(day,views,path_id,visitor) VALUES
+      ($1::date-365, 9,2,$2), ($1::date-13,1,2,$2), ($1::date-8,3,1,$2),
+      ($1::date-8,2,2,$3), ($1::date-7,4,1,$2), ($1::date-1,2,1,$2), ($1::date,8,2,$3)`,
+      [empty.today, a, b],
+    );
+    assert.deepEqual((await stats(analytics, query)).comparison, missing);
+    await writer.query(
+      "INSERT INTO analytics_daily(day,views,path_id,visitor) VALUES ($1,1,2,$2)",
+      [prior.from, a],
+    );
+    const data = await stats(analytics, query);
+    assert.deepEqual(data.comparison, {
+      ...prior,
+      status: "available",
+      totals: { visitors: 2, views: 7 },
+      gaps: [],
+    });
+    assert.deepEqual(data.totals, { visitors: 1, views: 6 });
+    assert.deepEqual(data.paths.items, [{ path: "/current", visitors: 1, views: 6 }]);
+    assert.equal(data.days.length, 7);
+    assert.deepEqual(
+      (await stats(analytics, query + "&sort=path&direction=asc&pageSize=10")).comparison,
+      data.comparison,
+    );
+    await writer.query("INSERT INTO analytics_gaps VALUES ($1,'storage'), ($2,'unavailable')", [
+      prior.from,
+      prior.to,
+    ]);
+    const incomplete = await stats(analytics, query);
+    assert.deepEqual(incomplete.gaps, []);
+    assert.deepEqual(incomplete.comparison.gaps, [
+      { day: prior.from, reason: "storage" },
+      { day: prior.to, reason: "unavailable" },
+    ]);
+    await writer.query("DELETE FROM analytics_daily WHERE day=$1", [prior.from]);
+    assert.deepEqual((await stats(analytics, query)).comparison, missing);
+    await writer.query(
+      "INSERT INTO analytics_daily(day,views,path_id,visitor) VALUES ($1,1,2,$2)",
+      [date(-20), a],
+    );
+    const quiet = await stats(analytics, `?from=${date(-15)}&to=${date(-15)}`);
+    assert.deepEqual(quiet.comparison.totals, { visitors: 0, views: 0 });
+    assert.deepEqual((await stats(analytics, "?preset=today")).comparison.totals, {
+      visitors: 1,
+      views: 2,
+    });
+  },
+);

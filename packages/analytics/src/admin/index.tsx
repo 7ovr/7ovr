@@ -17,6 +17,7 @@ import { WorkspaceRoot } from "@7ovr/ui/shell";
 import { SignIn, AccountMenu } from "@7ovr/ui/account";
 import { Alert, AlertDescription, AlertTitle } from "@7ovr/ui/alert";
 import { EmptyState } from "@7ovr/ui/empty-state";
+import { Button } from "@7ovr/ui/button";
 import { Badge } from "@7ovr/ui/badge";
 import {
   Popover,
@@ -37,6 +38,7 @@ import {
 import type { WorkspaceBase } from "@7ovr/ui/workspace-path";
 import type { Report } from "@/contract";
 import {
+  endingYesterday,
   initial,
   loadReport,
   loadReportOrDefault,
@@ -54,7 +56,7 @@ import { TrafficChart } from "@/admin/chart";
 import { PathsTable } from "@/admin/paths-table";
 import { RangeFilter } from "@/admin/range-filter";
 import { AnalyticsLink } from "@/admin/navigation";
-import { formatBytes, formatDay, useCopy } from "@/admin/presentation";
+import { formatBytes, formatDay, periodLabel, useCopy } from "@/admin/presentation";
 
 export { AnalyticsLink } from "@/admin/navigation";
 
@@ -223,13 +225,10 @@ function Dashboard({
       />
     );
   const change = (next: View) => void run((signal) => load(next, false, signal));
-  const gapDays = new Set(data.gaps.map((gap) => gap.day));
-  const reasons = new Set(data.gaps.map((gap) => gap.reason));
+  const previous = data.comparison?.status === "available" ? data.comparison : undefined;
+  const inProgress = data.range.to === data.today;
+  const throughYesterday = endingYesterday(view, data);
   const usage = Math.min(100, Math.round((data.storage.bytes / data.storage.budgetBytes) * 100));
-  const rangeLabel =
-    data.range.from === data.range.to
-      ? formatDay(data.range.from, lang, true)
-      : formatDay(data.range.from, lang, true) + " – " + formatDay(data.range.to, lang, true);
   const used = formatBytes(data.storage.bytes, lang);
   const budget = formatBytes(data.storage.budgetBytes, lang);
   const allocated = formatBytes(data.storage.allocatedBytes, lang);
@@ -272,18 +271,37 @@ function Dashboard({
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 <Badge variant="secondary" className="h-auto min-h-6 gap-1.5">
                   <CalendarRangeIcon data-icon="inline-start" aria-hidden="true" />
-                  {rangeLabel}
+                  {periodLabel(data.range, lang)}
                 </Badge>
                 <Badge variant="secondary" className="h-auto min-h-6 gap-1.5">
                   <GlobeIcon data-icon="inline-start" aria-hidden="true" />
                   {data.timeZone}
                 </Badge>
               </div>
+              {inProgress && (
+                <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                  {t("Today is still in progress", "Dzisiejsze dane są częściowe")}
+                  {throughYesterday && (
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="h-auto px-0 text-xs max-md:min-h-11"
+                      disabled={busy}
+                      onClick={() => {
+                        pane.current?.focus({ preventScroll: true });
+                        change(throughYesterday);
+                      }}
+                    >
+                      {t("End range yesterday", "Pokaż zakres do wczoraj")}
+                    </Button>
+                  )}
+                </div>
+              )}
               {data.range.clamped && (
                 <p className="text-sm text-muted-foreground">
                   {t(
-                    `History starts on ${formatDay(data.retainedFrom, lang, true)}. Older days were removed after ${data.retentionDays} days.`,
-                    `Historia zaczyna się ${formatDay(data.retainedFrom, lang, true)}. Starsze dni usunięto po ${data.retentionDays} dniach.`,
+                    `The selected range was shortened. History is available from ${formatDay(data.retainedFrom, lang, true)}.`,
+                    `Wybrany okres został skrócony. Historia jest dostępna od ${formatDay(data.retainedFrom, lang, true)}.`,
                   )}
                 </p>
               )}
@@ -332,48 +350,35 @@ function Dashboard({
               </AlertDescription>
             </Alert>
           )}
-          {gapDays.size > 0 && (
-            <Alert className="border-warning/40 bg-warning/5">
-              <CircleAlertIcon aria-hidden="true" className="text-warning" />
-              <AlertTitle>
-                {t(
-                  `Incomplete counts on ${gapDays.size} ${gapDays.size === 1 ? "day" : "days"}`,
-                  `Niepełne dane z ${gapDays.size} ${gapDays.size === 1 ? "dnia" : "dni"}`,
-                )}
-              </AlertTitle>
-              <AlertDescription>
-                {[
-                  reasons.has("storage") &&
-                    t(
-                      "Collection paused at the storage budget.",
-                      "Zbieranie wstrzymano po osiągnięciu limitu miejsca.",
-                    ),
-                  reasons.has("unavailable") &&
-                    t(
-                      "The database was unavailable or slow.",
-                      "Baza danych była niedostępna lub zbyt wolna.",
-                    ),
-                  reasons.has("overloaded") &&
-                    t(
-                      "Some visits arrived during peak load and were skipped.",
-                      "Część wizyt w szczycie ruchu została pominięta.",
-                    ),
-                ]
-                  .filter(Boolean)
-                  .join(" ")}{" "}
-                {[...gapDays]
-                  .slice(0, 10)
-                  .map((day) => formatDay(day, lang, true))
-                  .join(", ") + (gapDays.size > 10 ? "…" : "")}
-              </AlertDescription>
-            </Alert>
+          {data.comparison?.status === "retention" && (
+            <p className="text-sm text-muted-foreground">
+              {t(
+                "Comparison unavailable. The previous period extends beyond retained history.",
+                "Porównanie niedostępne. Poprzedni okres wykracza poza zachowaną historię.",
+              )}
+            </p>
           )}
-          {data.totals.views || gapDays.size ? (
+          {data.comparison?.status === "insufficient_history" && (
+            <p className="text-sm text-muted-foreground">
+              {t(
+                "Not enough recorded history to compare with the previous period.",
+                "Za mało danych historycznych do porównania z poprzednim okresem.",
+              )}
+            </p>
+          )}
+          {data.gaps.length > 0 && <GapAlert gaps={data.gaps} period="current" />}
+          {previous && previous.gaps.length > 0 && (
+            <GapAlert gaps={previous.gaps} period="previous" />
+          )}
+          {data.totals.views || data.gaps.length || previous ? (
             <TrafficChart
               key={data.range.from + data.range.to}
               days={data.days}
               totals={data.totals}
               gaps={data.gaps}
+              comparison={data.comparison}
+              range={data.range}
+              today={data.today}
             />
           ) : data.enabled && data.storage.state !== "full" ? (
             <EmptyState
@@ -431,5 +436,45 @@ function Dashboard({
         </WorkspaceContent>
       </WorkspacePane>
     </WorkspaceRoot>
+  );
+}
+
+function GapAlert({ gaps, period }: { gaps: Report["gaps"]; period: "current" | "previous" }) {
+  const t = useCopy();
+  const { lang } = useAdminUI();
+  const labels = {
+    storage: t("Storage budget reached", "Osiągnięto limit miejsca"),
+    unavailable: t("Database unavailable or slow", "Baza danych niedostępna lub zbyt wolna"),
+    overloaded: t("Some visits skipped during peak load", "Pominięto część wizyt w szczycie ruchu"),
+  };
+  return (
+    <Alert className="border-warning/40 bg-warning/5">
+      <CircleAlertIcon aria-hidden="true" className="text-warning" />
+      <AlertTitle>
+        {period === "previous"
+          ? t("Incomplete counts in the previous period", "Niepełne dane w poprzednim okresie")
+          : t("Incomplete counts in the selected period", "Niepełne dane w wybranym okresie")}
+      </AlertTitle>
+      <AlertDescription>
+        {[...new Set(gaps.map((gap) => gap.reason))].map((reason) => {
+          const dates = gaps
+            .filter((gap) => gap.reason === reason)
+            .map((gap) => formatDay(gap.day, lang, true));
+          return (
+            <div key={reason}>
+              {labels[reason]} · {dates.slice(0, 5).join(", ")}
+              {dates.length > 5 && (
+                <details>
+                  <summary className="cursor-pointer">
+                    {t("More dates", "Więcej dat")} ({dates.length - 5})
+                  </summary>
+                  {dates.slice(5).join(", ")}
+                </details>
+              )}
+            </div>
+          );
+        })}
+      </AlertDescription>
+    </Alert>
   );
 }

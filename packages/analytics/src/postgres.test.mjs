@@ -50,6 +50,7 @@ test("a skipped ANALYZE is not reported as refreshed and leaves no listeners on 
 });
 
 const request = {
+  retainedFrom: "2025-01-01",
   from: "2026-01-01",
   to: "2026-01-31",
   sort: "views",
@@ -129,7 +130,12 @@ test(
        SELECT current_date - (n % 3), 1 + n % 2, 1 + n % 2, gen_random_uuid() FROM generate_series(1, 30) n`,
     );
     const read = createReportReader();
-    const range = { ...request, from: addDay(today, -2), to: today };
+    const range = {
+      ...request,
+      retainedFrom: addDay(today, -5),
+      from: addDay(today, -2),
+      to: today,
+    };
     const readPair = (query = range) =>
       bounded(
         pool,
@@ -153,11 +159,18 @@ test(
         },
         { readOnly: true },
       );
+    await pool.query(
+      `INSERT INTO analytics_daily(day,views,path_id,visitor) VALUES(current_date-5,20,1,gen_random_uuid())`,
+    );
     const first = await readPair();
+    assert.deepEqual(first.comparison.totals, { visitors: 1, views: 20 });
+    const short = await readPair({ ...range, retainedFrom: addDay(today, -4) });
+    assert.equal(short.comparison.status, "retention");
     assert.deepEqual(first.totals, { visitors: 30, views: 45 });
     await writer.query("UPDATE analytics_daily SET views = views + 1");
     const updated = await readPair();
     assert.deepEqual(updated.totals, { visitors: 30, views: 75 });
+    assert.deepEqual(updated.comparison.totals, { visitors: 1, views: 21 });
     await writer.query("CREATE TABLE unrelated_write (id int); DROP TABLE unrelated_write");
     await readPair();
   },

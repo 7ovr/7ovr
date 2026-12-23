@@ -44,6 +44,15 @@ export type ReportQuery = CompatibleQuery<
 >;
 
 const count = z.number().int().nonnegative();
+const totals = z.object({ visitors: count, views: count });
+const gaps = z.array(z.object({ day, reason: gapReasons }));
+const comparison = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("retention") }),
+  z.object({ status: z.literal("insufficient_history"), from: day, to: day }),
+  z.object({ status: z.literal("available"), from: day, to: day, totals, gaps }),
+]);
+export type Comparison = z.infer<typeof comparison>;
+
 export const report = z.object({
   auth: z.enum(["analytics", "cms", "crm"]),
   enabled: z.boolean(),
@@ -52,14 +61,15 @@ export const report = z.object({
   retentionDays: z.number().int().positive(),
   retainedFrom: day,
   range: z.object({ from: day, to: day, preset: preset.nullable(), clamped: z.boolean() }),
-  totals: z.object({ visitors: count, views: count }),
+  totals,
+  comparison: comparison.optional(),
   days: z.array(z.object({ day, visitors: count, views: count })),
   paths: z.object({
     items: z.array(z.object({ path: z.string(), visitors: count, views: count })),
     total: count,
     complete: z.boolean(),
   }),
-  gaps: z.array(z.object({ day, reason: gapReasons })),
+  gaps,
   storage: z.object({
     bytes: z.number().nonnegative(),
     allocatedBytes: z.number().nonnegative(),

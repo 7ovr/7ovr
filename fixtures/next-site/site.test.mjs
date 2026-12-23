@@ -286,7 +286,22 @@ test("publishes a Polish draft and refreshes the public page independently of En
     const sitemap = await markup("/sitemap.xml");
     assert.ok(sitemap.includes("<loc>" + origin + "/en/news</loc>"));
     assert.ok(!sitemap.includes(origin + "/en/article"));
-    await checkAnalytics(origin, password, process.env.ANALYTICS_SCREENSHOTS);
+    await checkAnalytics(origin, password, process.env.ANALYTICS_SCREENSHOTS, {
+      seed: (today) =>
+        client.query(
+          `INSERT INTO ${schema}.analytics_daily(day,views,path_id,visitor)
+        SELECT $1::date - last_day - (i % 7), CASE WHEN visitors=100 OR i<=60 THEN 3 ELSE 2 END,
+          (SELECT id FROM ${schema}.analytics_paths WHERE path='/en'), gen_random_uuid()
+        FROM (VALUES (100,8),(120,1)) periods(visitors,last_day),
+          generate_series(1,visitors) AS i`,
+          [today],
+        ),
+      gap: (today) =>
+        client.query(
+          `INSERT INTO ${schema}.analytics_gaps(day,reason) VALUES ($1::date-14,'storage')`,
+          [today],
+        ),
+    });
     const failingEditor = openEditor(site, {
       databaseUrl: database.href,
       origin,

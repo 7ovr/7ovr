@@ -10,7 +10,7 @@ import {
   type Report,
   type SortColumn,
 } from "@/contract";
-import { daySpan, isDay, maxRangeDays, type RangePreset } from "@/day";
+import { addDays, daySpan, isDay, maxRangeDays, type RangePreset } from "@/day";
 
 export interface View {
   range: RangePreset | "custom";
@@ -36,6 +36,22 @@ export function validCustomRange(from: string, to: string, bounds?: { min: strin
   if (!isDay(from) || !isDay(to)) return false;
   const span = daySpan(from, to);
   return span >= 1 && span <= maxRangeDays && (!bounds || (from >= bounds.min && to <= bounds.max));
+}
+
+export function endingYesterday(
+  view: View,
+  data: Pick<Report, "range" | "today" | "retainedFrom">,
+): View | null {
+  const { range, today, retainedFrom } = data;
+  if (range.to !== today || range.from <= retainedFrom) return null;
+  if (range.from === today) return { ...view, range: "yesterday", from: "", to: "", page: 1 };
+  return {
+    ...view,
+    range: "custom",
+    from: addDays(range.from, -1),
+    to: addDays(today, -1),
+    page: 1,
+  };
 }
 
 export function readLocation(url: URL): View {

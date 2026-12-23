@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
-export async function checkAnalytics(origin, password, screenshots) {
+export async function checkAnalytics(origin, password, screenshots, history) {
   const browser = await chromium.launch({ headless: true });
   try {
     const userAgent = (
@@ -230,6 +230,7 @@ export async function checkAnalytics(origin, password, screenshots) {
     assert.deepEqual(cleared.totals, { visitors: 0, views: 0 });
     await page.goto(origin + "/admin/analytics");
     await page.getByText("No page views recorded in this range").waitFor();
+    await page.getByText(/Not enough recorded history/).waitFor();
     assert.equal(await page.locator('[data-slot="chart"]').count(), 0);
     if (screenshots) await page.screenshot({ path: screenshots + "/analytics-empty.png" });
     await page.route(
@@ -423,10 +424,63 @@ export async function checkAnalytics(origin, password, screenshots) {
       await page.screenshot({ path: screenshots + "/analytics-mobile.png", fullPage: true });
     await page.goBack();
     await page.waitForURL((url) => !url.search.includes("range=90d"));
-    await page.getByRole("button", { name: "Account settings" }).click();
-    await page.getByRole("combobox", { name: "Interface language" }).click();
-    await page.getByRole("option", { name: "Polish" }).click();
-    await page.getByRole("heading", { name: "Statystyki", level: 1 }).waitFor();
+    await history.seed(report.today);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(origin + "/admin/analytics?range=365d");
+    await page.getByText(/previous period extends beyond retained history/).waitFor();
+    await page.getByRole("combobox", { name: "Date range" }).click();
+    await page.getByRole("option", { name: "Last 7 days" }).click();
+    await page.waitForURL(/range=7d/);
+    const changes = page.locator('[data-slot="metric-change"]');
+    await page.getByText(/Previous period ·/).waitFor();
+    assert.equal(await changes.count(), 0);
+    const beforeShift = statsLoads;
+    const shift = page.getByRole("button", { name: "End range yesterday" });
+    await shift.focus();
+    await page.keyboard.press("Enter");
+    await page.getByText("+20 (+20%)", { exact: true }).waitFor();
+    assert.deepEqual(await changes.allTextContents(), ["+20 (+20%)", "0 (0%)"]);
+    assert.equal(statsLoads, beforeShift + 1);
+    const end = new Date(report.today);
+    end.setUTCDate(end.getUTCDate() - 1);
+    assert.equal(new URL(page.url()).searchParams.get("to"), end.toISOString().slice(0, 10));
+    await chart.locator(".recharts-area-area").first().waitFor();
+    for (const language of ["en", "pl"]) {
+      if (language === "pl") {
+        await page.setViewportSize({ width: 320, height: 844 });
+        await page.getByRole("button", { name: "Account settings" }).click();
+        await page.getByRole("combobox", { name: "Interface language" }).click();
+        await page.getByRole("option", { name: "Polish" }).click();
+        await page.getByRole("heading", { name: "Statystyki", level: 1 }).waitFor();
+        await page.getByText("Poprzednio 100", { exact: true }).waitFor();
+        await page.keyboard.press("Escape");
+      }
+      for (const theme of ["dark", "light"]) {
+        await page.emulateMedia({ colorScheme: theme });
+        for (const width of [320, 390, 768, 1280]) {
+          await page.setViewportSize({ width, height: 844 });
+          await page.evaluate(() => document.fonts.ready.then(() => undefined));
+          assert.ok(
+            await page
+              .locator("main, [data-slot=traffic] dd")
+              .evaluateAll((els) => els.every((el) => el.scrollWidth <= el.clientWidth + 1)),
+          );
+          if (screenshots)
+            await page.screenshot({
+              path: screenshots + "/comparison-" + language + "-" + theme + "-" + width + ".png",
+            });
+        }
+      }
+    }
+    assert.equal(statsLoads, beforeShift + 1);
+    await history.gap(report.today);
+    await page.getByRole("button", { name: "Odśwież", exact: true }).click();
+    await page.getByText("Niepełne dane w poprzednim okresie").waitFor();
+    await page.getByText(/Osiągnięto limit miejsca/).waitFor();
+    assert.equal(await changes.count(), 0);
+    assert.equal(await page.locator(".ovr-gap").count(), 0);
+    await page.getByText("Poprzednio 100", { exact: true }).waitFor();
+    if (screenshots) await page.screenshot({ path: screenshots + "/previous-gap.png" });
     await page.getByRole("button", { name: /^Miejsce/ }).click();
     await page.getByRole("dialog", { name: /Przydzielone miejsce/ }).waitFor();
     await page.keyboard.press("Escape");

@@ -7,7 +7,7 @@
 
 **Visitors choose first.** Nothing is counted until a visitor accepts the consent panel. Accepting issues a random browser identifier in an HttpOnly cookie. Declining, or withdrawing later, stops counting at once. Withdrawal with a valid cookie also erases that browser’s recorded visits. Run the new migration before upgrading and review the [privacy guide](https://unpkg.com/@7ovr/analytics/dist/docs/privacy/what-is-counted.html).
 
-**The client sees two numbers.** `/admin/analytics` shows exact unique visitors and page views for any period, per day and per page. There are no events, referrers, devices, IP addresses or fingerprints to configure or explain.
+**The client can compare periods.** `/admin/analytics` shows unique visitors and page views for the selected dates and the preceding period of equal length. The chart and page list cover the selected dates. The dashboard flags known gaps and explains when there is too little history to compare. There are no events, referrers, devices, IP addresses or fingerprints to configure or explain.
 
 **You approve the pages.** Only pages rendered with a signed `analytics.page(pathname)` descriptor are counted. Admin, API and preview routes never are. Everything lives in your own PostgreSQL database.
 
