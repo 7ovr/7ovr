@@ -463,6 +463,7 @@ function Inbox({
           >
             {page.contact && <ContactSidebar contact={page.contact} />}
             <InboxTable
+              onExpired={clear}
               notice={notifications.notice}
               page={page}
               data={data}

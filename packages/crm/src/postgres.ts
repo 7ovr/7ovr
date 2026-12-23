@@ -2,7 +2,15 @@ import { createHmac } from "node:crypto";
 import { adminMigration } from "@7ovr/core/auth";
 import { openDatabase, runMigrations, consumeAttempts, type Pool } from "@7ovr/core/postgres";
 import { alertMigration, reportingMigration, enqueueSql, schemaUnavailable } from "@/alert-store";
-import type { Answer, Folder, Mutation, PageSize, DeleteContact, Sort } from "@/contract";
+import type {
+  Answer,
+  ExportOptions,
+  Folder,
+  Mutation,
+  PageSize,
+  DeleteContact,
+  Sort,
+} from "@/contract";
 
 const initial = {
   name: "001-inbox.sql",
@@ -210,6 +218,44 @@ function pageOrder(sort: Sort, source: "senders" | "ranked") {
 ORDER BY ${keys.map((key) => key + " " + direction).join(", ")} LIMIT $7`;
 }
 
+function submissionQuery(
+  folder: Exclude<Folder, "contacts">,
+  form: string | undefined,
+  cursor: { time: string; id: string } | undefined,
+  search: string | undefined,
+  limit: number,
+  sort: Sort,
+  emailFields: Record<string, string[]>,
+  offset: number,
+  includeAnswers = false,
+  consentField?: string,
+) {
+  const [archived, read] = statusFlags(folder);
+  return {
+    text: `WITH senders AS NOT MATERIALIZED (
+        SELECT id,form,label,created_at,is_read,archived,${includeAnswers ? "answers," : ""}left(answers->0->>'value',140) AS preview,
+               sender_name AS sender, ${contactEmail("$8")} AS email FROM crm_submissions
+      WHERE ($1::boolean IS NULL OR archived=$1) AND ($2::text IS NULL OR form=$2)
+      AND ($3::boolean IS NULL OR is_read=$3)
+      ${consentField ? "AND answers @> jsonb_build_array(jsonb_build_object('name',$10::text,'value',true))" : ""}
+      ) SELECT id,form,label,${includeAnswers ? "answers," : ""}preview,created_at AS "createdAt",is_read AS read,archived,
+               sender AS "contactName",email AS "senderEmail"
+        FROM senders WHERE ($6::text IS NULL OR strpos(lower(sender),lower($6))>0 OR strpos(email,lower($6))>0) ${pageOrder(sort, "senders")} OFFSET $9`,
+    values: [
+      archived,
+      form,
+      read,
+      cursor?.time,
+      cursor?.id,
+      search,
+      limit,
+      JSON.stringify(emailFields),
+      offset,
+      ...(consentField ? [consentField] : []),
+    ],
+  };
+}
+
 export async function list(
   pool: Pool,
   folder: Exclude<Folder, "contacts">,
@@ -221,31 +267,17 @@ export async function list(
   emailFields: Record<string, string[]>,
   offset: number,
 ) {
-  const [archived, read] = statusFlags(folder);
-  const [page, unread] = await Promise.all([
-    pool.query<Row>(
-      `WITH senders AS NOT MATERIALIZED (
-        SELECT id,form,label,created_at,is_read,archived,left(answers->0->>'value',140) AS preview,
-               sender_name AS sender, ${contactEmail("$8")} AS email FROM crm_submissions
-      WHERE ($1::boolean IS NULL OR archived=$1) AND ($2::text IS NULL OR form=$2)
-      AND ($3::boolean IS NULL OR is_read=$3)
-      ) SELECT id,form,label,preview,created_at AS "createdAt",is_read AS read,archived,
-               sender AS "contactName",email AS "senderEmail"
-        FROM senders WHERE ($6::text IS NULL OR strpos(lower(sender),lower($6))>0 OR strpos(email,lower($6))>0) ${pageOrder(sort, "senders")} OFFSET $9`,
-      [
-        archived,
-        form,
-        read,
-        cursor?.time,
-        cursor?.id,
-        search,
-        pageSize + 1,
-        JSON.stringify(emailFields),
-        offset,
-      ],
-    ),
-    countUnread(pool),
-  ]);
+  const query = submissionQuery(
+    folder,
+    form,
+    cursor,
+    search,
+    pageSize + 1,
+    sort,
+    emailFields,
+    offset,
+  );
+  const [page, unread] = await Promise.all([pool.query<Row>(query), countUnread(pool)]);
   return paginate(page.rows, unread, pageSize);
 }
 
@@ -359,38 +391,20 @@ async function recentContacts(
   });
 }
 
-export async function listContacts(
-  pool: Pool,
+function contactQuery(
   emailFields: Record<string, string[]>,
   messageFields: Record<string, string | null>,
   contact: string | undefined,
   form: string | undefined,
   cursor: { time: string; id: string } | undefined,
   search: string | undefined,
-  pageSize: PageSize,
+  limit: number,
   status: Exclude<Folder, "contacts">,
   sort: Sort,
   offset: number,
 ) {
-  let knownUnread: number | undefined;
-  if (
-    !contact &&
-    !cursor &&
-    !search &&
-    sort.column === "received" &&
-    sort.direction === "desc" &&
-    offset + pageSize < 512
-  ) {
-    const [rows, unread] = await Promise.all([
-      recentContacts(pool, emailFields, pageSize, offset, form, status),
-      countUnread(pool),
-    ]);
-    if (rows) return paginate(rows, unread, pageSize);
-    knownUnread = unread;
-  }
-  const [page, unread] = await Promise.all([
-    pool.query<Row & { submissions: number; contactName: string | null }>(
-      `WITH target AS MATERIALIZED (SELECT ${contactEmail("$1")} AS email FROM crm_submissions WHERE id=$2::uuid),
+  return {
+    text: `WITH target AS MATERIALIZED (SELECT ${contactEmail("$1")} AS email FROM crm_submissions WHERE id=$2::uuid),
        addresses AS NOT MATERIALIZED (
         SELECT id, form, label, created_at, is_read, archived,
           CASE WHEN $2::uuid IS NOT NULL THEN left(answers->0->>'value',140) END AS preview,
@@ -422,19 +436,90 @@ export async function listContacts(
         CASE WHEN $2 IS NULL THEN contact_name ELSE sender END AS "contactName"
       FROM ranked WHERE ($2 IS NOT NULL OR rank=1)
       ${pageOrder(sort, "ranked")} OFFSET $10`,
-      [
-        JSON.stringify(emailFields),
-        contact,
+    values: [
+      JSON.stringify(emailFields),
+      contact,
+      form,
+      search,
+      cursor?.time,
+      cursor?.id,
+      limit,
+      ...statusFlags(status),
+      offset,
+      JSON.stringify(messageFields),
+    ],
+  };
+}
+
+export type ExportRow =
+  | (Pick<Row, "id" | "form" | "label" | "createdAt" | "read" | "archived"> & { answers: Answer[] })
+  | (Pick<Row, "createdAt" | "contactName"> & { senderEmail: string; submissions: number });
+export function exportQuery(
+  options: ExportOptions,
+  emailFields: Record<string, string[]>,
+  limit: number,
+) {
+  const { status, form, query, direction } = options;
+  const sort = { column: options.sort, direction };
+  return options.kind === "contacts"
+    ? contactQuery(emailFields, {}, undefined, form, undefined, query, limit, status, sort, 0)
+    : submissionQuery(
+        status,
         form,
-        search,
-        cursor?.time,
-        cursor?.id,
-        pageSize + 1,
-        ...statusFlags(status),
-        offset,
-        JSON.stringify(messageFields),
-      ],
-    ),
+        undefined,
+        query,
+        limit,
+        sort,
+        emailFields,
+        0,
+        true,
+        options.kind === "consent" ? options.field : undefined,
+      );
+}
+
+export async function listContacts(
+  pool: Pool,
+  emailFields: Record<string, string[]>,
+  messageFields: Record<string, string | null>,
+  contact: string | undefined,
+  form: string | undefined,
+  cursor: { time: string; id: string } | undefined,
+  search: string | undefined,
+  pageSize: PageSize,
+  status: Exclude<Folder, "contacts">,
+  sort: Sort,
+  offset: number,
+) {
+  let knownUnread: number | undefined;
+  if (
+    !contact &&
+    !cursor &&
+    !search &&
+    sort.column === "received" &&
+    sort.direction === "desc" &&
+    offset + pageSize < 512
+  ) {
+    const [rows, unread] = await Promise.all([
+      recentContacts(pool, emailFields, pageSize, offset, form, status),
+      countUnread(pool),
+    ]);
+    if (rows) return paginate(rows, unread, pageSize);
+    knownUnread = unread;
+  }
+  const query = contactQuery(
+    emailFields,
+    messageFields,
+    contact,
+    form,
+    cursor,
+    search,
+    pageSize + 1,
+    status,
+    sort,
+    offset,
+  );
+  const [page, unread] = await Promise.all([
+    pool.query<Row & { submissions: number }>(query),
     knownUnread ?? countUnread(pool),
   ]);
   return paginate(page.rows, unread, pageSize);

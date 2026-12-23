@@ -67,11 +67,35 @@ export const alertSettings = z.strictObject({
   status: z.enum(["changed", "off", "failed", "limit", "pending", "accepted", "ready"]),
 });
 export type AlertSettings = z.infer<typeof alertSettings>;
+const key = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/);
+const filters = {
+  status: inboxStatus,
+  query: search.shape.query.optional(),
+  form: key.optional(),
+  direction,
+  delimiter: z.enum([",", ";"]),
+};
+export const exportOptions = z.discriminatedUnion("kind", [
+  z.strictObject({ ...filters, kind: z.literal("enquiries"), sort: submissionSort }),
+  z.strictObject({ ...filters, kind: z.literal("contacts"), sort: contactSort }),
+  z.strictObject({
+    ...filters,
+    kind: z.literal("consent"),
+    sort: submissionSort,
+    form: key,
+    field: key,
+    email: key,
+  }),
+]);
+export type ExportOptions = z.infer<typeof exportOptions>;
+const exportCsv = z.strictObject({ action: z.literal("export"), options: exportOptions });
+const fieldInfo = z.object({ name: key, label: z.string() });
 export const command = z.discriminatedUnion("action", [
   mutation,
   search,
   deleteContact,
   setOwnerAlerts,
+  exportCsv,
 ]);
 export const unreadCount = z.strictObject({ unread: z.number().int().nonnegative() });
 export const summary = z.object({
@@ -96,7 +120,12 @@ export const detail = summary.extend({
 export type Detail = z.infer<typeof detail>;
 export const listing = z.object({
   ownerAlerts: z.boolean().optional(),
-  forms: z.array(z.object({ name: z.string(), label: z.string() })),
+  forms: z.array(
+    fieldInfo.extend({
+      consent: z.array(fieldInfo).optional(),
+      emails: z.array(fieldInfo).optional(),
+    }),
+  ),
   items: z.array(summary),
   next: z.string().nullable(),
   unread: unreadCount.shape.unread,

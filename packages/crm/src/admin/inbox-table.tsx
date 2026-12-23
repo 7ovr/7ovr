@@ -1,5 +1,7 @@
 "use client";
-import { TableToolbar, TableToolbarFilters } from "@7ovr/ui/table-toolbar";
+import { useState } from "react";
+import { ExportDialog } from "@/admin/export-dialog";
+import { TableToolbar, TableToolbarActions, TableToolbarFilters } from "@7ovr/ui/table-toolbar";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -174,6 +176,7 @@ export function InboxTable({
   open,
   perform,
   onRefresh,
+  onExpired,
 }: {
   notice?: React.ReactNode;
   page: Page;
@@ -184,6 +187,7 @@ export function InboxTable({
   open: (entry: Entry) => void;
   perform: (entry: Entry, action: Mutation["action"]) => void;
   onRefresh: () => void;
+  onExpired: () => void;
 }) {
   const t = useCopy();
   const directory = page.folder === "contacts" && !page.contact;
@@ -212,6 +216,14 @@ export function InboxTable({
   function sortBy(column: Sort["column"], descending: boolean) {
     go({ ...page, ...firstPage, sort: { column, direction: descending ? "desc" : "asc" } });
   }
+  const statuses: { value: Page["status"]; label: string }[] = [
+    { value: "inbox", label: t("Active", "Aktywne") },
+    { value: "unread", label: t("Unread", "Nieprzeczytane") },
+    { value: "read", label: t("Read", "Przeczytane") },
+    { value: "archived", label: t("Archived", "Archiwum") },
+    { value: "all", label: t("All", "Wszystkie") },
+  ];
+  const [searchPending, setSearchPending] = useState(false);
   const currentPage = page.number;
   return (
     <WorkspaceContent>
@@ -229,6 +241,7 @@ export function InboxTable({
                   : t("Search submissions", "Szukaj w zgłoszeniach")
               }
               query={page.search}
+              onPending={setSearchPending}
               busy={busy}
               onSearch={(search) => go({ ...page, search, ...firstPage }, true)}
             />
@@ -251,29 +264,34 @@ export function InboxTable({
               icon={CircleDotIcon}
               label={t("Status", "Status")}
               value={page.status}
-              items={[
-                { value: "inbox", label: t("Active", "Aktywne") },
-                { value: "unread", label: t("Unread", "Nieprzeczytane") },
-                { value: "read", label: t("Read", "Przeczytane") },
-                { value: "archived", label: t("Archived", "Archiwum") },
-                { value: "all", label: t("All", "Wszystkie") },
-              ]}
+              items={statuses}
               disabled={busy}
               onChange={(status) => go({ ...page, status, ...firstPage })}
             />
           </TableToolbarFilters>
         }
         actions={
-          <Button
-            className="ml-auto"
-            variant="ghost"
-            size="icon"
-            aria-label={t("Refresh", "Odśwież")}
-            disabled={busy}
-            onClick={onRefresh}
-          >
-            {busy ? <Spinner /> : <RefreshCwIcon />}
-          </Button>
+          <TableToolbarActions>
+            {!page.contact && (
+              <ExportDialog
+                key={JSON.stringify([page.folder, page.form, page.status, page.search, page.sort])}
+                page={page}
+                forms={data.forms}
+                status={statuses.find((s) => s.value === page.status)!.label}
+                disabled={busy || searchPending || !data.items.length}
+                onExpired={onExpired}
+              />
+            )}
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t("Refresh", "Odśwież")}
+              disabled={busy}
+              onClick={onRefresh}
+            >
+              {busy ? <Spinner /> : <RefreshCwIcon />}
+            </Button>
+          </TableToolbarActions>
         }
         sort={
           <TableSort

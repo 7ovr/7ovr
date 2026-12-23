@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
@@ -9,6 +10,17 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     context.setDefaultTimeout(15000);
     const page = await context.newPage();
     await page.goto(origin + "/contact");
+    const csvDialog = page.getByRole("dialog", { name: /Export CSV|Eksport CSV/ });
+    async function download(kind) {
+      const [file] = await Promise.all([
+        page.waitForEvent("download"),
+        csvDialog.getByRole("button", { name: /Download CSV|Pobierz CSV/ }).click(),
+      ]);
+      assert.equal(file.suggestedFilename(), "7ovr-" + kind + ".csv");
+      const text = await readFile(await file.path(), "utf8");
+      await csvDialog.waitFor({ state: "hidden" });
+      return text;
+    }
     const message = "<strong>Can we book a consultation?</strong>";
     await page.getByLabel("Email").fill("reader@example.test");
     await page.getByLabel("Message").fill(message);
@@ -160,6 +172,25 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
         "The Polish sort value must fit on one line",
       );
     }
+    const polishExport = page.getByRole("button", { name: "Eksport CSV" });
+    if (process.env.CRM_SCREENSHOTS)
+      await page.screenshot({ path: process.env.CRM_SCREENSHOTS + "/polish-toolbar.png" });
+    await polishExport.focus();
+    await page.keyboard.press("Enter");
+    await csvDialog.waitFor();
+    await page.keyboard.press("Escape");
+    await csvDialog.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.textContent.includes("Eksport CSV"));
+    await polishExport.click();
+    await csvDialog.waitFor();
+    assert.ok(await csvDialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await csvDialog.getByRole("combobox", { name: "Separator" }).click();
+    await page.getByRole("option", { name: /Średnik/ }).click();
+    if (process.env.CRM_SCREENSHOTS)
+      await page.screenshot({ path: process.env.CRM_SCREENSHOTS + "/polish-export.png" });
+    const enquiries = await download("enquiries");
+    assert.ok(enquiries.startsWith('\uFEFF"submission_id";"form"'));
+    assert.ok(enquiries.includes(message));
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("button", { name: "Ustawienia konta" }).click();
     await page.getByRole("combobox", { name: "Język panelu" }).click();
@@ -193,6 +224,24 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await search.fill("READER");
     await page.getByRole("button", { name: "reader@example.test", exact: true }).waitFor();
     assert.equal(page.url(), origin + "/admin/inbox");
+    await page.getByRole("button", { name: "Export CSV" }).click();
+    await csvDialog.getByText(/READER/).waitFor();
+    await page.route(
+      "**/api/crm/inbox",
+      async (route) => {
+        const req = route.request();
+        assert.equal(req.method(), "POST");
+        assert.equal(req.postDataJSON().options.query, "READER");
+        await route.fulfill({ status: 413, json: { error: "export_too_large" } });
+      },
+      { times: 1 },
+    );
+    await csvDialog.getByRole("button", { name: "Download CSV" }).click();
+    await csvDialog
+      .getByRole("alert")
+      .filter({ hasText: /Narrow the filters/ })
+      .waitFor();
+    await csvDialog.getByRole("button", { name: "Cancel" }).click();
     await page.getByRole("link", { name: "Contacts", exact: true }).click();
     await page.waitForURL(origin + "/admin/contacts");
     await page.reload();
@@ -201,6 +250,10 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     const contacts = page.locator('table[data-collection="contacts"]');
     await contacts.getByRole("button", { name: "reader@example.test", exact: true }).waitFor();
     assert.equal(await contacts.locator("thead th").count(), 4);
+    await page.getByRole("button", { name: "Export CSV" }).click();
+    const directory = await download("contacts");
+    assert.ok(directory.includes("reader@example.test"));
+    assert.ok(!directory.includes(message));
     await contacts.getByRole("button", { name: "Contact", exact: true }).click();
     await page.getByRole("menuitem", { name: "Email", exact: true }).click();
     await page.waitForURL(/sort=email/);
@@ -645,6 +698,23 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
     await page.getByText("No submissions yet").waitFor();
+    const grant = await context.request.post(origin + "/api/newsletter", {
+      headers: { origin },
+      data: { email: "reader@example.test", optIn: true },
+    });
+    assert.equal(grant.status(), 202);
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await page.getByRole("button", { name: "Export CSV" }).click();
+    await csvDialog.getByRole("combobox", { name: "Records" }).click();
+    await page.getByRole("option", { name: "Newsletter consent records" }).click();
+    assert.ok(await csvDialog.getByRole("button", { name: "Download CSV" }).isDisabled());
+    await csvDialog.getByRole("combobox", { name: "Newsletter form" }).click();
+    await page.getByRole("option", { name: /Newsletter \(newsletter\)/ }).click();
+    await csvDialog.getByRole("combobox", { name: "Consent field" }).click();
+    await page.getByRole("option", { name: /Send me news/ }).click();
+    if (process.env.CRM_SCREENSHOTS)
+      await page.screenshot({ path: process.env.CRM_SCREENSHOTS + "/consent-export.png" });
+    assert.ok((await download("consent")).includes('"optIn","reader@example.test","Send me news"'));
     assert.equal((await context.request.get(origin + "/api/cms/edit")).status(), 200);
     await page.getByRole("button", { name: "Account settings" }).click();
     await page.getByRole("button", { name: "Sign out" }).click();

@@ -1,3 +1,4 @@
+import { createCsvExporter } from "@/csv";
 import { createOwnerAlerts, type OwnerAlerts } from "@/owner-alerts";
 export type { OwnerAlerts, AlertResult, AlertTransport } from "@/owner-alerts";
 import { z } from "zod";
@@ -249,6 +250,19 @@ export function createCrm<const F extends Forms>(
     };
   }
 
+  const formList = Object.entries(forms).map(([name, config]) => {
+    const fields = (type: "email" | "consent") =>
+      Object.entries(config.fields)
+        .filter(([, field]) => field.type === type)
+        .map(([name, field]) => ({ name, label: field.label }));
+    const consent = fields("consent");
+    const emails = fields("email");
+    return {
+      name,
+      label: config.label,
+      ...(consent.length && emails.length ? { consent, emails } : {}),
+    };
+  });
   async function adminHandler(request: Request): Promise<Response> {
     if (request.method !== "GET" && request.method !== "POST")
       return json({ error: "method_not_allowed" }, 405);
@@ -264,6 +278,7 @@ export function createCrm<const F extends Forms>(
           return json({ error: "expected_json" }, 415);
         const body = await readBody(request, 1024);
         const input = command.parse(JSON.parse(body.toString("utf8")));
+        if (input.action === "export") return await exportCsv(request, input.options);
         if (input.action === "setOwnerAlerts")
           return (await alerts()?.settings(input)) ?? json({ error: "not_found" }, 404);
         if (input.action === "deleteContact") {
@@ -357,7 +372,7 @@ export function createCrm<const F extends Forms>(
         ...page,
         ...(alerts() && { ownerAlerts: true }),
         auth: mode,
-        forms: Object.entries(forms).map(([name, config]) => ({ name, label: config.label })),
+        forms: formList,
       });
     } catch (error) {
       if (error instanceof AccessError)
@@ -374,6 +389,7 @@ export function createCrm<const F extends Forms>(
       ? options.authorizeAdmin(request, method)
       : auth().authorize(request, method);
 
+  const exportCsv = createCsvExporter(pool, forms, emailFields, authorizeAdmin);
   return {
     submit,
     async drainAlerts(settings?: { limit?: number; budgetMs?: number }) {

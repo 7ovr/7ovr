@@ -17,15 +17,18 @@ export function InboxSearch({
   busy,
   label,
   onSearch,
+  onPending,
 }: {
   query: string;
   busy: boolean;
   label: string;
   onSearch: (value: string) => void;
+  onPending: (pending: boolean) => void;
 }) {
   const t = useCopy();
   const [draft, setDraft] = useState(query);
   const attempted = useRef(query);
+  useEffect(() => onPending(draft.trim() !== query), [draft, query, onPending]);
   useEffect(() => {
     if (attempted.current !== query) {
       attempted.current = query;

@@ -7,7 +7,7 @@
 
 **The developer owns the form.** Define the fields in TypeScript, build the form in your site's design and choose where it submits. The CRM validates each submission and stores it in PostgreSQL.
 
-**The client manages the inbox.** In `/admin/inbox`, search messages, mark them unread, archive or delete them. The inbox works without an email provider. Newsletter forms record consent without sending campaigns.
+**The client manages the inbox.** In `/admin/inbox`, search messages, mark them unread, archive or delete them. You can [export filtered enquiries, contacts and consent records](https://unpkg.com/@7ovr/crm/dist/docs/forms/csv.html) as CSV. The inbox works without an email provider. Newsletter forms record consent without sending campaigns.
 
 **[Owner Email Alerts](#owner-email-alerts) are optional.** Use the built-in Resend integration or connect another provider. The owner receives a private link to the saved enquiry. The email omits the visitor's answers, and the visitor receives no email.
 

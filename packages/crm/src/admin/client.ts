@@ -14,6 +14,7 @@ import {
   listing,
   unreadCount,
   type Search,
+  type ExportOptions,
   type Sort,
   type Folder,
   type PageSize,
@@ -173,6 +174,34 @@ async function request(
     throw new RequestError(response.status, cms ? "cms" : "crm");
   }
   return result;
+}
+
+export async function downloadCsv(options: ExportOptions, signal: AbortSignal) {
+  const response = await fetch(endpoint, {
+    method: "POST",
+    cache: "no-store",
+    referrerPolicy: "no-referrer",
+    redirect: "error",
+    signal,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "export", options }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new RequestError(response.status, body?.auth === "cms" ? "cms" : "crm");
+  }
+  if (response.headers.get("content-type")?.split(";")[0] !== "text/csv")
+    throw new Error("Expected CSV");
+  const blob = await response.blob();
+  signal.throwIfAborted();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "7ovr-" + options.kind + ".csv";
+  try {
+    link.click();
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
 }
 
 export async function notifications(input?: SetOwnerAlerts) {
