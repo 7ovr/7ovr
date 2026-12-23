@@ -10,13 +10,46 @@ The original keeps its URL. The [responsive image example](local-development.md#
 
 ## Clean up unused uploads
 
-Run maintenance in a trusted server script. The default is a preview and there is no automatic expiration. Choose a retention period that covers unfinished editing work. These examples use 90 days.
+Run cleanup from a trusted server script. There is no automatic expiration or browser action. Choose a retention period that covers unfinished editing work. Verify your backups and confirm that the database and storage belong to the same site.
+
+**Check outside references before deleting.** The CMS protects IDs mentioned in saved drafts, Trash, live and historical versions, and active media transfers. It cannot see references in host code, external sites or unsaved browser edits. Use separate storage for assets managed outside the CMS.
+
+### Preview a Batch
 
 ```ts
 const policy = { olderThanDays: 90, limit: 25 };
-const preview = await cms.cleanMedia(policy);
+const preview = await cms.cleanMedia({ ...policy, includeCandidates: true });
+console.table(preview.candidates);
 ```
 
-Review the count and check your backups. To delete one batch, call `cms.cleanMedia({ ...policy, apply: true })`. Each call checks eligibility again. The policy accepts 1 to 36,500 days and 1 to 100 images per batch. Only new CMS-managed objects in the configured storage backend qualify. Keep the site and its storage together.
+The preview makes no changes. It returns `matched`, `deleted: 0` and up to `limit` candidates, oldest first. Use `olderThanDays` from 1 to 36,500 and a batch limit from 1 to 100. The limit defaults to 25.
 
-Cleanup removes all generated sizes along with the original. Cleanup skips IDs mentioned anywhere in drafts, Trash or publication history. It cannot see references in host code or external sites. Use a separate store for assets managed outside the CMS. A failed storage delete leaves a hidden record that a later batch can retry. If an operation fails, check storage and rerun the preview before retrying. Never expose maintenance as a public route.
+| Field                      | Meaning                                                                                                  |
+| -------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `id`, `filename`           | Immutable media ID and original upload name, if recorded. Keep the report private.                       |
+| `ageDays`                  | Complete 24-hour periods since the CMS created the record.                                               |
+| `width`, `height`, `bytes` | Recorded dimensions and encoded byte count for the original WebP. The byte count excludes resized files. |
+| `variantWidths`            | Intended resized widths. Individual files may be missing after an interruption.                          |
+| `hidden`                   | The upload is unavailable in the library. It may be an unfinished upload or a previous cleanup attempt.  |
+
+### Apply a Reviewed Selection
+
+Save the preview with the policy and select IDs from that preview. The server trusts the caller to identify which IDs were reviewed. Pass the selected IDs explicitly, even when the selection is empty.
+
+```ts
+async function deleteReviewed(reviewedIds: readonly string[]) {
+  const candidates = new Set(preview.candidates.map((item) => item.id));
+  if (reviewedIds.some((id) => !candidates.has(id))) {
+    throw new Error("Select only IDs from the reviewed batch");
+  }
+  return cms.cleanMedia({ ...policy, apply: true, reviewedIds });
+}
+```
+
+Use unique lowercase IDs as returned by the preview. An empty array deletes nothing. Invalid selections and selections larger than the batch limit are rejected. The CMS checks the selected IDs again under a row lock before removing the original and its variants. It never fills the batch with other uploads.
+
+`matched` counts eligible records at the start of the call. `deleted` counts completed deletions. Inspect `deletedIds` and `skippedIds` to reconcile the selection. Missing, busy or newly ineligible IDs can be skipped. If storage fails, the call throws. Earlier deletions remain complete and the failed record stays hidden. Review again and retry the affected IDs.
+
+### Existing Scripts
+
+`cms.cleanMedia(policy)` still previews counts only. **Omitting `reviewedIds` from a call with `apply: true` still deletes the next eligible batch.** Both legacy calls return only `matched` and `deleted`. Use the explicit selection workflow whenever a person reviews candidates.

@@ -364,11 +364,12 @@ test(
       },
     };
     const password = randomUUID();
+    const passwordHash = await hashEditorPassword(password);
     const editor = openEditor(config, {
       origin,
       pool,
       secret: randomBytes(32).toString("hex"),
-      passwordHash: await hashEditorPassword(password),
+      passwordHash,
       localMediaDirectory: directory,
     });
     const store = openStore(config, pool);
@@ -481,6 +482,36 @@ test(
       const reader = createCms(config, { pool });
       assert.equal((await reader.readMedia(new Request(origin + "/media"), id)).status, 200);
       assert.equal((await reader.readMedia(new Request(origin + "/media"), other)).status, 404);
+      process.env.CMS_ADMIN_PASSWORD_HASH = passwordHash;
+      process.env.BETTER_AUTH_SECRET = randomBytes(32).toString("hex");
+      await pool.query("UPDATE cms_media SET created_at=now()-interval '2 days'");
+      const available = await reader.cleanMedia({ olderThanDays: 1, includeCandidates: true });
+      assert.deepEqual(
+        available.candidates.map((item) => item.id),
+        [spare],
+      );
+      assert.deepEqual(
+        await reader.cleanMedia({ olderThanDays: 1, apply: true, reviewedIds: [id, other] }),
+        {
+          matched: 0,
+          deleted: 0,
+          deletedIds: [],
+          skippedIds: [id, other],
+        },
+      );
+      const publicAttempt = await editor.adminHandler(
+        new Request(origin + "/api/cms/edit", {
+          method: "POST",
+          headers: { origin, cookie, "content-type": "application/json" },
+          body: JSON.stringify({
+            operation: "cleanMedia",
+            olderThanDays: 1,
+            apply: true,
+            reviewedIds: [spare],
+          }),
+        }),
+      );
+      assert.equal(publicAttempt.status, 400);
     } finally {
       for (const key of [
         "CMS_LOCAL_MEDIA_DIRECTORY",
@@ -521,6 +552,28 @@ test(
     assert.equal((await editor.cleanMedia(policy)).matched, 0);
     await pool.query("UPDATE cms_media SET created_at=now()-interval '20 days'");
     assert.deepEqual(await editor.cleanMedia(policy), { matched: 1, deleted: 0 });
+    const preview = await editor.cleanMedia({ ...policy, includeCandidates: true });
+    assert.deepEqual(preview.candidates, [
+      {
+        id: spare,
+        filename: "photo.png",
+        ageDays: 20,
+        width: 1200,
+        height: 600,
+        bytes: (await store.readMedia(spare)).bytes,
+        variantWidths: [480, 960],
+        hidden: false,
+      },
+    ]);
+    assert.deepEqual(
+      await editor.cleanMedia({ ...policy, apply: true, reviewedIds: [id, other, legacy] }),
+      {
+        matched: 0,
+        deleted: 0,
+        deletedIds: [],
+        skippedIds: [id, other, legacy],
+      },
+    );
     assert.equal((await fetchImage(spare, cookie)).status, 200);
     assert.deepEqual(await editor.cleanMedia({ ...policy, apply: true }), {
       matched: 1,

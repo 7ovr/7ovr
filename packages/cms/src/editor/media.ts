@@ -229,23 +229,39 @@ export async function uploadImage(
   return { id, url, width: info.width, height: info.height };
 }
 
-export interface MediaCleanup {
+export type MediaCleanup = {
   olderThanDays: number;
   limit?: number;
-  apply?: boolean;
+} & (
+  | { apply?: boolean; includeCandidates?: false; reviewedIds?: never }
+  | { apply?: false; includeCandidates: true; reviewedIds?: never }
+  | { apply: true; reviewedIds: readonly string[]; includeCandidates?: false }
+);
+
+export interface MediaCleanupCandidate {
+  id: string;
+  filename: string | null;
+  ageDays: number;
+  width: number;
+  height: number;
+  bytes: number;
+  variantWidths: number[];
+  hidden: boolean;
 }
 
-// Be conservative even when field names or the configured models have changed.
-// A draft in Trash and every restorable revision still own their media.
-const unused = `NOT EXISTS (SELECT 1 FROM cms_media_transfers t WHERE t.id=m.id)
-  AND NOT EXISTS (SELECT 1 FROM cms_drafts d WHERE strpos(lower(d.content::text), m.id::text)>0)
-  AND NOT EXISTS (SELECT 1 FROM cms_history h WHERE strpos(lower(h.content::text), m.id::text)>0)`;
+interface CleanupCounts {
+  matched: number;
+  deleted: number;
+}
 
-export async function cleanMedia(
-  pool: Pool,
-  storage: ReturnType<typeof mediaStorage>,
-  { olderThanDays, limit = 25, apply = false }: MediaCleanup,
-) {
+export type MediaCleanupResult<P extends MediaCleanup> = P extends { includeCandidates: true }
+  ? CleanupCounts & { candidates: MediaCleanupCandidate[] }
+  : P extends { reviewedIds: readonly string[] }
+    ? CleanupCounts & { deletedIds: string[]; skippedIds: string[] }
+    : CleanupCounts;
+
+function cleanupPolicy(policy: MediaCleanup) {
+  const { olderThanDays, limit = 25, apply = false, includeCandidates = false } = policy;
   if (
     !Number.isSafeInteger(olderThanDays) ||
     olderThanDays < 1 ||
@@ -253,38 +269,91 @@ export async function cleanMedia(
     !Number.isSafeInteger(limit) ||
     limit < 1 ||
     limit > 100 ||
-    typeof apply !== "boolean"
+    typeof apply !== "boolean" ||
+    typeof includeCandidates !== "boolean" ||
+    (apply && includeCandidates) ||
+    Object.keys(policy).some(
+      (key) =>
+        !["olderThanDays", "limit", "apply", "includeCandidates", "reviewedIds"].includes(key),
+    )
   )
     throw new RangeError("Invalid media cleanup policy");
-  const candidates = await pool.query<{ id: string; variant_widths: number[] }>(
-    `SELECT id,variant_widths FROM cms_media m
-    WHERE created_at < now() - $1::int * interval '24 hours'
-      AND pathname=$2::text||id::text||'.webp'
-      AND (url IS NULL OR url='/api/cms/media/'||id::text) AND ${unused}
-    ORDER BY created_at,id LIMIT $3`,
-    [olderThanDays, storage.prefix, limit],
-  );
-  let deleted = 0;
-  if (apply)
-    for (const { id, variant_widths } of candidates.rows) {
-      // Recheck references in a fresh snapshot after any concurrent draft save.
-      // Reserve the row before network I/O. Failed deletions can be retried.
-      const claimed = await transaction(pool, async (client) => {
-        const locked = await client.query(
-          "SELECT id FROM cms_media WHERE id=$1 AND pathname=$2 FOR UPDATE SKIP LOCKED",
-          [id, storage.prefix + id + ".webp"],
-        );
-        if (!locked.rowCount) return false;
-        const claim = await client.query(
-          `UPDATE cms_media m SET url=NULL WHERE id=$1 AND ${unused}`,
-          [id],
-        );
-        return claim.rowCount === 1;
-      });
-      if (!claimed) continue;
-      await storage.remove(id, variant_widths);
-      const result = await pool.query("DELETE FROM cms_media WHERE id=$1 AND url IS NULL", [id]);
-      deleted += result.rowCount ?? 0;
-    }
-  return { matched: candidates.rows.length, deleted };
+
+  let reviewedIds: string[] | null = null;
+  if ("reviewedIds" in policy) {
+    if (!apply || !Array.isArray(policy.reviewedIds) || policy.reviewedIds.length > limit)
+      throw new RangeError("Invalid reviewed media selection");
+    reviewedIds = [...policy.reviewedIds];
+    if (
+      new Set(reviewedIds).size !== reviewedIds.length ||
+      reviewedIds.some((id) => typeof id !== "string" || !mediaId.test(id))
+    )
+      throw new RangeError("Invalid reviewed media selection");
+  }
+  return { olderThanDays, limit, apply, includeCandidates, reviewedIds };
+}
+
+const eligible = `m.created_at < now() - $1::int * interval '24 hours'
+  AND m.pathname=$2::text||m.id::text||'.webp'
+  AND (m.url IS NULL OR m.url='/api/cms/media/'||m.id::text)
+  AND NOT EXISTS (SELECT 1 FROM cms_media_transfers t WHERE t.id=m.id)
+  AND NOT EXISTS (SELECT 1 FROM cms_drafts d WHERE strpos(lower(d.content::text), m.id::text)>0)
+  AND NOT EXISTS (SELECT 1 FROM cms_history h WHERE strpos(lower(h.content::text), m.id::text)>0)`;
+
+export function cleanMedia<P extends MediaCleanup>(
+  pool: Pool,
+  storage: ReturnType<typeof mediaStorage>,
+  policy: P,
+): Promise<MediaCleanupResult<P>>;
+export async function cleanMedia(
+  pool: Pool,
+  storage: ReturnType<typeof mediaStorage>,
+  policy: MediaCleanup,
+): Promise<MediaCleanupResult<MediaCleanup>> {
+  const { olderThanDays, limit, apply, includeCandidates, reviewedIds } = cleanupPolicy(policy);
+  const selection = `FROM cms_media m
+    WHERE ($4::uuid[] IS NULL OR m.id=ANY($4)) AND ${eligible}
+    ORDER BY m.created_at,m.id LIMIT $3`;
+  const values = [olderThanDays, storage.prefix, limit, reviewedIds];
+  if (includeCandidates) {
+    const { rows } = await pool.query<MediaCleanupCandidate>(
+      `SELECT m.id,m.filename,m.width,m.height,m.bytes,m.variant_widths AS "variantWidths",
+        m.url IS NULL AS hidden, floor(extract(epoch FROM now()-m.created_at)/86400)::int AS "ageDays"
+       ${selection}`,
+      values,
+    );
+    return { matched: rows.length, deleted: 0, candidates: rows };
+  }
+  const { rows } = await pool.query<{ id: string }>(`SELECT m.id ${selection}`, values);
+  const matched = rows.length;
+  if (!apply) return { matched, deleted: 0 };
+
+  const deletedIds = new Set<string>();
+  for (const { id } of rows) {
+    const claimed = await transaction(pool, async (client) => {
+      await client.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+      const locked = await client.query(
+        "SELECT id FROM cms_media WHERE id=$1 FOR UPDATE SKIP LOCKED",
+        [id],
+      );
+      if (!locked.rowCount) return;
+      const result = await client.query<{ variant_widths: number[] }>(
+        `UPDATE cms_media m SET url=NULL WHERE m.id=$3 AND ${eligible} RETURNING variant_widths`,
+        [olderThanDays, storage.prefix, id],
+      );
+      return result.rows[0];
+    });
+    if (!claimed) continue;
+    await storage.remove(id, claimed.variant_widths);
+    const result = await pool.query("DELETE FROM cms_media WHERE id=$1 AND url IS NULL", [id]);
+    if (result.rowCount) deletedIds.add(id);
+  }
+  const counts = { matched, deleted: deletedIds.size };
+  return reviewedIds
+    ? {
+        ...counts,
+        deletedIds: [...deletedIds],
+        skippedIds: reviewedIds.filter((id) => !deletedIds.has(id)),
+      }
+    : counts;
 }

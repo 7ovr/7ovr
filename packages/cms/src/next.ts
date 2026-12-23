@@ -21,7 +21,7 @@ import {
   type SiteConfig,
 } from "@/schema";
 import { createPublicationProxy } from "@/proxy";
-import type { openEditor } from "@/editor/index";
+import type { openEditor, MediaCleanup, MediaCleanupResult } from "@/editor/index";
 
 export type CmsParams = { cmsPath?: string[] };
 type PathInput = string | CmsParams | Promise<CmsParams>;
@@ -270,7 +270,7 @@ export function createCms<const C extends SiteConfig>(
           : undefined,
       );
     },
-    cleanMedia: async (policy: Parameters<ReturnType<typeof openEditor>["cleanMedia"]>[0]) =>
+    cleanMedia: async <P extends MediaCleanup>(policy: P): Promise<MediaCleanupResult<P>> =>
       (await editor()).cleanMedia(policy),
     readLocalMedia: async (id: string) => (await editor()).readLocalMedia(id),
     async preview({ entryId, locale }: { entryId?: string; locale: string }) {
