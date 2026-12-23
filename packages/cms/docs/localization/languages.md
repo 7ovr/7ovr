@@ -6,6 +6,19 @@ Set `locales` to the languages your site supports and choose one as `defaultLoca
 
 By default the English homepage lives at `/` and Polish at `/pl`. Set `prefixDefaultLocale: true` to give English its own `/en` URL too. Once the English homepage is published, `/` temporarily redirects to it. When changing the default or prefix on a live site, [review the route changes](../routing/configuration-changes.md) before deployment.
 
+## Reading Translation Status
+
+Pages and Posts list every configured language. Open the language selector in a document to check another translation before switching. The badges describe saved revisions. The editor reports unsaved changes separately.
+
+| Status            | What visitors see                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------ |
+| Not started       | No translation has been saved.                                                       |
+| Draft             | The translation is private. This includes translations taken offline with Unpublish. |
+| Published         | Visitors see the current saved revision.                                             |
+| Published + draft | Visitors see the previous publication. A newer draft is ready to review.             |
+
+The publication count includes only languages with a saved revision. If Polish is live and English has never been started, the post is published. Saving an English draft changes the summary to **1 of 2 live**. Editing Polish does not mark English as outdated. Pending shared fields have a separate badge because publishing them affects all live translations.
+
 ## Missing Translations
 
 Save and publish each language independently. A translation stays private until you publish it. Its public URL returns 404, and it appears in the sitemap and language alternates only after publication.

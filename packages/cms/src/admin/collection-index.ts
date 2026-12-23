@@ -1,7 +1,9 @@
 import { sharedScope, state, type Kind, type Row } from "@/admin/client";
 
 export function publicationSummary(scopes: ReadonlyMap<string, Row>, languages: readonly string[]) {
-  const translations = languages.map((code) => state(scopes.get(code)));
+  const translations = languages
+    .map((code) => state(scopes.get(code)))
+    .filter((status) => status !== "Not started");
   const live = translations.filter((value) => value === "Published" || value === "Changed").length;
   const total = translations.length;
   const shared = state(scopes.get(sharedScope));

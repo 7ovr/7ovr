@@ -136,7 +136,7 @@ export const polish = {
   "This model is missing from the site configuration.": "Brak tego modelu w konfiguracji witryny.",
   "Not started": "Nierozpoczęte",
   Draft: "Szkic",
-  Changed: "Zmieniono",
+  "Published + draft": "Opublikowano + szkic",
   Published: "Opublikowano",
   General: "Ogólne",
   "Fix the highlighted fields.": "Popraw zaznaczone pola.",

@@ -76,6 +76,10 @@ export function label(key: string) {
     .replace(/[-_]/g, " ");
   return words.charAt(0).toUpperCase() + words.slice(1).toLowerCase();
 }
+export function modelLabel(model: string, translations?: Readonly<Record<string, string>>) {
+  const name = label(model);
+  return translations && Object.hasOwn(translations, name) ? (translations[name] ?? name) : name;
+}
 export function fieldLabel(key: string) {
   return label(key).replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
 }

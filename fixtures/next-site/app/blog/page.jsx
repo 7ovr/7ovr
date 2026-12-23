@@ -7,7 +7,7 @@ export default async function Blog() {
     cms.readPage("home", "pl"),
     cms.pathFor("home", "pl"),
   ]);
-  const articles = await Promise.all(paths.map((path) => cms.read(path, "posts", "article")));
+  const articles = await Promise.all(paths.map((path) => cms.resolve(path)));
   return (
     <>
       {home && href && <a href={href}>{home.title}</a>}

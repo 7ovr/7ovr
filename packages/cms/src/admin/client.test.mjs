@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { responses } from "../../dist/admin/responses.js";
-import { api, label, pathLabel } from "../../dist/admin/client.js";
+import { api, label, modelLabel, pathLabel } from "../../dist/admin/client.js";
 
 test("labels keep numbered content slots readable", () => {
   assert.equal(label("project12Title"), "Project 12 title");
@@ -56,4 +56,12 @@ test("invalid successes cannot become empty drafts or successful saves", async (
   const options = fetch.mock.calls.at(-1).arguments[1];
   assert.equal(options.redirect, "error");
   assert.equal(options.referrerPolicy, "no-referrer");
+});
+
+test("model labels reuse the configured wording and preserve the generated fallback", () => {
+  const copy = { "News item": "Aktualność", Article: "Artykuł" };
+  assert.equal(modelLabel("newsItem", copy), "Aktualność");
+  assert.equal(modelLabel("article", copy), "Artykuł");
+  assert.equal(modelLabel("eventPage", copy), "Event page");
+  assert.equal(modelLabel("article"), "Article");
 });

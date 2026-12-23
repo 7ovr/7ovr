@@ -60,7 +60,7 @@ export const generateStaticParams = cms.staticParams;
 
 export async function generateMetadata({ params }: Props) {
   const { content, alternates } = await cms.read(params, "pages", "home");
-  return { title: content.seoTitle || content.title, alternates };
+  return { title: content.seoTitle?.trim() || content.title, alternates };
 }
 
 export default async function Page({ params }: Props) {

@@ -63,6 +63,7 @@ import {
   endpoint,
   label,
   languageName,
+  modelLabel,
   message,
   post,
   RequestError,
@@ -241,6 +242,7 @@ function ScopeEditor(props: ScopeEditorProps) {
   const { t, uiLanguage } = useAdminLanguage();
   const { row, site, fields, locale, view, setView } = props;
   const language = languageName(locale, uiLanguage);
+  const model = modelLabel(row.model, props.fieldTranslations);
   const entries = Object.entries(fields);
   const localizedNames = entries.filter(([, field]) => field.localized).map(([name]) => name);
   const hostPage = row.kind === "pages" && site.hostPages?.includes(row.model);
@@ -412,7 +414,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     const [first = ""] = name.split(".", 1);
     const field = fields[Object.hasOwn(fields, name) ? name : first];
     if (name !== "path" && field && tabOf(name) === "content")
-      props.selectSection(field.localized ? "local" : "shared", field.section ?? t("General"));
+      props.selectSection(field.localized ? "local" : "shared", field.section ?? "General");
     if (name === "path" && view === "seo" && row.kind === "posts") {
       setPendingPath(drafts?.local?.path ?? "");
       setPathDialogOpen(true);
@@ -710,7 +712,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     text(local?.content.title) ||
     text(drafts?.shared?.content.title) ||
     rowFor(locale)?.title ||
-    t("Untitled {{model}}", { model: label(row.model).toLowerCase() });
+    t("Untitled {{model}}", { model: model.toLocaleLowerCase(uiLanguage) });
   const prefixed = site.prefixDefaultLocale || locale !== site.defaultLocale;
   const origin = typeof window === "undefined" ? "https://example.com" : window.location.origin;
   const statusText = loading
@@ -837,14 +839,14 @@ function ScopeEditor(props: ScopeEditorProps) {
   const sharedFields = hasShared && (
     <Card>
       <CardHeader>
-        <CardTitle>
+        <CardTitle className="col-span-full flex flex-wrap items-center gap-2 @[28rem]/card-header:col-span-1">
           <h2>{t("Shared fields")}</h2>
+          <StatusBadge status={sharedState} />
         </CardTitle>
-        <CardDescription>
+        <CardDescription className="col-span-full">
           {t("One value for every language. Publishing them updates all live translations.")}
         </CardDescription>
-        <CardAction className="col-span-full col-start-1 row-start-auto flex flex-wrap items-center justify-self-start gap-2 sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:justify-self-end">
-          {row.kind === "posts" && <StatusBadge status={sharedState} />}
+        <CardAction className="col-span-full row-span-1 row-start-auto mt-1 justify-self-start @[28rem]/card-header:col-span-1 @[28rem]/card-header:col-start-2 @[28rem]/card-header:row-start-1 @[28rem]/card-header:mt-0">
           <Button
             size="sm"
             disabled={props.busy || blocked || !canPublishShared}
@@ -884,6 +886,7 @@ function ScopeEditor(props: ScopeEditorProps) {
           <div className="flex min-w-0 flex-wrap items-center gap-3 max-md:contents">
             <LanguageSelect
               locales={site.locales}
+              scopes={props.scopes}
               value={locale}
               disabled={props.busy}
               onChange={props.changeLocale}
@@ -892,7 +895,7 @@ function ScopeEditor(props: ScopeEditorProps) {
               {title}
             </h1>
           </div>
-          {row.kind === "posts" && <StatusBadge status={localState} />}
+          <StatusBadge status={localState} />
         </header>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-4 py-2 max-md:gap-y-2 max-md:py-3">
           <div className="min-w-0 max-w-full overflow-x-auto overflow-y-hidden max-md:w-full">
@@ -1043,9 +1046,7 @@ function ScopeEditor(props: ScopeEditorProps) {
               <dl className="mb-3 divide-y border-b text-sm">
                 <div className="flex items-baseline justify-between gap-3 px-4 py-2 lg:px-3">
                   <dt className="text-xs text-muted-foreground">{t("Model")}</dt>
-                  <dd className="min-w-0 text-right wrap-anywhere">
-                    {props.fieldTranslations?.[label(row.model)] ?? label(row.model)}
-                  </dd>
+                  <dd className="min-w-0 text-right wrap-anywhere">{model}</dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-3 px-4 py-2 lg:px-3">
                   <dt className="text-xs text-muted-foreground">{t("Revision")}</dt>
@@ -1087,9 +1088,7 @@ function ScopeEditor(props: ScopeEditorProps) {
             failure={props.previewPath ? null : tabFailure}
             language={language}
             publicUrl={
-              hostPage
-                ? label(row.model)
-                : publicUrl(site, locale, baseline.local?.path ?? null, origin)
+              hostPage ? model : publicUrl(site, locale, baseline.local?.path ?? null, origin)
             }
             source={props.previewPath ? previewSource(props.previewPath, row.id, locale) : null}
             snapshot={snapshot}

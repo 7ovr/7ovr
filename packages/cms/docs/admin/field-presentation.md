@@ -2,7 +2,23 @@
 
 Use `label` for the name editors see and `help` for a short instruction. Keep the field key stable because it identifies the stored value. Put literal values in backticks, as in ``help: "Enter the date as `YYYY-MM-DD`."``.
 
-Localize labels, sections, option labels, and help with `<Admin fieldTranslations={{ pl: { Headline: "Nagłówek" } }} />`. Keys match the configured wording. The admin uses its interface language and falls back to the configured wording.
+Use `fieldTranslations` for model names, field labels, nested fields, sections, option labels and help. Each key matches the displayed wording. For a model, use its generated name, such as `Article` for `article` or `News item` for `newsItem`.
+
+```tsx
+<Admin
+  fieldTranslations={{
+    pl: {
+      Article: "Artykuł",
+      Headline: "Nagłówek",
+      Byline: "Autorstwo",
+      "Author name": "Imię i nazwisko autora",
+      "Use the full name.": "Podaj pełne imię i nazwisko.",
+    },
+  }}
+/>
+```
+
+The interface language determines the displayed labels. Missing translations fall back to the original wording. Switching the interface language preserves the content language, unsaved values, field keys and stored option values. The same model translation appears in the Create Post menu, list, untitled fallback and publication details. Names supplied by `pageNames` still take priority for pages.
 
 | Field      | Editor and site behavior                                                                                                           |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |

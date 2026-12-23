@@ -59,8 +59,8 @@ export const generateStaticParams = cms.staticParams;
 export async function generateMetadata({ params }: Props) {
   const { content, alternates } = await cms.read(params, "pages", "home");
   return {
-    title: content.seoTitle || content.title,
-    description: content.seoDescription,
+    title: content.seoTitle?.trim() || content.title,
+    description: content.seoDescription?.trim() || undefined,
     alternates,
   };
 }
@@ -74,6 +74,8 @@ export default async function Page({ params }: Props) {
 `cms.read` accepts route params or a literal pathname. Reads for the same path and model share work within a server render. Missing translations and model mismatches return 404. To serve several models from one route, use `cms.resolve(params)` and switch on `kind` and `model`. List posts with `cms.paths("posts")`.
 
 For [Optional Content and Links](../publishing/read-by-path.md#reuse-content-from-another-page), use `cms.readPage("home", locale)` and `cms.pathFor("home", locale)`. An unpublished translation leaves the current page available.
+
+The SEO tab recognizes optional localized text fields named `seoTitle` and `seoDescription` and a localized image field named `seoImage`. Omit all three to hide the tab. The search preview illustrates the selected translation’s public URL and snippet. Your site renders the published metadata. To include a sharing image, resolve its saved ID with `cms.media` and pass the absolute image URL and alt text to `openGraph.images`.
 
 If you set `openGraph` in `generateMetadata`, include `openGraph.images` for the sharing image you want. [Next.js replaces the layout's Open Graph settings](https://nextjs.org/docs/app/api-reference/functions/generate-metadata#merging) when a page defines its own.
 

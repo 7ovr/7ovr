@@ -114,6 +114,9 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     }
     await page.setViewportSize({ width: 320, height: 740 });
     await checkCards(["Title", "Path", "Languages", "Actions"]);
+    const home = page.getByRole("row").filter({ hasText: "Studio home" });
+    await home.getByText("Polish · Published").waitFor();
+    await home.getByText("English · Published").waitFor();
     const menuButton = page.getByRole("button", { name: "Open menu" });
     await menuButton.click();
     const sheet = page.getByRole("dialog", { name: "Navigation" });
@@ -367,6 +370,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.keyboard.press("Escape");
     await trash.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Create Post" }).click();
+    await page.getByRole("menuitem", { name: "Article", exact: true }).click();
     const failure = page.getByRole("alert").filter({ hasText: "Could not load this draft" });
     await failure.getByRole("button", { name: "Retry" }).click();
     const path = page.getByRole("textbox", { name: "Path", exact: true });
@@ -426,6 +430,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       optimizer.search = new URLSearchParams({ url: media.pathname, w: "640", q: "75" }).toString();
       assert.equal((await context.request.get(optimizer.href)).status(), 400);
       assert.equal((await fetch(optimizer)).status, 400);
+      return media.href;
     }
     await uploadImage(
       "cover.png",
@@ -460,6 +465,8 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await tabs.getByRole("tab", { name: /^SEO\b/ }).click();
     const snippet = page.getByRole("region", { name: "Search result preview" });
     await snippet.getByText("From the editor", { exact: true }).waitFor();
+    const shareImage = await uploadImage("share.png", replacement);
+    await page.getByLabel("Alt text", { exact: true }).fill("News illustration");
     await snippet.getByText(/› from-admin$/).waitFor();
     await page.getByRole("textbox", { name: /^SEO title$/i }).fill("Editor news");
     await snippet.getByText("Editor news", { exact: true }).waitFor();
@@ -529,6 +536,10 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.waitForURL(origin + "/admin/posts");
     await page.waitForFunction(() => document.title === "Posts - 7Ovr");
     await page.reload();
+    const single = page.locator("tbody tr").filter({ hasText: "From the editor" });
+    await single.getByText("English · Not started").waitFor();
+    await single.getByText("Polish · Published").waitFor();
+    await single.getByText("Published", { exact: true }).waitFor();
     await retry.click();
     await retry.waitFor({ state: "hidden" });
     await page.goto(editorUrl);
@@ -573,6 +584,8 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       await mobile.close();
     }
     assert.ok(published.includes("<title>Editor news</title>"));
+    assert.ok(published.includes('property="og:image" content="' + shareImage + '"'));
+    assert.ok(published.includes('property="og:image:alt" content="News illustration"'));
     assert.ok(published.includes('name="description" content="Fresh from the admin"'));
     await page.getByRole("textbox", { name: "Title", exact: true }).fill("From the editor123");
     await page.getByRole("button", { name: "Publish", exact: true }).click();
@@ -611,7 +624,8 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     );
     await tabs.getByRole("tab", { name: /^SEO\b/ }).click();
     await page.getByRole("combobox", { name: "Language", exact: true }).click();
-    await page.getByRole("option", { name: /English/ }).click();
+    await page.getByRole("option", { name: /Polish.*Published \+ draft/ }).waitFor();
+    await page.getByRole("option", { name: /English.*Not started/ }).click();
     await page.getByRole("button", { name: "Publish", exact: true }).waitFor();
     assert.equal(
       await tabs.getByRole("tab", { name: /^SEO\b/ }).getAttribute("aria-selected"),
@@ -671,6 +685,8 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       "Publication",
       "Actions",
     ]);
+    await row.getByText("English · Draft").waitFor();
+    await row.getByText("Polish · Published + draft").waitFor();
     await row.getByRole("button", { name: "English draft", exact: true }).click();
     await page.getByRole("textbox", { name: "Title", exact: true }).fill("Draft across login");
     await context.clearCookies();
@@ -684,6 +700,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     );
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByText("Draft saved", { exact: true }).waitFor();
+    await checkTranslations(page, origin);
     await page.goto(origin + "/admin/pages?q=sample");
     await page.getByRole("searchbox").waitFor();
     assert.equal(new URL(page.url()).searchParams.has("q"), false);
@@ -723,4 +740,128 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
   } finally {
     await browser.close();
   }
+}
+
+async function checkTranslations(page, origin) {
+  async function interfaceLanguage(polish) {
+    await page
+      .getByRole("button", { name: polish ? "Account settings" : "Ustawienia konta" })
+      .click();
+    await page
+      .getByRole("combobox", { name: polish ? "Interface language" : "Język panelu" })
+      .click();
+    await page.getByRole("option", { name: polish ? "Polish" : "Angielski", exact: true }).click();
+    await page.keyboard.press("Escape");
+  }
+  await page.goto(origin + "/admin/posts?locale=en");
+  await interfaceLanguage(true);
+  await page.getByRole("button", { name: "Utwórz wpis" }).click();
+  await page.getByRole("menuitem", { name: "Artykuł", exact: true }).waitFor();
+  await page.getByRole("menuitem", { name: "Notatka", exact: true }).click();
+  await page.getByRole("heading", { name: "Bez tytułu (notatka)", level: 1 }).waitFor();
+  await page.locator("dd").getByText("Notatka", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("tab", { name: /^SEO/ }).count(), 0);
+  const picker = page.getByRole("combobox", { name: "Język treści" });
+  await picker.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("option", { name: /Angielski.*Nierozpoczęte/ }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute("aria-label") === "Język treści",
+  );
+  await page.getByRole("button", { name: "Autorstwo", exact: true }).click();
+  await page.getByText("Podaj pełne imię i nazwisko.", { exact: true }).waitFor();
+  await page.getByLabel("Imię i nazwisko autora", { exact: true }).fill("Anna Nowak");
+  await page.getByRole("combobox", { name: "Kategoria", exact: true }).click();
+  await page.getByRole("option", { name: "Aktualizacja" }).click();
+  await page.getByLabel("ID", { exact: true }).fill("ID 42");
+  await page.getByLabel("Źródło", { exact: true }).fill("Newsroom");
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    const help = page
+      .locator('[data-slot="card-description"]')
+      .filter({ hasText: "Jedna wartość" });
+    await help.waitFor();
+    assert.ok(await help.evaluate((el) => el.clientWidth >= el.parentElement.clientWidth - 8));
+    if (process.env.CMS_SCREENSHOTS)
+      await page.screenshot({ path: process.env.CMS_SCREENSHOTS + "/fields-pl-" + width + ".png" });
+  }
+  await interfaceLanguage(false);
+  await page.getByRole("heading", { name: "Untitled note", level: 1 }).waitFor();
+  await page.getByRole("heading", { name: "Byline", exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("locale"), "en");
+  assert.equal(await page.getByLabel("Author name", { exact: true }).inputValue(), "Anna Nowak");
+  await page.getByRole("combobox", { name: "Category", exact: true }).getByText("Update").waitFor();
+  assert.equal(await page.getByLabel("Credit", { exact: true }).inputValue(), "Newsroom");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByText("Draft saved", { exact: true }).waitFor();
+  const entryId = new URL(page.url()).searchParams.get("entry");
+  const saved = await page.request.get(
+    origin + "/api/cms/edit?view=draft&entryId=" + entryId + "&locale=en",
+  );
+  assert.deepEqual((await saved.json()).content.details, {
+    author: "Anna Nowak",
+    category: "update",
+    reference: "ID 42",
+  });
+  await page
+    .getByRole("navigation", { name: "Collections" })
+    .getByRole("link", { name: "Posts", exact: true })
+    .click();
+  await interfaceLanguage(true);
+  const note = page.locator("tbody tr").filter({ hasText: "Bez tytułu (notatka)" });
+  await page
+    .locator("tbody tr")
+    .filter({ hasText: "News" })
+    .getByText("Artykuł", { exact: true })
+    .waitFor();
+  await note.getByText("Polski · Nierozpoczęte").waitFor();
+  await note.getByText("Angielski · Szkic").waitFor();
+  await note.getByText("Pola wspólne · Szkic").waitFor();
+  assert.equal(await note.getByText(/Brak tytułu/).count(), 0);
+  for (const lang of ["pl", "en"]) {
+    if (lang === "en") {
+      await interfaceLanguage(false);
+      await page.getByText("English · Draft", { exact: true }).first().waitFor();
+    }
+    for (const theme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: theme });
+      for (const width of [1280, 768, 390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        assert.ok(
+          await page
+            .locator("tbody td")
+            .evaluateAll((cells) => cells.every((c) => c.scrollWidth <= c.clientWidth + 1)),
+        );
+        if (process.env.CMS_SCREENSHOTS)
+          await page.screenshot({
+            path:
+              process.env.CMS_SCREENSHOTS + "/posts-" + lang + "-" + theme + "-" + width + ".png",
+          });
+      }
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 1280, height: 840 });
+  }
+  const news = page
+    .locator("tbody tr")
+    .filter({ has: page.getByRole("button", { name: "News", exact: true }) });
+  await news.getByText("English · Published").waitFor();
+  await news.getByRole("button", { name: "Actions for News" }).click();
+  await page.getByRole("menuitem", { name: "Unpublish", exact: true }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Unpublish", exact: true })
+    .click();
+  await news.getByText("English · Draft").waitFor();
+  await news.getByText("Polish · Published").waitFor();
+  await news.getByRole("button", { name: "News", exact: true }).click();
+  await page.getByRole("textbox", { name: "Title", exact: true }).waitFor();
+  await page.getByRole("combobox", { name: "Language", exact: true }).click();
+  await page.getByRole("option", { name: /English.*Draft/ }).waitFor();
+  await page.getByRole("option", { name: /Polish.*Published/ }).waitFor();
+  if (process.env.CMS_SCREENSHOTS)
+    await page.screenshot({ path: process.env.CMS_SCREENSHOTS + "/languages.png" });
+  await page.keyboard.press("Escape");
 }

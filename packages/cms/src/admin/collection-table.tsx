@@ -46,7 +46,7 @@ import { Button } from "@7ovr/ui/button";
 import { TableActions } from "@7ovr/ui/table-actions";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@7ovr/ui/dropdown-menu";
 import { useAdminLanguage } from "@/admin/i18n";
-import { label, languageName, type Kind } from "@/admin/client";
+import { label, languageName, type Kind, type PublicationState } from "@/admin/client";
 import { ListTable, TableBody, TableCell, ListTableHeader, ListTableRow } from "@7ovr/ui/table";
 import { SortableTableHead, TableSort } from "@7ovr/ui/table-sort";
 
@@ -58,21 +58,15 @@ import type { publicationSummary } from "@/admin/collection-index";
 interface DocumentItem {
   id: string;
   title: string;
-  translated: boolean;
+  fallbackTitle: boolean;
+  untitled: boolean;
   path: string;
   model: string;
   publication: string;
   publicationStatus: ReturnType<typeof publicationSummary>["label"];
-  languages: { code: string; name: string }[];
+  shared: PublicationState;
+  languages: { code: string; name: string; status: PublicationState }[];
   liveTranslations: { code: string; name: string; revision: number }[];
-}
-function languageHue(code: string) {
-  const [language] = code.toLowerCase().split("-");
-  if (language === "en") return 216;
-  if (language === "pl") return 271;
-  let hash = 0;
-  for (const character of code.toLowerCase()) hash = (hash * 31 + character.charCodeAt(0)) % 360;
-  return 215 + ((hash * 47) % 65);
 }
 const pageColumns: ColumnDef<DocumentItem>[] = [
   { accessorKey: "title" },
@@ -81,12 +75,16 @@ const pageColumns: ColumnDef<DocumentItem>[] = [
   {
     id: "languages",
     accessorFn: (item) =>
-      item.languages.map(({ name, code }) => name + " (" + code + ")").join(", "),
+      item.languages
+        .filter(({ status }) => status !== "Not started")
+        .map(({ name, code }) => name + " (" + code + ")")
+        .join(", "),
   },
 ];
 const postColumns: ColumnDef<DocumentItem>[] = [...pageColumns, { accessorKey: "publication" }];
 export function CollectionTable({
   data,
+  showModel,
   kind,
   locale,
   onOpen,
@@ -98,6 +96,7 @@ export function CollectionTable({
   onChange,
 }: {
   data: DocumentItem[];
+  showModel: boolean;
   kind: Kind;
   locale: string;
   onOpen: (id: string, view?: "preview") => void;
@@ -216,7 +215,10 @@ export function CollectionTable({
                     >
                       {row.title}
                     </Button>
-                    {!row.translated && (
+                    {showModel && !row.untitled && (
+                      <div className="text-xs text-muted-foreground wrap-anywhere">{row.model}</div>
+                    )}
+                    {row.fallbackTitle && (
                       <Badge
                         variant="secondary"
                         className="max-w-full font-normal whitespace-normal text-muted-foreground lg:ml-2"
@@ -243,25 +245,14 @@ export function CollectionTable({
                     </TableCell>
                   )}
                   <TableCell mobileLabel={t("Languages")}>
-                    {row.languages.length ? (
-                      <div className="flex flex-wrap gap-1">
-                        {row.languages.map(({ code, name }) => (
-                          <Badge key={code} variant="secondary" className="gap-1.5">
-                            <span
-                              aria-hidden="true"
-                              className="size-1.5 shrink-0"
-                              style={{
-                                backgroundColor: `hsl(${languageHue(code)} 92% 52%)`,
-                                borderRadius: "50%",
-                              }}
-                            />
-                            {name}
-                          </Badge>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-muted-foreground">-</span>
-                    )}
+                    <div className="flex min-w-0 flex-wrap gap-1 max-lg:justify-end">
+                      {row.languages.map(({ code, name, status }) => (
+                        <StatusBadge key={code} name={name} status={status} />
+                      ))}
+                      {(row.shared === "Changed" || row.shared === "Draft") && (
+                        <StatusBadge name={t("Shared fields")} status={row.shared} />
+                      )}
+                    </div>
                   </TableCell>
                   {kind === "posts" && (
                     <TableCell mobileLabel={t("Publication")} className="text-right">

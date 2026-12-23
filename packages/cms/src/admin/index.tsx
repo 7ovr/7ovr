@@ -52,6 +52,9 @@ import {
   endpoint,
   label,
   pathLabel,
+  modelLabel,
+  sharedScope,
+  state,
   languageName,
   message,
   post,
@@ -126,6 +129,7 @@ function Workspace({
 }: AdminProps & { changeInterfaceLanguage: (value: AdminLanguage) => void }) {
   useSearchPrivacy(searchInUrl);
   const { t, uiLanguage } = useAdminLanguage();
+  const translations = fieldTranslations?.[uiLanguage];
   const preview = useMemo(() => previewPathname(previewPath), [previewPath]);
   const [catalog, setCatalog] = useState<Catalog | null>(null),
     [login, setLogin] = useState(false),
@@ -346,19 +350,21 @@ function Workspace({
             locale: nameLocale,
           });
         if (!pageName) {
-          if (site.hostPages?.includes(row.model)) pageName = label(row.model);
+          if (site.hostPages?.includes(row.model)) pageName = modelLabel(row.model, translations);
           else if (path === "/") pageName = t("Home");
           else if (pageNames === "path" && path) pageName = pathLabel(path);
         }
       }
+      const title = pageName || translated || fallback;
       return {
         pageName,
         text:
-          pageName ||
-          translated ||
-          fallback ||
-          t("Untitled {{model}}", { model: label(row.model).toLowerCase() }),
-        translated: Boolean(translated),
+          title ||
+          t("Untitled {{model}}", {
+            model: modelLabel(row.model, translations).toLocaleLowerCase(uiLanguage),
+          }),
+        fallbackTitle: Boolean(!pageName && !translated && fallback),
+        untitled: !title,
       };
     }
 
@@ -376,25 +382,27 @@ function Workspace({
     const names = new Map(site.locales.map((code) => [code, languageLabel(code, uiLanguage)]));
     const documentRows = Array.from(collection.values(), ({ row, scopes }) => {
       const title = display(row);
-      const languages = site.locales.filter((code) => scopes.get(code)?.revision);
-      const publication = publicationSummary(scopes, languages);
+      const publication = publicationSummary(scopes, site.locales);
       const path = scopes.get(locale)?.path;
       return {
         id: row.id,
         title: title.text,
-        translated: title.translated,
+        fallbackTitle: title.fallbackTitle,
+        untitled: title.untitled,
         path:
           path && !(row.kind === "pages" && site.hostPages?.includes(row.model))
             ? publicUrl(site, locale, path, "")
             : "",
-        model: label(row.model),
-        liveTranslations: languages.flatMap((code) => {
+        model: modelLabel(row.model, translations),
+        shared: state(scopes.get(sharedScope)),
+        liveTranslations: site.locales.flatMap((code) => {
           const scope = scopes.get(code);
           return scope?.liveRevision && scope.revision !== null
             ? [{ code, name: names.get(code)!, revision: scope.revision }]
             : [];
         }),
-        languages: languages.map((code) => ({
+        languages: site.locales.map((code) => ({
+          status: state(scopes.get(code)),
           code,
           name: names.get(code)!,
         })),
@@ -406,7 +414,7 @@ function Workspace({
       };
     }).sort((a, b) => collator.compare(a.title, b.title));
     return { linkTargets: [], selected: null, documentRows };
-  }, [catalog, collection, collections, entry, locale, pageNames, t, uiLanguage]);
+  }, [catalog, collection, collections, entry, locale, pageNames, t, translations, uiLanguage]);
 
   const signIn = (
     <SignIn
@@ -534,7 +542,7 @@ function Workspace({
           {entry ? (
             <DocumentEditor
               linkTargets={listing.linkTargets}
-              fieldTranslations={fieldTranslations?.[uiLanguage]}
+              fieldTranslations={translations}
               view={view}
               setView={(tab) => navigate(kind, entry.id, locale, tab)}
               pageName={listing.selected?.pageName}
@@ -591,6 +599,7 @@ function Workspace({
               kind={kind}
               locale={locale}
               data={listing.documentRows}
+              showModel={kind === "posts" && postModels.length > 1}
               onOpen={(id, view) => {
                 navigate(kind, id, locale, view);
               }}
@@ -610,7 +619,7 @@ function Workspace({
                           <DropdownMenuLabel>{t("Post type")}</DropdownMenuLabel>
                           {postModels.map((model) => (
                             <DropdownMenuItem key={model} onClick={() => create(model)}>
-                              {label(model)}
+                              {modelLabel(model, translations)}
                             </DropdownMenuItem>
                           ))}
                         </DropdownMenuGroup>

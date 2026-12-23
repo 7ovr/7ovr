@@ -5,6 +5,27 @@ export const site = defineConfig({
   defaultLocale: "pl",
   reservedPaths: ["/blog", "/cms-preview"],
   posts: {
+    note: {
+      title: { type: "text", localized: true, required: true },
+      details: {
+        type: "group",
+        localized: true,
+        section: "Byline",
+        fields: {
+          author: { type: "text", label: "Author name", help: "Use the full name." },
+          category: {
+            type: "select",
+            label: "Category",
+            options: [
+              { label: "Update", value: "update" },
+              { label: "Report", value: "report" },
+            ],
+          },
+          reference: { type: "text", label: "ID" },
+        },
+      },
+      credit: { type: "text", localized: false, label: "Credit" },
+    },
     article: {
       title: { type: "text", localized: true, required: true },
       cover: { type: "image", localized: true, section: "Story" },
@@ -20,6 +41,7 @@ export const site = defineConfig({
       },
       seoTitle: { type: "text", localized: true },
       seoDescription: { type: "text", localized: true },
+      seoImage: { type: "image", localized: true },
     },
   },
   pages: {

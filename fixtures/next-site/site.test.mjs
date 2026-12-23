@@ -190,7 +190,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
       operation: "save",
       scope,
       revision: 2,
-      snapshot: { path: "/", content: { title: "Nowa oferta" } },
+      snapshot: { path: "/", content: { title: "Nowa oferta", seoTitle: "   " } },
     };
     assert.equal((await post("/api/cms/edit", save)).status, 401);
     const login = await post("/api/cms/auth/password", { password });
@@ -212,6 +212,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
     );
     assert.equal(published.status, 200);
     await heading("/", "pl", "Nowa oferta");
+    assert.ok((await markup("/")).includes("<title>Nowa oferta</title>"));
     assert.ok((await markup("/blog")).includes('<a href="/">Nowa oferta</a>'));
     await heading("/en", "en", "Welcome");
     async function markup(path) {
