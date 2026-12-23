@@ -20,6 +20,7 @@ const site = z.custom<SiteConfig>((input) => {
   }
 });
 const catalog = z.object({
+  draftRecovery: z.boolean().optional(),
   site,
   entries: z.array(
     z.object({

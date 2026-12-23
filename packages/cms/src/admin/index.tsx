@@ -1,4 +1,5 @@
 "use client";
+import { clearRecovery, onCmsSignOut, notifyCmsSignOut } from "@7ovr/ui/cms-session";
 import { responses } from "@/admin/responses";
 import { TableToolbarActions } from "@7ovr/ui/table-toolbar";
 import { maxPasswordLength } from "@7ovr/core/limits";
@@ -269,8 +270,34 @@ function Workspace({
     return () => window.removeEventListener("popstate", onPop);
   }, [catalog, dirty, busy, entryId, locale]);
 
+  useEffect(() => {
+    if (!catalog?.draftRecovery) return;
+    if (!entryId) clearRecovery();
+    const reset = () => {
+      setLogin(true);
+      setCatalog(null);
+      setDirty(false);
+      setLeaving(null);
+      setError("");
+    };
+    const stop = onCmsSignOut(reset);
+    function onReturn(event: PageTransitionEvent) {
+      if (!event.persisted) return;
+      clearRecovery();
+      reset();
+      refresh()
+        .then(() => setLogin(false))
+        .catch(report);
+    }
+    window.addEventListener("pageshow", onReturn);
+    return () => {
+      stop();
+      window.removeEventListener("pageshow", onReturn);
+    };
+  }, [catalog?.draftRecovery, entryId]);
   function report(e: unknown) {
     if (e instanceof RequestError && e.status === 401) {
+      clearRecovery();
       setLogin(true);
       setError(
         catalog && !login ? t("Your session expired. Sign in to continue editing.") : t(message(e)),
@@ -281,6 +308,7 @@ function Workspace({
   }
   async function refresh(restoreRoute = true) {
     const data = await api(responses.catalog, endpoint);
+    if (!data.draftRecovery) clearRecovery();
     setCatalog(data);
     if (restoreRoute) restoreLocation(data);
     return data;
@@ -427,6 +455,7 @@ function Workspace({
       onSubmit={(password) =>
         void run(async () => {
           await post(responses.signedIn, { password }, "/api/cms/auth/password");
+          clearRecovery();
           await refresh();
           setLogin(false);
           setSession((value) => value + 1);
@@ -494,6 +523,7 @@ function Workspace({
                   () =>
                     void run(async () => {
                       await post(responses.signedOut, {}, "/api/cms/auth/sign-out");
+                      notifyCmsSignOut();
                       changeList(defaultList, true);
                       setCatalog(null);
                       setLogin(true);
@@ -547,6 +577,7 @@ function Workspace({
               setView={(tab) => navigate(kind, entry.id, locale, tab)}
               pageName={listing.selected?.pageName}
               key={entry.id}
+              recoveryEnabled={catalog.draftRecovery === true && !login}
               session={session}
               previewPath={preview}
               row={entry}

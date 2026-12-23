@@ -49,7 +49,7 @@
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
-    "@7ovr/core": "0.0.2",
+    "@7ovr/core": "0.0.3",
     "@7ovr/ui": "0.0.3",
     "lucide-react": "^1.83.0",
     "zod": "^4.6.7"

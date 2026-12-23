@@ -1,4 +1,5 @@
 "use client";
+import { notifyCmsSignOut } from "@7ovr/ui/cms-session";
 import type { AdminBrand } from "@7ovr/ui/brand";
 import { maxPasswordLength } from "@7ovr/core/limits";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -412,6 +413,7 @@ function Inbox({
               onSignOut={() =>
                 void run(async () => {
                   await signOut(mode);
+                  if (mode === "cms") notifyCmsSignOut();
                   navigate(initial, true);
                   clear();
                 })

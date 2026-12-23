@@ -5,7 +5,11 @@ import { createCrm } from "@7ovr/crm";
 import { site } from "./site.mjs";
 
 const pool = connect(process.env.DATABASE_URL);
-export const editor = createCms(site, { pool, publicationCache: process.env.FIXTURE_CACHE });
+export const editor = createCms(site, {
+  pool,
+  draftRecovery: true,
+  publicationCache: process.env.FIXTURE_CACHE,
+});
 export const crm = createCrm(
   {
     newsletter: {

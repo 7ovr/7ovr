@@ -1,4 +1,19 @@
 export const polish = {
+  "Recover edits after a refresh": "Odzyskuj zmiany po odświeżeniu",
+  "This tab and sign-in only, for up to 15 minutes.":
+    "Tylko w tej karcie i bieżącej sesji, maksymalnie przez 15 minut.",
+  "Restore unsaved changes?": "Przywrócić niezapisane zmiany?",
+  "This tab has unsaved edits from before the refresh. Restore them to review alongside the latest draft. Nothing will be saved or published automatically.":
+    "W tej karcie są niezapisane zmiany sprzed odświeżenia. Przywróć je, aby porównać je z najnowszym szkicem. Nic nie zostanie automatycznie zapisane ani opublikowane.",
+  Discard: "Odrzuć",
+  "Recovery unavailable. Save your changes before refreshing.":
+    "Odzyskiwanie jest niedostępne. Zapisz zmiany przed odświeżeniem.",
+  "The recovery copy has expired or belongs to a different sign-in.":
+    "Kopia wygasła lub pochodzi z innej sesji.",
+  "The saved draft no longer matches this recovery copy.":
+    "Zapisany szkic nie odpowiada już tej kopii.",
+  "An image is unavailable. Replace or remove it before saving.":
+    "Obraz jest niedostępny. Zastąp go lub usuń przed zapisaniem.",
   "Search by filename": "Szukaj po nazwie pliku",
   "No matching images": "Brak pasujących obrazów",
   "Try another filename.": "Spróbuj innej nazwy pliku.",

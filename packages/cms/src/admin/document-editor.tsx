@@ -1,4 +1,6 @@
 ﻿"use client";
+import { Checkbox } from "@7ovr/ui/checkbox";
+import { useDraftRecovery } from "@/admin/use-draft-recovery";
 import { responses } from "@/admin/responses";
 import { useAdminLanguage } from "@/admin/i18n";
 import { WarningAlert } from "@7ovr/ui/alert";
@@ -85,6 +87,7 @@ export interface DocumentEditorProps {
   setView: (view: DocumentView) => void;
   pageName: string | undefined;
   session: number;
+  recoveryEnabled: boolean;
   row: Row;
   site: SiteConfig;
   scopes: ReadonlyMap<string, Row>;
@@ -274,6 +277,7 @@ function ScopeEditor(props: ScopeEditorProps) {
   const [pendingPath, setPendingPath] = useState("");
   const [publishScope, setPublishScope] = useState<ScopeKey | null>(null);
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState("");
   const [notice, setNotice] = useState("");
   const [conflict, setConflict] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
@@ -373,6 +377,19 @@ function ScopeEditor(props: ScopeEditorProps) {
   const localDirty = localChanges.length > 0;
   const sharedDirty = sharedChanges.length > 0;
   const dirty = localDirty || sharedDirty;
+  const recoveryScope = useMemo(
+    () =>
+      props.recoveryEnabled
+        ? JSON.stringify([row.kind, row.model, row.id, locale, site[row.kind]?.[row.model]])
+        : "",
+    [props.recoveryEnabled, row.kind, row.model, row.id, locale, site],
+  );
+  const recovery = useDraftRecovery(
+    props.recoveryEnabled,
+    recoveryScope,
+    baseline,
+    dirty && !differences.length ? drafts : null,
+  );
   useEffect(() => props.setDirty(dirty), [dirty]);
   useEffect(() => () => props.setDirty(false), []);
 
@@ -457,6 +474,8 @@ function ScopeEditor(props: ScopeEditorProps) {
     try {
       await action();
     } catch (error) {
+      if (recovery.pending && !(error instanceof RequestError && error.status === 401))
+        setRestoreError(message(error));
       const fieldError = fieldErrorFor(error);
       if (fieldError) {
         setErrors((current) => ({ ...current, [fieldError[0]]: fieldError[1] }));
@@ -616,23 +635,41 @@ function ScopeEditor(props: ScopeEditorProps) {
     });
   }
 
-  function reconcile(keep: boolean) {
+  function reconcile(keep: boolean, restoring = false) {
     if (!drafts) return;
     const action = () =>
       void run("refresh", async () => {
-        const latest = { ...baseline },
-          merged = { ...drafts };
+        setRestoreError("");
+        const latest = { ...baseline };
+        for (const scope of ["local", "shared"] as const) {
+          if (baseline[scope])
+            latest[scope] = normalized(
+              (await api(responses.draft, endpoint + "?view=draft&" + queryFor(scope))) ??
+                emptyDraft,
+            );
+        }
+        const recovered = restoring ? await recovery.restore() : null;
+        if (restoring && !recovered) return;
+        const base = recovered?.baseline ?? baseline;
+        const mine = recovered?.drafts ?? drafts;
+        const merged = { ...drafts };
         const overlaps: (Difference & { scope: ScopeKey })[] = [];
         for (const scope of ["local", "shared"] as const) {
-          if (!drafts[scope] || !baseline[scope]) continue;
-          const remote = normalized(
-            (await api(responses.draft, endpoint + "?view=draft&" + queryFor(scope))) ?? emptyDraft,
-          );
-          latest[scope] = remote;
-          const result = mergeDraft(baseline[scope]!, drafts[scope]!, remote, fields);
+          const remote = latest[scope];
+          if (!remote) continue;
+          if (
+            !base[scope] ||
+            !mine[scope] ||
+            (recovered && base[scope].revision > remote.revision)
+          ) {
+            recovery.discard();
+            throw new RequestError("The saved draft no longer matches this recovery copy.", 400);
+          }
+          const result = mergeDraft(base[scope], mine[scope], remote, fields);
           merged[scope] = keep ? result.merged : remote;
           if (keep) overlaps.push(...result.differences.map((d) => ({ ...d, scope })));
         }
+        if (restoring) recovery.accepted();
         setBaseline(latest);
         setDrafts(merged);
         setDifferences(overlaps);
@@ -701,7 +738,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     );
   }
 
-  const loading = !drafts;
+  const loading = !drafts || recovery.checking;
   const local = drafts?.local ?? {
     ...emptyDraft,
     revision: rowFor(locale)?.revision ?? 0,
@@ -729,18 +766,20 @@ function ScopeEditor(props: ScopeEditorProps) {
               : t("Not saved yet"));
   const statusTone =
     Object.keys(errors).length > 0 ? "bg-destructive" : dirty ? "bg-warning" : "bg-success";
-  const blocked = loading || conflict || differences.length > 0;
+  const blocked = loading || recovery.pending || conflict || differences.length > 0;
   const documentActions = [
     ...(dirty ? [{ label: t("Discard changes"), icon: Undo2Icon, run: discard }] : []),
     ...(row.kind === "posts" && rowFor(locale)?.liveRevision
       ? [{ label: t("Unpublish {{language}}", { language }), icon: EyeOffIcon, run: unpublish }]
       : []),
   ];
-  const editLocked = loading || (props.busy && pending !== "upload") || differences.length > 0;
+  const editLocked =
+    loading || recovery.pending || (props.busy && pending !== "upload") || differences.length > 0;
   const saveStatus = (
     <Badge
       role="status"
       data-loading={loading || undefined}
+      data-recovery-ready={recovery.ready || undefined}
       variant="secondary"
       className="cms-save-status gap-1.5 font-normal"
     >
@@ -963,6 +1002,26 @@ function ScopeEditor(props: ScopeEditorProps) {
         </div>
       </div>
       <div className="flex min-w-0 flex-col gap-4 xl:min-h-0 xl:flex-1">
+        {props.recoveryEnabled && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-2 text-sm">
+            <label className="inline-flex min-h-9 cursor-pointer items-center gap-2">
+              <Checkbox
+                checked={recovery.active}
+                disabled={loading || props.busy || recovery.pending}
+                onCheckedChange={(checked) => (checked ? recovery.enable() : recovery.discard())}
+              />
+              {t("Recover edits after a refresh")}
+            </label>
+            <span className="text-muted-foreground">
+              {t("This tab and sign-in only, for up to 15 minutes.")}
+            </span>
+            {(recovery.unavailable || (recovery.active && differences.length > 0)) && (
+              <span role="alert" className="text-destructive">
+                {t("Recovery unavailable. Save your changes before refreshing.")}
+              </span>
+            )}
+          </div>
+        )}
         {conflict && (
           <WarningAlert
             title={t("Another editor changed this draft.")}
@@ -1136,6 +1195,35 @@ function ScopeEditor(props: ScopeEditorProps) {
           />
         </TabsContent>
       </div>
+      <AlertDialog open={props.recoveryEnabled && recovery.pending && !!drafts}>
+        <AlertDialogContent initialFocus={() => document.getElementById("cms-restore-edits")}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("Restore unsaved changes?")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t(
+                "This tab has unsaved edits from before the refresh. Restore them to review alongside the latest draft. Nothing will be saved or published automatically.",
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {recovery.pending && restoreError && (
+            <p role="alert" className="text-sm text-destructive">
+              {t(restoreError)}
+            </p>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogAction variant="secondary" disabled={props.busy} onClick={recovery.discard}>
+              {t("Discard")}
+            </AlertDialogAction>
+            <AlertDialogAction
+              id="cms-restore-edits"
+              disabled={props.busy}
+              onClick={() => reconcile(true, true)}
+            >
+              {t("Restore")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={pathDialogOpen} onOpenChange={setPathDialogOpen}>
         <AlertDialogContent
           role="dialog"

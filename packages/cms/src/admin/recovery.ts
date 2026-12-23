@@ -1,0 +1,66 @@
+import { z } from "zod";
+import { post } from "@/admin/client";
+import { responses } from "@/admin/responses";
+
+const lifetime = 15 * 60 * 1000;
+const maxBytes = 1024 * 1024;
+const pair = z.object({ local: responses.draft, shared: responses.draft });
+const snapshot = z.object({ baseline: pair, drafts: pair, expiresAt: z.int() });
+const credentials = z.object({ key: z.string(), expiresAt: z.int() });
+const encoder = new TextEncoder();
+export type RecoveryData = Omit<z.infer<typeof snapshot>, "expiresAt">;
+export type RecoverySession = Awaited<ReturnType<typeof recoverySession>>;
+
+function decode(value: string) {
+  return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
+}
+
+function encode(bytes: Uint8Array) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 8192)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(binary);
+}
+
+export async function recoverySession() {
+  const { key, expiresAt } = await post(credentials, {}, "/api/cms/auth/recovery-key");
+  return {
+    key: await crypto.subtle.importKey("raw", decode(key), "AES-GCM", false, [
+      "encrypt",
+      "decrypt",
+    ]),
+    expiresAt,
+  };
+}
+
+export async function sealRecovery(session: RecoverySession, scope: string, data: RecoveryData) {
+  const expiresAt = Math.min(Date.now() + lifetime, session.expiresAt);
+  const bytes = encoder.encode(JSON.stringify({ ...data, expiresAt }));
+  if (bytes.length > maxBytes || expiresAt <= Date.now()) throw new Error("Recovery unavailable");
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const result = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: encoder.encode(scope) },
+    session.key,
+    bytes,
+  );
+  return { value: encode(iv) + encode(new Uint8Array(result)), expiresAt };
+}
+
+export async function openRecovery(session: RecoverySession, scope: string, value: string) {
+  if (value.length > 2 * maxBytes) return null;
+  try {
+    const bytes = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: decode(value.slice(0, 16)), additionalData: encoder.encode(scope) },
+      session.key,
+      decode(value.slice(16)),
+    );
+    const data = snapshot.parse(JSON.parse(new TextDecoder().decode(bytes)));
+    if (data.expiresAt <= Date.now() || data.expiresAt > session.expiresAt || !data.baseline.local)
+      return null;
+    for (const key of ["local", "shared"] as const)
+      if (data.baseline[key]?.revision !== data.drafts[key]?.revision) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}

@@ -17,11 +17,11 @@ Use `--tag next` for prereleases. The CMS-only prerelease command checks both ex
 
 ## Shared Admin Preferences Preview
 
-The workspace targets UI 0.0.3, CMS 0.0.4, CRM 0.0.3 and Analytics 0.0.2. Core stays on 0.0.2. Publish matching previews together so that all panels use one preference context.
+The workspace targets Core 0.0.3, UI 0.0.3, CMS 0.0.4, CRM 0.0.3 and Analytics 0.0.2. Publish matching previews together so that all panels use one preference context.
 
-1. Start from the tested `develop` commit. Pack the four packages and unpack each archive into its own temporary directory. Append the same `-next.<timestamp>.g<commit>` suffix to each workspace version in those copies.
-2. Set the exact `@7ovr/ui` dependency in all three temporary product manifests to the new UI preview. Repack with `npm pack --ignore-scripts`. Verify the four archives together in a fresh consumer and rehearse each with `npm publish <archive> --access public --tag next --dry-run`.
-3. Publish the tested UI archive first with `--access public --tag next`. Verify the published version before publishing the three dependent archives with the same flags. Check all four `next` tags and confirm that `latest` stayed unchanged.
+1. Start from the tested `develop` commit. Pack the five packages and unpack each archive into its own temporary directory. Append the same `-next.<timestamp>.g<commit>` suffix to each workspace version in those copies.
+2. Set the exact `@7ovr/core` and `@7ovr/ui` dependencies in all three temporary product manifests to the matching previews. Repack with `npm pack --ignore-scripts`. Verify the five archives together in a fresh consumer and rehearse each with `npm publish <archive> --access public --tag next --dry-run`.
+3. Publish the tested Core and UI archives first with `--access public --tag next`. Verify both versions before publishing the three dependent archives with the same flags. Check all five `next` tags and confirm that `latest` stayed unchanged.
 4. Install the matching versions in a test site. Check that `npm ls @7ovr/ui` resolves a single version. Verify loading, sign-in and navigation with both a saved preference and a fresh browser.
 
 ## Previous Stable Releases

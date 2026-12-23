@@ -1,4 +1,5 @@
 "use client";
+import { notifyCmsSignOut } from "@7ovr/ui/cms-session";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   CalendarRangeIcon,
@@ -250,6 +251,7 @@ function Dashboard({
             onSignOut={() =>
               void run(async () => {
                 await signOut(mode);
+                if (mode === "cms") notifyCmsSignOut();
                 navigate(initial, true);
                 setData(undefined);
                 setLogin(true);

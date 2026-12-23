@@ -27,3 +27,13 @@ For custom refresh handlers, `await store.pendingRefreshToken(scope)` returns `u
 ## Recover an Edit
 
 If two editors save changes to the same draft, the editor keeps independent edits and asks which value to keep where they overlap. If your session expires, sign in again in the same tab to keep your pending edits.
+
+### Optional refresh recovery
+
+The site developer can enable the option with `createCms(site, { draftRecovery: true })` or the same option on `openEditor`. It is off by default. Keep the CMS auth route available for POST requests and exclude it from caches and response logging.
+
+Select **Recover edits after a refresh** in the document. The option applies to this tab, entry, content language and shared fields. After refreshing, choose **Restore** to review changes against the latest saved draft, or **Discard** to keep the saved version. **Save** and **Publish** remain manual. Preview still shows the saved draft.
+
+The editor prepares an encrypted copy in memory and uses session storage when the page unloads. The copy expires 15 minutes after the last edit or when the sign-in ends, whichever comes first. The CMS checks the active sign-in again on Restore. A new sign-in, even with the same site password, cannot restore an older session's copy. Signing out of the CMS or a panel sharing its sign-in clears recovery. Anyone using the still-signed-in tab can restore edits. Sign out before handing over a device.
+
+Save before leaving. Recovery depends on browser storage and encryption. Closing the tab, a crash, refreshing during encryption, unresolved conflicts or a copy over 1 MiB including the original draft can leave changes unrecoverable. Unsaved image references do not prevent media cleanup. Replace or remove unavailable images before saving.

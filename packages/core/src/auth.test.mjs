@@ -168,3 +168,53 @@ test(
     assert.equal((await login(auth("other"), "other", JSON.stringify({ password }))).status, 200);
   },
 );
+
+test(
+  "the optional CMS recovery key requires a live same-origin session and changes on sign-in",
+  { skip: !databaseUrl },
+  async (t) => {
+    const schema = "recovery_test_" + randomBytes(10).toString("hex");
+    const owner = connect(databaseUrl);
+    const url = new URL(databaseUrl);
+    url.searchParams.set("options", "-c search_path=" + schema);
+    const pool = connect(url.href);
+    t.after(async () => {
+      await pool.end();
+      try {
+        await owner.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+      } finally {
+        await owner.end();
+      }
+    });
+    await owner.query("CREATE SCHEMA " + schema);
+    await runMigrations(pool, "cms", [adminMigration("cms")]);
+    const options = { ...credentials, namespace: "cms" };
+    const auth = createAdminAuth(pool, { ...options, draftRecovery: true });
+    const endpoint = origin + "/api/cms/auth/recovery-key";
+    const request = (cookie = "", source = origin) =>
+      new Request(endpoint, { method: "POST", headers: { origin: source, cookie } });
+    assert.equal((await createAdminAuth(pool, options).handler(request())).status, 404);
+    assert.equal((await auth.handler(request())).status, 401);
+    assert.equal((await auth.handler(request("", "https://other.example.test"))).status, 403);
+    const signIn = async () => {
+      const result = await login(auth, "cms", JSON.stringify({ password }));
+      assert.equal(result.status, 200);
+      return result.headers
+        .getSetCookie()
+        .map((item) => item.split(";")[0])
+        .join("; ");
+    };
+    const cookie = await signIn();
+    const response = await auth.handler(request(cookie));
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    const result = await response.json();
+    assert.deepEqual(Object.keys(result).sort(), ["expiresAt", "key"]);
+    assert.ok(result.expiresAt > Date.now());
+    assert.equal(Buffer.from(result.key, "base64").length, 32);
+    assert.deepEqual(await (await auth.handler(request(cookie))).json(), result);
+    const next = await signIn();
+    assert.notEqual((await (await auth.handler(request(next))).json()).key, result.key);
+    await pool.query("DELETE FROM cms_session");
+    assert.equal((await auth.handler(request(cookie))).status, 401);
+  },
+);

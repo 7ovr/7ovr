@@ -700,6 +700,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     );
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByText("Draft saved", { exact: true }).waitFor();
+    await checkRecovery(page, origin, password);
     await checkTranslations(page, origin);
     await page.goto(origin + "/admin/pages?q=sample");
     await page.getByRole("searchbox").waitFor();
@@ -742,19 +743,19 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
   }
 }
 
+async function interfaceLanguage(page, polish) {
+  await page
+    .getByRole("button", { name: polish ? "Account settings" : "Ustawienia konta" })
+    .click();
+  await page
+    .getByRole("combobox", { name: polish ? "Interface language" : "Język panelu" })
+    .click();
+  await page.getByRole("option", { name: polish ? "Polish" : "Angielski", exact: true }).click();
+  await page.keyboard.press("Escape");
+}
 async function checkTranslations(page, origin) {
-  async function interfaceLanguage(polish) {
-    await page
-      .getByRole("button", { name: polish ? "Account settings" : "Ustawienia konta" })
-      .click();
-    await page
-      .getByRole("combobox", { name: polish ? "Interface language" : "Język panelu" })
-      .click();
-    await page.getByRole("option", { name: polish ? "Polish" : "Angielski", exact: true }).click();
-    await page.keyboard.press("Escape");
-  }
   await page.goto(origin + "/admin/posts?locale=en");
-  await interfaceLanguage(true);
+  await interfaceLanguage(page, true);
   await page.getByRole("button", { name: "Utwórz wpis" }).click();
   await page.getByRole("menuitem", { name: "Artykuł", exact: true }).waitFor();
   await page.getByRole("menuitem", { name: "Notatka", exact: true }).click();
@@ -786,7 +787,7 @@ async function checkTranslations(page, origin) {
     if (process.env.CMS_SCREENSHOTS)
       await page.screenshot({ path: process.env.CMS_SCREENSHOTS + "/fields-pl-" + width + ".png" });
   }
-  await interfaceLanguage(false);
+  await interfaceLanguage(page, false);
   await page.getByRole("heading", { name: "Untitled note", level: 1 }).waitFor();
   await page.getByRole("heading", { name: "Byline", exact: true }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("locale"), "en");
@@ -808,7 +809,7 @@ async function checkTranslations(page, origin) {
     .getByRole("navigation", { name: "Collections" })
     .getByRole("link", { name: "Posts", exact: true })
     .click();
-  await interfaceLanguage(true);
+  await interfaceLanguage(page, true);
   const note = page.locator("tbody tr").filter({ hasText: "Bez tytułu (notatka)" });
   await page
     .locator("tbody tr")
@@ -821,7 +822,7 @@ async function checkTranslations(page, origin) {
   assert.equal(await note.getByText(/Brak tytułu/).count(), 0);
   for (const lang of ["pl", "en"]) {
     if (lang === "en") {
-      await interfaceLanguage(false);
+      await interfaceLanguage(page, false);
       await page.getByText("English · Draft", { exact: true }).first().waitFor();
     }
     for (const theme of ["light", "dark"]) {
@@ -864,4 +865,144 @@ async function checkTranslations(page, origin) {
   if (process.env.CMS_SCREENSHOTS)
     await page.screenshot({ path: process.env.CMS_SCREENSHOTS + "/languages.png" });
   await page.keyboard.press("Escape");
+}
+
+async function checkRecovery(page, origin, password) {
+  const title = page.getByRole("textbox", { name: "Title", exact: true });
+  const credit = page.getByLabel("Credit", { exact: true });
+  const toggle = page.getByRole("checkbox", { name: "Recover edits after a refresh" });
+  const prompt = page.getByRole("alertdialog", { name: "Restore unsaved changes?" });
+  const ready = page.locator('[data-recovery-ready="true"]').first();
+  const saved = "Draft across login";
+  const slot = "7ovr:cms:recovery:v1";
+  const readCopy = () => page.evaluate((name) => sessionStorage.getItem(name), slot);
+  const allowRefresh = (dialog) => dialog.accept();
+  page.on("dialog", allowRefresh);
+  async function enable() {
+    await toggle.click();
+    await toggle.and(page.locator('[aria-checked="true"]')).waitFor();
+    assert.ok(await toggle.isChecked());
+  }
+  async function savedOnly() {
+    await page.getByText("All changes saved", { exact: true }).first().waitFor();
+    assert.equal(await title.inputValue(), saved);
+    assert.equal(await prompt.count(), 0);
+    assert.equal(await readCopy(), null);
+  }
+  try {
+    assert.equal(await toggle.isChecked(), false);
+    await title.fill("Opted out");
+    await page.reload();
+    await savedOnly();
+    await enable();
+    await title.fill("My unsaved title");
+    await credit.fill("My shared edit");
+    await ready.waitFor();
+    assert.equal(await readCopy(), null);
+    const opened = page.waitForEvent("popup");
+    await page.evaluate(() => void window.open(location.href));
+    const other = await opened;
+    const otherTitle = other.getByRole("textbox", { name: "Title", exact: true });
+    await other.getByText("All changes saved", { exact: true }).first().waitFor();
+    assert.equal(await otherTitle.inputValue(), saved);
+    assert.equal(await other.getByRole("alertdialog").count(), 0);
+    await otherTitle.fill("Another editor");
+    await other.getByRole("button", { name: "Save", exact: true }).click();
+    await other.getByText("Draft saved", { exact: true }).waitFor();
+    await other.close();
+    await page.reload();
+    await prompt.waitFor();
+    assert.equal(await readCopy(), null);
+    if (process.env.CMS_SCREENSHOTS)
+      await page.screenshot({ path: process.env.CMS_SCREENSHOTS + "/recovery.png" });
+    await page.waitForFunction(() => document.activeElement?.textContent === "Restore");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Keep mine" }).waitFor();
+    assert.ok(await page.getByRole("button", { name: "Save", exact: true }).isDisabled());
+    await page.getByRole("button", { name: "Keep mine" }).click();
+    assert.equal(await title.inputValue(), "My unsaved title");
+    assert.equal(await credit.inputValue(), "My shared edit");
+    const id = new URL(page.url()).searchParams.get("entry");
+    const draft = await page.request.get(
+      origin + "/api/cms/edit?view=draft&entryId=" + id + "&locale=en",
+    );
+    assert.equal((await draft.json()).content.title, "Another editor");
+    await title.fill(saved);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByText("Draft saved", { exact: true }).waitFor();
+    await page.reload();
+    await savedOnly();
+    await enable();
+    await title.fill("Remove me");
+    await ready.waitFor();
+    await interfaceLanguage(page, true);
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.reload();
+    const polish = page.getByRole("alertdialog", { name: "Przywrócić niezapisane zmiany?" });
+    await polish.waitFor();
+    await page.waitForFunction(() => document.activeElement?.textContent === "Przywróć");
+    if (process.env.CMS_SCREENSHOTS)
+      await page.screenshot({ path: process.env.CMS_SCREENSHOTS + "/recovery-mobile.png" });
+    assert.ok(await polish.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await polish.getByRole("button", { name: "Odrzuć" }).press("Enter");
+    await polish.waitFor({ state: "hidden" });
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await interfaceLanguage(page, false);
+    await toggle.waitFor();
+    await page.reload();
+    await savedOnly();
+    await page.evaluate((name) => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === name) throw new DOMException("Full", "QuotaExceededError");
+        return set.call(this, key, value);
+      };
+    }, slot);
+    await toggle.click();
+    await page.getByText(/Recovery unavailable/).waitFor();
+    await title.fill("Can still edit");
+    await page.reload();
+    await savedOnly();
+    await enable();
+    await title.fill("Old login");
+    await ready.waitFor();
+    async function replaceSession() {
+      await page.context().clearCookies();
+      const login = await page.request.post(origin + "/api/cms/auth/password", {
+        headers: { origin },
+        data: { password },
+      });
+      assert.equal(login.status(), 200);
+    }
+    await replaceSession();
+    await page.reload();
+    await savedOnly();
+    await enable();
+    await title.fill("Changed session during prompt");
+    await ready.waitFor();
+    await page.reload();
+    await prompt.waitFor();
+    await replaceSession();
+    await prompt.getByRole("button", { name: "Restore" }).click();
+    await prompt.waitFor({ state: "hidden" });
+    await page.getByText(/belongs to a different sign-in/).waitFor();
+    await savedOnly();
+    for (const panel of ["inbox", "analytics", "pages"]) {
+      await enable();
+      await title.fill("Clear on sign-out");
+      await ready.waitFor();
+      const remote = await page.context().newPage();
+      await remote.goto(origin + "/admin/" + panel);
+      await remote.getByRole("button", { name: "Account settings" }).click();
+      await remote.getByRole("button", { name: "Sign out" }).click();
+      await page.getByLabel("Password").waitFor();
+      await remote.close();
+      assert.equal(await readCopy(), null);
+      await page.getByLabel("Password").fill(password);
+      await page.getByRole("button", { name: "Sign in" }).click();
+      await savedOnly();
+    }
+  } finally {
+    page.off("dialog", allowRefresh);
+  }
 }

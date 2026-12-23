@@ -4,6 +4,7 @@ import type { openStore } from "@/postgres/index";
 
 export type Row = Awaited<ReturnType<ReturnType<typeof openStore>["listEntries"]>>[number];
 export type Catalog = {
+  draftRecovery?: boolean | undefined;
   site: SiteConfig;
   entries: Row[];
   pendingRefreshes: Awaited<ReturnType<ReturnType<typeof openStore>["listPendingRefreshes"]>>;
@@ -21,6 +22,8 @@ export class RequestError extends Error {
   }
 }
 function requestMessage(status: number, url: string, detail: unknown) {
+  if (status === 422 && detail === "Unknown or incomplete image upload")
+    return "An image is unavailable. Replace or remove it before saving.";
   if (status === 503 && detail === "editor_not_configured")
     return "Run npx cms-credentials and set CMS_ADMIN_PASSWORD_HASH and BETTER_AUTH_SECRET.";
   if (status >= 500) return "The CMS is temporarily unavailable. Try again in a moment.";

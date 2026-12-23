@@ -71,7 +71,10 @@ async function limitPasswordAttempts(
   );
 }
 
-export function createAdminAuth(pool: Pool, options: AdminCredentials & { namespace: string }) {
+export function createAdminAuth(
+  pool: Pool,
+  options: AdminCredentials & { namespace: string; draftRecovery?: boolean },
+) {
   const { namespace, origin, passwordHash, secret } = options;
   validateNamespace(namespace);
   openDatabase(pool);
@@ -151,6 +154,24 @@ export function createAdminAuth(pool: Pool, options: AdminCredentials & { namesp
         throw error;
       }
       const path = new URL(request.url).pathname;
+      if (
+        namespace === "cms" &&
+        options.draftRecovery === true &&
+        request.method === "POST" &&
+        path === basePath + "/recovery-key"
+      ) {
+        const session = await auth.api.getSession({ headers: request.headers });
+        if (session?.user.id !== "site-editor") return denied(401);
+        const key = createHmac("sha256", sessionSecret)
+          .update(JSON.stringify(["cms-recovery-v1", origin, session.session.id]))
+          .digest("base64");
+        return Response.json(
+          { key, expiresAt: session.session.expiresAt.getTime() },
+          {
+            headers: { "cache-control": "private, no-store" },
+          },
+        );
+      }
       const allowed =
         (request.method === "POST" &&
           [basePath + "/password", basePath + "/sign-out"].includes(path)) ||

@@ -188,7 +188,7 @@ importers:
   packages/analytics:
     dependencies:
       '@7ovr/core':
-        specifier: 0.0.2
+        specifier: 0.0.3
         version: link:../core
       '@7ovr/ui':
         specifier: 0.0.3
@@ -234,7 +234,7 @@ importers:
   packages/cms:
     dependencies:
       '@7ovr/core':
-        specifier: 0.0.2
+        specifier: 0.0.3
         version: link:../core
       '@7ovr/ui':
         specifier: 0.0.3
@@ -362,7 +362,7 @@ importers:
   packages/crm:
     dependencies:
       '@7ovr/core':
-        specifier: 0.0.2
+        specifier: 0.0.3
         version: link:../core
       '@7ovr/ui':
         specifier: 0.0.3
