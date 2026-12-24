@@ -90,6 +90,7 @@ export async function checkPublication(origin, password) {
     };
     await page.route("**/api/cms/auth/get-session", delayedSession);
     await heading.click();
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
     await button("Mobile").click();
     assert.equal(await button("Mobile").getAttribute("aria-pressed"), "true");
     await button("Fit to width").click();
@@ -120,6 +121,19 @@ export async function checkPublication(origin, password) {
     await page.waitForFunction(() => document.activeElement?.id === "cms-field-title");
     await page.unroute("**/api/cms/auth/get-session", delayedSession);
     assert.equal(sessionReads, 0);
+    await page.getByRole("tab", { name: "Preview", exact: true }).click();
+    await heading.click();
+    const verified = page.waitForResponse((r) => r.url().endsWith("/api/cms/auth/get-session"));
+    await page.evaluate(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      Object.defineProperty(document, "hasFocus", { configurable: true, value: () => false });
+      document.querySelector("iframe").contentWindow.dispatchEvent(new Event("blur"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      delete document.hasFocus;
+      window.dispatchEvent(new Event("focus"));
+    });
+    assert.equal((await verified).status(), 200);
+    await page.getByRole("tab", { name: "Content", exact: true }).click();
     const title = page.getByRole("textbox", { name: "Title", exact: true });
     await title.fill("   ");
     await page.getByRole("button", { name: /Title.*Required to publish/ }).click();

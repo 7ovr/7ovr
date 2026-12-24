@@ -61,13 +61,27 @@ export function onSignOut(
   const local = (event: Event) => receive((event as CustomEvent).detail);
   let away = false;
   let blurTimer: ReturnType<typeof setTimeout> | undefined;
+  let frameWatch: AbortController | undefined;
   const blur = () => {
     clearTimeout(blurTimer);
     blurTimer = setTimeout(() => {
-      if (!document.hasFocus()) away = true;
+      if (!document.hasFocus()) {
+        away = true;
+        return;
+      }
+      const focused = document.activeElement;
+      if (focused?.tagName !== "IFRAME") return;
+      const frame = (focused as HTMLIFrameElement).contentDocument?.defaultView;
+      if (!frame) return;
+      frameWatch?.abort();
+      frameWatch = new AbortController();
+      const { signal } = frameWatch;
+      frame.addEventListener("blur", blur, { signal });
+      frame.addEventListener("focus", check, { signal });
     }, 0);
   };
-  const check = () => {
+  const check = (event: Event) => {
+    if (event.target === window) frameWatch?.abort();
     clearTimeout(blurTimer);
     if (document.visibilityState === "hidden") {
       away = true;
@@ -93,6 +107,7 @@ export function onSignOut(
   }
   return () => {
     clearTimeout(blurTimer);
+    frameWatch?.abort();
     channel?.close();
     if (typeof window === "undefined") return;
     window.removeEventListener("storage", storage);

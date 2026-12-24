@@ -23,11 +23,12 @@ export async function checkSignOut(origin, password, entryId) {
       });
       assert.equal(login.status(), 200);
     }
-    const open = async (path, init) => {
+    const open = async (path, init, checking = false) => {
       const tab = await context.newPage();
       if (init) await init(tab);
       await tab.goto(origin + "/admin/" + path);
-      await tab.getByRole("button", { name: "Account settings" }).waitFor();
+      if (checking) await tab.getByText("Checking your session…", { exact: true }).waitFor();
+      else await tab.getByRole("button", { name: "Account settings" }).waitFor();
       return tab;
     };
     async function signOut(tab) {
@@ -153,34 +154,52 @@ export async function checkSignOut(origin, password, entryId) {
     ]) {
       await signIn();
       let reads = 0;
-      const tab = await open(path, async (tab) => {
-        await tab.addInitScript(() => {
-          window.BroadcastChannel = undefined;
+      const releaseCheck = Promise.withResolvers();
+      const tab = await open(
+        path,
+        async (tab) => {
+          await tab.route(
+            "**/api/cms/auth/get-session",
+            async (route) => {
+              await releaseCheck.promise;
+              await route.abort().catch(() => {});
+            },
+            { times: 1 },
+          );
+          await tab.addInitScript(() => {
+            window.BroadcastChannel = undefined;
+          });
+          tab.on("request", (request) => {
+            if (new URL(request.url()).pathname === api && request.method() === "GET") reads++;
+          });
+          await tab.route(
+            (url) => url.pathname === api,
+            async (route) => {
+              const response = await route.fetch();
+              assert.equal(response.status(), 200);
+              await revoke();
+              await tab.evaluate(() =>
+                localStorage.setItem("7ovr:cms:sign-out", crypto.randomUUID()),
+              );
+              await route.fulfill({ response });
+            },
+            { times: 1 },
+          );
+        },
+        true,
+      );
+      try {
+        assert.equal(await tab.locator(".ovr-workspace").isVisible(), false);
+        await tab.evaluate(() => {
+          const key = "7ovr:cms:sign-out";
+          const newValue = localStorage.getItem(key);
+          window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+          window.dispatchEvent(new Event("focus"));
         });
-        tab.on("request", (request) => {
-          if (new URL(request.url()).pathname === api && request.method() === "GET") reads++;
-        });
-        await tab.route(
-          (url) => url.pathname === api,
-          async (route) => {
-            const response = await route.fetch();
-            assert.equal(response.status(), 200);
-            await revoke();
-            await tab.evaluate(() =>
-              localStorage.setItem("7ovr:cms:sign-out", crypto.randomUUID()),
-            );
-            await route.fulfill({ response });
-          },
-          { times: 1 },
-        );
-      });
-      await tab.evaluate(() => {
-        const key = "7ovr:cms:sign-out";
-        const newValue = localStorage.getItem(key);
-        window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
-        window.dispatchEvent(new Event("focus"));
-      });
-      await tab.getByLabel("Password").waitFor();
+        await tab.getByLabel("Password").waitFor();
+      } finally {
+        releaseCheck.resolve();
+      }
       assert.equal(await tab.locator(".ovr-workspace").count(), 0);
       assert.equal(reads, 2, path);
       await tab.route(
