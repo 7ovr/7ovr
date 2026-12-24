@@ -1,4 +1,26 @@
 export const polish = {
+  "Before publishing": "Przed publikacją",
+  "View live page": "Zobacz opublikowaną stronę",
+  "Only shared fields will be published.": "Opublikowane zostaną tylko pola wspólne.",
+  "Checking publication…": "Sprawdzanie zmian…",
+  "Live translations affected: {{languages}}":
+    "Zmiany obejmą opublikowane wersje językowe: {{languages}}",
+  "No translations are live yet. Future translations will use these values.":
+    "Żadna wersja językowa nie jest jeszcze opublikowana. Te wartości pojawią się po publikacji tłumaczenia.",
+  "Unpublished shared edits will stay in the draft.":
+    "Nieopublikowane zmiany w polach wspólnych pozostaną w szkicu.",
+  "Changes since publication": "Zmiany od ostatniej publikacji",
+  "First publication": "Pierwsza publikacja",
+  "No field changes.": "Brak zmian w polach.",
+  "Publish the required shared fields first.": "Najpierw opublikuj wymagane pola wspólne.",
+  "These internal links are unavailable in the listed languages.":
+    "Te linki wewnętrzne są niedostępne we wskazanych językach.",
+  "Shared fields changed. Review the publication again.":
+    "Pola wspólne się zmieniły. Sprawdź ponownie zmiany przed publikacją.",
+  "Published translations changed. Review the publication again.":
+    "Lista opublikowanych tłumaczeń się zmieniła. Sprawdź ponownie zmiany przed publikacją.",
+  "Preview uses published shared fields. Publish shared edits separately to show them here.":
+    "Podgląd uwzględnia opublikowane pola wspólne. Aby zobaczyć tutaj zmiany tych pól, opublikuj je osobno.",
   "Dismiss recovery notice": "Zamknij komunikat o odzyskiwaniu",
   "All statuses": "Wszystkie statusy",
   "Translation status": "Status tłumaczenia",
@@ -177,7 +199,9 @@ export const polish = {
   "Fix the highlighted fields.": "Popraw zaznaczone pola.",
   "Fill in the highlighted fields to publish.": "Uzupełnij zaznaczone pola przed publikacją.",
   "Draft saved": "Zapisano szkic",
-  "Shared fields published to every language": "Opublikowano wspólne pola we wszystkich językach",
+  "Shared fields published to all live translations":
+    "Opublikowano pola wspólne we wszystkich opublikowanych tłumaczeniach",
+  "Shared fields published": "Opublikowano pola wspólne",
   "Changes discarded": "Odrzucono zmiany",
   "Latest draft loaded. Review your edits.": "Wczytano najnowszy szkic. Sprawdź swoje zmiany.",
   "Latest draft loaded.": "Wczytano najnowszy szkic.",

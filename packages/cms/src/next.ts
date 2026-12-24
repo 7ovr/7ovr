@@ -288,7 +288,9 @@ export function createCms<const C extends SiteConfig>(
         headers: await headers(),
       });
       try {
-        const snapshot = await (await editor()).readPreviewDocument(request, { entryId, locale });
+        const snapshot = await (
+          await editor()
+        ).readPreviewDocument(request, { entryId, locale }, true);
         if (snapshot) return { ...snapshot, entryId, locale };
       } catch (error) {
         if (!(error instanceof EditorAccessError)) throw error;
@@ -296,6 +298,6 @@ export function createCms<const C extends SiteConfig>(
       return navigate({ status: 404 });
     },
     readPreview: async (request: Request, scope: Scope) =>
-      (await editor()).readPreview(request, scope),
+      (await editor()).readPreview(request, scope, true),
   };
 }

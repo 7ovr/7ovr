@@ -17,6 +17,7 @@ const fieldTranslations = {
     Update: "Aktualizacja",
     Report: "Raport",
     Credit: "Źródło",
+    "Related page": "Powiązana strona",
   },
 };
 

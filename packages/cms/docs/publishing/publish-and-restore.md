@@ -2,11 +2,21 @@
 
 ## Publish a Translation
 
-Select the language, edit its fields, and choose **Save** for a draft. Open **Preview** to check the saved draft in the site's layout. Choose **Publish** and confirm to make that translation live.
+Select the language, edit its fields, and choose **Save** for a draft. Open **Preview** to check the saved translation with the shared values visitors see today. Use **View live page** in Publication details to open the existing public URL in a new tab. It stays on the published address while you edit the path. Pages rendered by the host without a CMS URL have no live link.
+
+### Before Publishing
+
+Use **Before publishing** in Publication details to jump to missing fields, image descriptions, invalid URLs or unavailable page and post links. Drafts can still be saved with incomplete content. Describe each image or mark it decorative. Publishing checks nested groups and rows as well as fields in other sections.
+
+Select **Publish** to compare the current translation with its live version. The confirmation includes earlier saved edits, current edits and changes to the public path. On first publication it lists the fields being published. If the check fails, choose **Retry** or cancel. Opening the confirmation does not save or publish anything.
+
+A warning lists internal links with no published destination in an affected language. Select a warning to edit the field. The warning allows publication because a site can intentionally omit an unavailable link. The check covers destinations picked with a link field. It does not crawl typed URLs or Markdown links.
 
 ## Shared Fields
 
-Fields with `localized: false` share one value across languages. Use **Publish shared fields** to update that value for every published translation. Publish required shared fields before the first translation.
+Fields with `localized: false` share one value across languages. Use **Publish shared fields** to update that value for every published translation. The confirmation lists the live languages that will change. With no translations live yet, publishing shared fields prepares them for the first translation. Publish required shared fields before the first translation.
+
+Publishing a translation saves any pending shared edits as a draft. They go live only when you publish shared fields separately. If someone publishes new shared values while you review a translation, or changes the live language list while you review shared fields, open the confirmation again to check the updated result.
 
 ## Compare and Restore
 

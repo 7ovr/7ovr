@@ -90,7 +90,25 @@ test("Postgres publishes and restores one scope atomically", { skip: !databaseUr
   assert.deepEqual(await otherConfig.listEntries(), []);
   assert.deepEqual((await otherConfig.publishedRoutes()).paths, []);
   await store.saveDraft(shared, 2, { content: { price: 80 }, path: null });
-  await store.publish(shared, 3);
+  assert.equal((await store.readPreview(pl)).content.price, 80);
+  assert.equal((await store.readPreview(pl, true)).content.price, 70);
+  assert.equal((await store.readPreviewDocument(pl, true)).content.price, 70);
+  const review = await store.publicationReview(pl, true);
+  assert.deepEqual(review.shared, { revision: 2, content: { price: 70 }, path: null });
+  assert.deepEqual(review.translation, { revision: 2, content: { title: "A" }, path });
+  assert.deepEqual(review.locales, ["pl"]);
+  assert.ok(review.targets.some((target) => target.id === entryId && target.locale === "pl"));
+  assert.deepEqual((await store.publicationReview(shared)).targets, []);
+  await assert.rejects(
+    store.publish(shared, 3, undefined, { locales: ["en", "pl"], sharedRevision: 2 }),
+    /Published translations changed/,
+  );
+  await store.publish(shared, 3, undefined, { locales: review.locales, sharedRevision: 2 });
+  await assert.rejects(
+    store.publish(pl, 2, undefined, { locales: review.locales, sharedRevision: 2 }),
+    /Shared fields changed/,
+  );
+  assert.equal((await store.readPreview(pl, true)).content.price, 80);
   assert.equal(await store.readPublished(en), null);
   assert.deepEqual((await store.readPublished(pl)).content, { title: "A", price: 80 });
   const edits = await Promise.allSettled(

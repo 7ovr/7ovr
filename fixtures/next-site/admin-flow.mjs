@@ -538,6 +538,8 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       "cover.png",
       "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEklEQVQImWP4z8CAFWEXHbQSACj/P8FTKqelAAAAAElFTkSuQmCC",
     );
+    await page.getByRole("button", { name: /Cover.*Add alt text/ }).click();
+    await page.waitForFunction(() => document.activeElement?.id === "cms-field-cover-alt");
     await page.getByLabel("Alt text", { exact: true }).fill("First cover");
     await page.getByRole("checkbox", { name: "Decorative image" }).check();
     const replacement = await page.evaluate(() => {
@@ -560,9 +562,13 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByRole("button", { name: "Publish shared fields" }).click();
     await page
       .getByRole("alertdialog")
+      .getByText(/No translations are live yet/)
+      .waitFor();
+    await page
+      .getByRole("alertdialog")
       .getByRole("button", { name: "Publish", exact: true })
       .click();
-    await page.getByText("Shared fields published to every language", { exact: true }).waitFor();
+    await page.getByText("Shared fields published", { exact: true }).waitFor();
     const tabs = page.getByRole("tablist", { name: "Document views" });
     await tabs.getByRole("tab", { name: /^SEO\b/ }).click();
     const snippet = page.getByRole("region", { name: "Search result preview" });

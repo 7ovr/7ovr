@@ -35,7 +35,14 @@ const operation = z.discriminatedUnion("operation", [
     revision,
     snapshot: z.object({ path: z.string().nullable(), content: z.record(z.string(), z.unknown()) }),
   }),
-  z.object({ operation: z.literal("publish"), scope, revision }),
+  z.object({
+    operation: z.literal("publish"),
+    scope,
+    revision,
+    review: z
+      .object({ sharedRevision: revision.nullable(), locales: z.array(z.string()) })
+      .optional(),
+  }),
   z.object({ operation: z.literal("unpublish"), scope, revision }),
   z.object({ operation: z.literal("refresh"), scope }),
   z.object({ operation: z.literal("restore"), scope, revision, publication: revision }),
@@ -155,7 +162,9 @@ export function createAdminHandler(
           locale: query.get("locale") || null,
         });
         if (view === "draft") return json(await store.readDraft(target));
-        if (view === "preview") return json(await store.readPreview(target));
+        if (view === "publication")
+          return json(await store.publicationReview(target, query.get("links") === "1"));
+        if (view === "preview") return json(await store.readPreview(target, true));
         if (view === "history") return json(await store.history(target));
         return json({ error: "Unknown view" }, 400);
       }
@@ -210,7 +219,7 @@ export function createAdminHandler(
       const published =
         input.operation === "unpublish"
           ? await unpublishPost(store, input.scope, input.revision, token)
-          : await store.publish(input.scope, input.revision, token);
+          : await store.publish(input.scope, input.revision, token, input.review);
       return (await refresh(input.scope, token))
         ? json(published)
         : json({ revision: published, refreshPending: true });
@@ -234,7 +243,7 @@ export function createAdminHandler(
         return json({ error: "This URL is already published." }, 409);
       if (
         error instanceof Error &&
-        /^(Missing |Unknown |Invalid |Wrong scope|Shared fields|Choose a translation|Published paths differ|Expected |Reserved |Path collides|Public path collision|Image exceeds|Image storage is unavailable|Input buffer)/.test(
+        /^(Missing |Unknown |Invalid |Wrong scope|Shared fields|Choose a translation|Published translations changed|Published paths differ|Expected |Reserved |Path collides|Public path collision|Image exceeds|Image storage is unavailable|Input buffer)/.test(
           error.message,
         )
       )

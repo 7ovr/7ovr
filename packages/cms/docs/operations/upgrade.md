@@ -2,6 +2,10 @@
 
 Run `npx cms-migrate` against the site's `DATABASE_URL` before starting an updated package. It applies pending migrations in order and checks the checksums of applied migrations.
 
+## Publication Review
+
+Update the CMS admin, preview route and editor API together. The new confirmation reads the authenticated `view=publication` response before enabling Publish. An older editor API cannot complete this check. Existing API clients can still publish with the revision alone. The extra review checks require no database migration. See [Preview a Saved Draft](../publishing/page-preview.md) for the shared field behavior.
+
 ## Check the Blob Dependency
 
 The CMS pins `@vercel/blob` to `2.4.0` for token-based uploads. This version avoids the CLI configuration dependency that installed a second copy of Zod affected by [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5). For new uploads, the token must belong to a private store.

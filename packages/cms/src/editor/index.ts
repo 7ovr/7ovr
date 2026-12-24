@@ -55,13 +55,13 @@ export function openEditor(config: SiteConfig, options: EditorOptions | PooledEd
       await auth.authorize(request, "GET");
       return store.readDraft(scope);
     },
-    async readPreview(request: Request, scope: Scope) {
+    async readPreview(request: Request, scope: Scope, liveShared = false) {
       await auth.authorize(request, "GET");
-      return store.readPreview(scope);
+      return store.readPreview(scope, liveShared);
     },
-    async readPreviewDocument(request: Request, scope: Scope) {
+    async readPreviewDocument(request: Request, scope: Scope, liveShared = false) {
       await auth.authorize(request, "GET");
-      return store.readPreviewDocument(scope);
+      return store.readPreviewDocument(scope, liveShared);
     },
     async history(request: Request, scope: Scope) {
       await auth.authorize(request, "GET");

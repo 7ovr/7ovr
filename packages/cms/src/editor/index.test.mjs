@@ -281,6 +281,17 @@ test(
       content: { price: 70 },
       path: null,
     });
+    for (const view of ["preview", "publication"]) {
+      const url = "/api/cms/edit?view=" + view + "&entryId=" + scope.entryId + "&locale=pl";
+      assert.equal((await editor.adminHandler(request(url))).status, 401);
+      const response = await editor.adminHandler(request(url, { cookie: second }));
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("cache-control"), /no-store/);
+      const body = await response.json();
+      if (view === "preview")
+        assert.deepEqual(body.content, { cover: { id: original, alt: "Okładka" } });
+      else assert.deepEqual(body, { translation: null, shared: null, locales: [], targets: [] });
+    }
     assert.deepEqual((await editor.readPreview(get(second), scope)).content, {
       price: 70,
       cover: { id: original, alt: "Okładka" },

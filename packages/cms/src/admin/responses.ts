@@ -56,6 +56,12 @@ export const responses = {
   ]),
   draft: draft.nullable(),
   preview: snapshot.nullable(),
+  publication: z.object({
+    translation: draft.nullable(),
+    shared: draft.nullable(),
+    locales: z.array(z.string()),
+    targets: z.array(z.object({ id: z.string(), locale: z.string() })),
+  }),
   history: z.array(
     draft.extend({ publishedAt: z.iso.datetime().transform((value) => new Date(value)) }),
   ),

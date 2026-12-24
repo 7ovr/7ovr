@@ -19,6 +19,10 @@ export default async function Preview({ searchParams }: PageProps<"/cms-preview"
 }
 ```
 
+The built-in editor preview, `cms.preview` and `cms.readPreview` combine the last saved translation with the currently published shared fields. Unpublished shared values are excluded, even before the first shared publication. A notice in Preview explains pending shared edits. Saving is manual.
+
+For a custom preview using `openEditor` or `openStore`, pass `true` as the final argument to `readPreview` or `readPreviewDocument` to use published shared fields. For example, use `editor.readPreviewDocument(request, scope, true)`. Existing low-level calls without this option still combine both saved drafts.
+
 This example renders the homepage. Share its presentation components with the public routes and handle incomplete fields in drafts. Keep the preview route on the editor's origin.
 
 Add a rule for `/cms-preview` to `headers()` in your Next.js config. If you already set frame policies, allow this route to be framed by its own origin.

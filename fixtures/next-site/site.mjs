@@ -29,6 +29,7 @@ export const site = defineConfig({
     article: {
       title: { type: "text", localized: true, required: true },
       cover: { type: "image", localized: true, section: "Story" },
+      related: { type: "link", localized: true, label: "Related page" },
       credit: { type: "text", localized: false },
       body: { type: "text", localized: true, section: "Story" },
       sources: {

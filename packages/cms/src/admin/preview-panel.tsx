@@ -40,6 +40,7 @@ interface PreviewPanelProps {
   loading: boolean;
   failure?: ReactNode;
   dirty: boolean;
+  pendingShared: boolean;
   busy: boolean;
   saving: boolean;
   onSave: () => void;
@@ -49,6 +50,17 @@ export function PreviewPanel(props: PreviewPanelProps) {
   const { t } = useAdminLanguage();
   return (
     <div className="flex min-h-full min-w-0 flex-col">
+      {props.pendingShared && (
+        <p
+          className="flex items-start gap-2 border-b px-4 py-3 text-sm text-muted-foreground"
+          role="status"
+        >
+          <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          {t(
+            "Preview uses published shared fields. Publish shared edits separately to show them here.",
+          )}
+        </p>
+      )}
       {props.dirty && (
         <StatePanel
           role="status"
