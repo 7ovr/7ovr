@@ -29,7 +29,16 @@ function installed(name: string, dir = process.cwd(), peer = false) {
   }
 }
 export function detect() {
-  return products.filter((product) => installed(product));
+  if (!existsSync("package.json"))
+    return products.filter((product) =>
+      existsSync(join("node_modules", "@7ovr", product, "package.json")),
+    );
+  const application = JSON.parse(readFileSync("package.json", "utf8"));
+  return products.filter((product) =>
+    ["dependencies", "devDependencies", "optionalDependencies"].some((section) =>
+      Object.hasOwn(application[section] ?? {}, "@7ovr/" + product),
+    ),
+  );
 }
 
 const { satisfies } = createRequire(import.meta.url)("semver") as {
@@ -64,8 +73,10 @@ export function packages(selected: readonly Product[]) {
             peer +
             " " +
             range +
-            ", found " +
-            (app ?? actual ?? "none") +
+            ", resolved " +
+            (actual ?? "none") +
+            ", application " +
+            (app ?? "none") +
             ".",
         );
     }

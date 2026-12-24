@@ -65,6 +65,10 @@ test("doctor resolves product dependencies, rejects bad flags and never connects
     );
   }
   assert.equal(run().status, 0);
+  writeFileSync(join(cwd, "package.json"), JSON.stringify({ dependencies: { "@7ovr/crm": "1" } }));
+  const subset = run("crm");
+  assert.match(subset.stdout, /with crm sign-in/);
+  assert.doesNotMatch(subset.stdout, /cms/);
   assert.equal(run("cms", "--unknown").status, 2);
   assert.equal(run("cms", "--site", "missing.json").status, 2);
   assert.equal(run("crm").status, 1);
