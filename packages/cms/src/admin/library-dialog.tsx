@@ -204,16 +204,17 @@ export function LibraryDialog(props: Props) {
               : "Uploaded images will appear here.",
         )}
       >
-        {search.trim() && (
+        {(search.trim() || filter !== "all") && (
           <Button
             variant="secondary"
             size="sm"
             onClick={() => {
               setSearch("");
+              setFilter("all");
               setPage(0);
             }}
           >
-            {t("Clear search")}
+            {t(filter === "all" ? "Clear search" : "Clear filters")}
           </Button>
         )}
       </EmptyState>
@@ -253,7 +254,7 @@ export function LibraryDialog(props: Props) {
                 <span className="text-xs text-warning">{t("Duplicate image")}</span>
               )}
             </Button>
-            <ImageUsage id={item.id} />
+            <ImageUsage filename={item.filename} id={item.id} />
           </div>
         ))}
       </div>

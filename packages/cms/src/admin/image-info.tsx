@@ -45,7 +45,7 @@ export function ImageInfo({
     </span>
   );
 }
-export function ImageUsage({ id }: { id: string }) {
+export function ImageUsage({ id, filename }: { id: string; filename?: string | null | undefined }) {
   const { t, uiLanguage } = useAdminLanguage();
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<ReturnType<typeof responses.usage.parse>>();
@@ -76,24 +76,31 @@ export function ImageUsage({ id }: { id: string }) {
       }}
       className="text-xs wrap-anywhere"
     >
-      <summary className="cursor-pointer py-2 max-md:min-h-11">{t("Where used")}</summary>
-      {error ? (
-        <p role="alert">{t(error)}</p>
-      ) : !data ? (
-        <p role="status">{t("Loading")}</p>
-      ) : (
-        <ul className="grid gap-2 pb-2">
-          {data.items.length === 0 && <li>{t("No saved uses found.")}</li>}
-          {data.items.map((item) => (
-            <li key={item.entryId + ":" + item.scope + ":" + item.status}>
-              {item.title} ·{" "}
-              {item.scope ? languageName(item.scope, uiLanguage) : t("Shared fields")} ·{" "}
-              {t(item.status === "live" ? "Live" : item.status === "draft" ? "Draft" : "Trash")}
-            </li>
-          ))}
-          {data.more && <li>{t("Showing the first 50 uses.")}</li>}
-        </ul>
-      )}
+      <summary
+        aria-label={t("Where used") + " · " + (filename || id.slice(0, 8))}
+        className="cursor-pointer py-2 max-md:min-h-11"
+      >
+        {t("Where used")}
+      </summary>
+      <div aria-live="polite">
+        {error ? (
+          <p role="alert">{t(error)}</p>
+        ) : !data ? (
+          <p role="status">{t("Loading")}</p>
+        ) : (
+          <ul className="grid gap-2 pb-2">
+            {data.items.length === 0 && <li>{t("No saved uses found.")}</li>}
+            {data.items.map((item) => (
+              <li key={item.entryId + ":" + item.scope + ":" + item.status}>
+                {item.title} ·{" "}
+                {item.scope ? languageName(item.scope, uiLanguage) : t("Shared fields")} ·{" "}
+                {t(item.status === "live" ? "Live" : item.status === "draft" ? "Draft" : "Trash")}
+              </li>
+            ))}
+            {data.more && <li>{t("Showing the first 50 uses.")}</li>}
+          </ul>
+        )}
+      </div>
     </details>
   );
 }

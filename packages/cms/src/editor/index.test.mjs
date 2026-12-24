@@ -397,6 +397,7 @@ test(
       defaultLocale: "en",
       posts: {
         article: {
+          sharedPhoto: { type: "image" },
           cover: { type: "image", localized: true },
           body: { type: "text", localized: true },
         },
@@ -499,6 +500,13 @@ test(
       "live",
     ]);
     assert.deepEqual((await store.mediaUsage(other)).items, []);
+    await store.saveDraft({ ...scope, locale: null }, 0, {
+      content: { sharedPhoto: { id, alt: "Shared" } },
+      path: null,
+    });
+    const sharedUse = (await store.mediaUsage(id)).items.find((item) => item.scope === "");
+    assert.equal(sharedUse.title, "/test");
+    await store.saveDraft({ ...scope, locale: null }, 1, { content: {}, path: null });
     const original = await fetchImage(id);
     assert.equal(original.status, 200);
     const tag = original.headers.get("etag");

@@ -916,7 +916,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       data-loading={loading || undefined}
       data-recovery-ready={recovery.ready || undefined}
       variant="secondary"
-      className="cms-save-status gap-1.5 font-normal"
+      className="cms-save-status h-auto min-h-5 max-w-full gap-1.5 font-normal whitespace-normal wrap-anywhere"
     >
       {loading || pending ? (
         <Spinner />

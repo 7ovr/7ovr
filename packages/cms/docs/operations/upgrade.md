@@ -2,6 +2,10 @@
 
 Run `npx cms-migrate` against the site's `DATABASE_URL` before starting an updated package. It applies pending migrations in order and checks the checksums of applied migrations.
 
+## Image Library
+
+Run `cms-migrate` before updating uploads or library routes. The separate `cms_library` ledger creates the fingerprint table for new uploads. Retain the table on rollback.
+
 ## Publication Review
 
 Update the CMS admin, preview route and editor API together. The new confirmation reads the authenticated `view=publication` response before enabling Publish. An older editor API cannot complete this check. Existing API clients can still publish with the revision alone. The extra review checks require no database migration. See [Preview a Saved Draft](../publishing/page-preview.md) for the shared field behavior.
