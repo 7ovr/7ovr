@@ -1,4 +1,8 @@
 export const polish = {
+  "Select field": "Wybierz pole",
+  "Edit {{field}}": "Edytuj pole {{field}}",
+  "Select a highlighted field to edit it. Press Escape in the preview to cancel.":
+    "Wybierz wyróżnione pole, aby je edytować. Aby anulować, naciśnij Escape w podglądzie.",
   "This page is not available in the CMS.": "Ta strona nie jest dostępna w CMS.",
   "Where used": "Gdzie użyto",
   "No saved uses found.": "Brak zapisanych odwołań.",

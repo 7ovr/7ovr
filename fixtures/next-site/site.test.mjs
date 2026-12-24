@@ -187,6 +187,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
       assert.equal(response.status, 200);
       const html = await response.text();
       assert.ok(html.includes('<html lang="' + locale + '">'));
+      assert.ok(!html.includes("data-7ovr-field"));
       assert.ok(html.includes("<h1>" + title + "</h1>"));
     }
     function post(path, body, cookie = "") {

@@ -80,7 +80,25 @@ export async function checkPublication(origin, password) {
     await preview.getByText("Studio", { exact: true }).waitFor();
     assert.equal(await preview.getByText("Editorial team", { exact: true }).count(), 0);
     await capture("preview");
-    await page.getByRole("tab", { name: "Content", exact: true }).click();
+    const enable = button("Select field");
+    const heading = preview.locator("h1");
+    assert.equal(await heading.getAttribute("tabindex"), null);
+    await enable.click();
+    const editable = preview.getByRole("button", { name: "Edit Title", exact: true });
+    await editable.focus();
+    await page.keyboard.press("Escape");
+    await preview.getByRole("heading", { name: "New title" }).waitFor();
+    assert.equal(await enable.getAttribute("aria-pressed"), "false");
+    assert.equal(await heading.getAttribute("tabindex"), null);
+    await enable.click();
+    await editable.waitFor();
+    await capture("preview-fields");
+    await preview.getByRole("button", { name: "Edit Body", exact: true }).click();
+    await page.waitForFunction(() => document.activeElement?.id === "cms-field-body");
+    await page.getByRole("tab", { name: "Preview", exact: true }).click();
+    await enable.click();
+    await editable.press("Enter");
+    await page.waitForFunction(() => document.activeElement?.id === "cms-field-title");
     const title = page.getByRole("textbox", { name: "Title", exact: true });
     await title.fill("   ");
     await page.getByRole("button", { name: /Title.*Required to publish/ }).click();
@@ -159,6 +177,21 @@ export async function checkPublication(origin, password) {
       endpoint + "?view=draft&entryId=" + entryId + "&locale=pl",
     );
     assert.equal((await result.json()).content.body, undefined);
+    await page.getByRole("tab", { name: "Podgląd", exact: true }).click();
+    await button("Wybierz pole").click();
+    const polishHeading = page
+      .frameLocator('iframe[title="Podgląd strony"]')
+      .locator('h1[role="button"]');
+    await polishHeading.waitFor();
+    assert.ok(
+      await button("Wybierz pole").evaluate(
+        (el) => el.parentElement.scrollWidth <= el.parentElement.clientWidth + 1,
+      ),
+    );
+    await capture("preview-fields-pl");
+    await polishHeading.press("Space");
+    await page.waitForFunction(() => document.activeElement?.id === "cms-field-title");
+    assert.equal(await page.locator("#cms-field-title").inputValue(), "Artykuł");
   } finally {
     await browser.close();
   }

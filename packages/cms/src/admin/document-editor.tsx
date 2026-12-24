@@ -1376,6 +1376,15 @@ function ScopeEditor(props: ScopeEditorProps) {
         )}
         <TabsContent value="preview" className="min-w-0 xl:min-h-0 xl:overflow-y-auto">
           <PreviewPanel
+            editing={
+              view === "preview" && !editLocked
+                ? {
+                    fields,
+                    content: { ...local.content, ...drafts?.shared?.content },
+                    onEdit: focusField,
+                  }
+                : undefined
+            }
             loading={loading}
             failure={props.previewPath ? null : tabFailure}
             language={language}
