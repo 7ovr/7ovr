@@ -107,6 +107,12 @@ export function PreviewPanel(props: PreviewPanelProps) {
   );
 }
 
+function matchesPreview(doc: Document, source: string) {
+  const url = new URL(doc.URL);
+  url.hash = "";
+  return url.href === new URL(source, window.location.href).href;
+}
+
 function PageFrame({
   editing,
   source,
@@ -132,14 +138,17 @@ function PageFrame({
     [doc, loading, source, editing, t],
   );
   useEffect(() => {
-    if (!active || !doc || !editing || !targets?.size) return;
+    if (!active || !doc || !source || !editing || !targets?.size) return;
     return enableEditing(
       doc,
       targets,
       (title) => t("Edit {{field}}", { field: title }),
       (name) => {
-        if (doc.URL !== new URL(source!, window.location.href).href) return;
         setActive(false);
+        if (!matchesPreview(doc, source)) {
+          setDoc(null);
+          return;
+        }
         editing.onEdit(name);
       },
       () => {
@@ -237,9 +246,7 @@ function PageFrame({
               setLoadedKey(frameKey);
               setActive(false);
               const document = event.currentTarget.contentDocument;
-              setDoc(
-                document?.URL === new URL(source, window.location.href).href ? document : null,
-              );
+              setDoc(document && matchesPreview(document, source) ? document : null);
             }}
             className={cn(
               "block h-[75dvh] min-h-64 w-full bg-background xl:absolute xl:inset-y-0 xl:h-full",

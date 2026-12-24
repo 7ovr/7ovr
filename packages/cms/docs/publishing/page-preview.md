@@ -49,12 +49,13 @@ You can mark individual elements in the authenticated preview route. A developer
 
 ```tsx
 function Article({ content, preview = false }) {
+  const mark = (name: string) => (preview ? { "data-7ovr-field": name } : {});
   return (
     <article>
-      <h1 data-7ovr-field={preview ? "title" : undefined}>{content.title}</h1>
-      <p data-7ovr-field={preview ? "details.author" : undefined}>{content.details?.author}</p>
+      <h1 {...mark("title")}>{content.title}</h1>
+      <p {...mark("details.author")}>{content.details?.author}</p>
       {content.sources?.map((row) => (
-        <p key={row.id} data-7ovr-field={preview ? `sources.${row.id}.name` : undefined}>
+        <p key={row.id} {...mark(`sources.${row.id}.name`)}>
           {row.name}
         </p>
       ))}

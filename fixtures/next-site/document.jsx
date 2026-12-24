@@ -2,17 +2,18 @@ import { editor as cms } from "./editor";
 
 export async function Document({ page, editing = false }) {
   const { content, model } = page;
-  const heading = <h1 data-7ovr-field={editing ? "title" : undefined}>{content.title}</h1>;
+  const mark = (name) => (editing ? { "data-7ovr-field": name } : {});
+  const heading = <h1 {...mark("title")}>{content.title}</h1>;
   if (model === "home") return <main>{heading}</main>;
   const [image] = content.cover ? await cms.media([content.cover.id]) : [];
   return (
     <article>
       {heading}
-      <p data-7ovr-field={editing ? "body" : undefined}>{content.body}</p>
-      <p data-7ovr-field={editing ? "credit" : undefined}>{content.credit}</p>
+      <p {...mark("body")}>{content.body}</p>
+      <p {...mark("credit")}>{content.credit}</p>
       {image && (
         <img
-          data-7ovr-field={editing ? "cover" : undefined}
+          {...mark("cover")}
           src={image.url}
           srcSet={image.srcSet}
           sizes="100vw"

@@ -93,6 +93,14 @@ export async function checkPublication(origin, password) {
     await enable.click();
     await editable.waitFor();
     await capture("preview-fields");
+    await heading.evaluate((node) => {
+      const link = node.ownerDocument.createElement("a");
+      link.href = "#content";
+      node.after(link);
+      link.click();
+      link.remove();
+    });
+    assert.equal(await heading.evaluate((node) => node.ownerDocument.location.hash), "#content");
     await preview.getByRole("button", { name: "Edit Body", exact: true }).click();
     await page.waitForFunction(() => document.activeElement?.id === "cms-field-body");
     await page.getByRole("tab", { name: "Preview", exact: true }).click();
@@ -140,6 +148,7 @@ export async function checkPublication(origin, password) {
     await page.waitForFunction(() => document.querySelector('a[href$="/en/new-story"]'));
     assert.equal(await publicLink.getAttribute("href"), origin + "/en/new-story");
     const published = await (await fetch(origin + "/en/new-story")).text();
+    assert.ok(!published.includes("data-7ovr-field"));
     assert.ok(published.includes("New title") && published.includes("Studio"));
     assert.ok(!published.includes("Editorial team"));
     await button("Publish shared fields").click();
