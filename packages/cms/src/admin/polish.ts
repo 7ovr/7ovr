@@ -1,4 +1,5 @@
 export const polish = {
+  "This page is not available in the CMS.": "Ta strona nie jest dostępna w CMS.",
   "Where used": "Gdzie użyto",
   "No saved uses found.": "Brak zapisanych odwołań.",
   "Showing the first 50 uses.": "Wyświetlono pierwsze 50 użyć.",

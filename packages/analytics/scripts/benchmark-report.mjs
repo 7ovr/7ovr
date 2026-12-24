@@ -152,7 +152,7 @@ try {
       "SELECT count(*)::int AS rows FROM analytics_daily WHERE day BETWEEN $1 AND $2",
       [from, to],
     );
-    const run = (readReport, start = from, cutoff = retainedFrom) =>
+    const run = (readReport, start = from, cutoff = retainedFrom, options = {}) =>
       bounded(
         pool,
         Date.now() + reportDeadlineMs,
@@ -167,12 +167,24 @@ try {
             offset: 0,
             localLimit,
             budgetBytes: 250 * 1048576,
+            ...options,
           }),
         { readOnly: true },
       );
     const currentOnly = await timed(() => run(createReportReader(), from, from));
     assert.deepEqual(currentOnly.result.comparison, { status: "retention" });
     const shipped = await timed(() => run(createReportReader()));
+    const compared = await timed(() =>
+      run(createReportReader(), from, retainedFrom, { comparePages: true }),
+    );
+    const exported = await timed(() =>
+      run(createReportReader(), from, retainedFrom, {
+        comparePages: true,
+        filter: "/",
+        localLimit: 5000,
+      }),
+    );
+    assert.deepEqual(compared.result.totals, exported.result.totals);
     const readAgain = createReportReader();
     await run(readAgain);
     const repeat = await timed(() => run(readAgain), 9);
@@ -224,7 +236,9 @@ try {
       "revisit ms": revisits.length ? +median(revisits).toFixed(2) : null,
       "repeat speedup": +(shipped.ms / repeat.ms).toFixed(1),
       "reference ms": +reference.ms.toFixed(2),
-      "within 5 s": shipped.ms < reportDeadlineMs,
+      "compare ms": +compared.ms.toFixed(2),
+      "export ms": +exported.ms.toFixed(2),
+      "within 5 s": Math.max(shipped.ms, compared.ms, exported.ms) < reportDeadlineMs,
     });
   }
   console.table(report);

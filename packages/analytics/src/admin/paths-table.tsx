@@ -52,7 +52,7 @@ export function PathsTable({
       title={title}
       action={
         <span className="text-xs text-muted-foreground tabular-nums">
-          {t("Pages with views", "Strony z wyświetleniami")} ·{" "}
+          {view.comparePages ? title : t("Pages with views", "Strony z wyświetleniami")} ·{" "}
           {formatNumber(data.paths.total, lang)}
         </span>
       }
@@ -153,7 +153,7 @@ export function PathsTable({
                   className="max-sm:hidden"
                 />
               </Badge>
-              {edit && /^\/(?![\/\\])[^\s\\]*$/.test(edit) && (
+              {edit && /^\/(?![/\\])[^\s\\]*$/.test(edit) && (
                 <a
                   className="inline-flex min-h-8 items-center text-xs underline pointer-coarse:min-h-11"
                   href={edit}

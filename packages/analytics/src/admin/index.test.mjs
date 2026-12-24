@@ -369,3 +369,8 @@ test("ending yesterday preserves the period length and sort, and resets paginati
     "yesterday",
   );
 });
+
+test("dashboard links sanitize page filters", () => {
+  assert.equal(readLocation(new URL("https://e.test/?filter=a%09b")).filter, undefined);
+  assert.equal(readLocation(new URL("https://e.test/?filter=%20offer%20")).filter, "offer");
+});

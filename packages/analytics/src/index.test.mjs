@@ -583,6 +583,43 @@ test(
 );
 
 test(
+  "short history excludes prior-only pages from JSON and CSV and supports Polish path search",
+  { skip: !database },
+  async (t) => {
+    const { pool } = await isolated(t, true);
+    const analytics = shared(pool);
+    const { today } = await stats(analytics);
+    const path = "/" + encodeURIComponent("zażółć");
+    await pool.query("INSERT INTO analytics_paths(path) VALUES ($1),('/old'),('/extra')", [path]);
+    await pool.query(
+      `INSERT INTO analytics_daily(day, views, path_id, visitor)
+ SELECT CASE WHEN path='/old' THEN $1::date ELSE $2::date END, 1,id,$3 FROM analytics_paths`,
+      [addDays(today, -35), addDays(today, -1), randomUUID()],
+    );
+    const range = `?from=${addDays(today, -30)}&to=${addDays(today, -1)}&comparePages=1`;
+    const result = await stats(analytics, range);
+    assert.equal(result.comparison.status, "insufficient_history");
+    assert.equal(result.paths.total, 2);
+    assert.ok(result.paths.items.every((row) => row.views === 1 && !("previous" in row)));
+    for (const filter of [
+      "",
+      "&filter=" + encodeURIComponent("zażółć".normalize("NFD")),
+      "&filter=" + encodeURIComponent(path),
+    ]) {
+      const filtered = await stats(analytics, range + filter);
+      if (filter) assert.deepEqual(filtered.paths.items, [{ path, visitors: 1, views: 1 }]);
+      const response = await analytics.adminHandler(
+        request("/api/analytics/stats" + range + filter + "&format=csv", { method: "GET" }),
+      );
+      assert.equal(response.status, 200);
+      const csv = await response.text();
+      assert.ok(csv.includes(path) && !csv.includes("/old"));
+      assert.equal(csv.includes("/extra"), !filter);
+    }
+  },
+);
+
+test(
   "reports count distinct browsers independently per range, day and path",
   { skip: !database },
   async (t) => {
@@ -598,7 +635,7 @@ test(
          ($4, 2, '/', $1), ($4, 1, '/offer', $1), ($5, 4, '/', $1),
          ($5, 1, '/', $2), ($6, 1, '/blog', $3), ($7, 9, '/', $3)
        ) AS v(day, views, path, visitor) JOIN analytics_paths p ON p.path = v.path`,
-      [a, b, c, day(1), day(2), day(4), day(0)],
+      [a, b, c, day(1), day(2), day(4), day(-3)],
     );
     await pool.query("INSERT INTO analytics_gaps(day, reason) VALUES ($1, 'unavailable')", [
       day(3),

@@ -200,7 +200,7 @@ Choose **Compare pages** to include the previous period's page counts, including
 
 Use **Export CSV** for site totals, daily counts and up to 5,000 matching pages. The CSV includes date bounds, time zone, coverage flags and previous counts when history permits. Narrow the path filter if there are too many pages. Download requires a valid admin session. No additional visitor information is collected.
 
-In the admin client component, supply labels and links for routes you own. Omit links for routes that are outside the CMS. The CMS resolves the current public path after authentication.
+In the admin client component, supply labels and links for routes you own. Omit links for routes that are outside the CMS. The CMS resolves the current public path after authentication. For pages whose routes are owned by the host, link directly to the entry using `/admin/pages?entry=<id>&locale=en`. If the public path changed or was unpublished, the CMS shows a notice.
 
 ```tsx
 <Admin

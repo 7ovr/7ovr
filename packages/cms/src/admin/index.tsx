@@ -176,7 +176,7 @@ function Workspace({
       if (target?.scope) {
         url.searchParams.set("entry", target.id);
         url.searchParams.set("locale", target.scope);
-      }
+      } else setError(t("This page is not available in the CMS."));
     }
     url.searchParams.delete("editPath");
     const id = url.searchParams.get("entry");

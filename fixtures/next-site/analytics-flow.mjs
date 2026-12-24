@@ -536,7 +536,15 @@ export async function checkAnalytics(origin, password, screenshots, history) {
     assert.match(download.suggestedFilename(), /^analytics-.*\.csv$/);
     if (screenshots) await page.screenshot({ path: screenshots + "/page-filter.png" });
     const other = await context.newPage();
-    await other.goto(origin + "/admin/pages");
+    await other.goto(
+      new URL(
+        await polishPages.getByRole("link", { name: "Edytuj w CMS" }).getAttribute("href"),
+        origin,
+      ).href,
+    );
+    const title = other.locator("#cms-field-title");
+    await title.waitFor();
+    assert.equal(await title.inputValue(), "Welcome");
     await other.getByRole("button", { name: /Account settings|Ustawienia konta/ }).waitFor();
     const cookie = (await context.cookies())
       .map(({ name, value }) => name + "=" + value)

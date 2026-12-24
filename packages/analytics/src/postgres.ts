@@ -413,7 +413,9 @@ export function createReportReader() {
         compare
           ? `prior_paths AS (
   SELECT path_id,count(DISTINCT visitor)::int AS visitors,sum(views)::float8 AS views
-  FROM analytics_daily WHERE day >= $7::date AND day < $1::date GROUP BY path_id
+  FROM analytics_daily WHERE day >= $7::date AND day < $1::date
+    AND EXISTS (SELECT 1 FROM analytics_daily WHERE day BETWEEN $8::date AND $7::date)
+  GROUP BY path_id
 ), combined AS (
   SELECT path_id,coalesce(c.visitors,0) AS visitors,coalesce(c.views,0) AS views,
     json_build_object('visitors',coalesce(b.visitors,0),'views',coalesce(b.views,0)) AS previous
@@ -493,7 +495,10 @@ FROM measured CROSS JOIN version`,
       totals: { visitors: row.visitors, views: row.views },
       days: row.days,
       paths: {
-        items: row.paths,
+        items:
+          comparison.status === "available"
+            ? row.paths
+            : row.paths.map(({ path, visitors, views }) => ({ path, visitors, views })),
         total: row.path_total,
         complete: row.path_total <= request.localLimit,
       },

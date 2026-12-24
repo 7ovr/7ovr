@@ -551,7 +551,10 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
           direction: query.direction,
           pageSize: query.pageSize,
           offset: (query.page - 1) * query.pageSize,
-          filter: query.filter,
+          filter: query.filter
+            ?.trim()
+            .normalize("NFC")
+            .replace(/\P{ASCII}+/gu, encodeURIComponent),
           comparePages: query.comparePages === "1" || query.format === "csv",
           localLimit: query.format === "csv" ? exportLimit : localPathLimit,
           budgetBytes,

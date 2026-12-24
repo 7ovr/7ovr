@@ -4,6 +4,7 @@ import {
   pageSizes,
   preset,
   report,
+  reportQuery,
   sortColumns,
   type Direction,
   type PageSize,
@@ -62,9 +63,10 @@ export function readLocation(url: URL): View {
   const to = params.get("to") ?? "";
   const custom = validCustomRange(from, to);
   const page = Number(params.get("page"));
+  const filter = reportQuery.shape.filter.safeParse(params.get("filter")).data?.trim();
   return {
     ...(params.get("comparePages") === "1" && { comparePages: true }),
-    ...(params.get("filter") && { filter: params.get("filter")!.slice(0, 512) }),
+    ...(filter && { filter }),
     range: custom ? "custom" : (preset.safeParse(params.get("range")).data ?? initial.range),
     from: custom ? from : "",
     to: custom ? to : "",
