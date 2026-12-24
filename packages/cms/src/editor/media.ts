@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { join, relative, isAbsolute, sep, resolve, dirname } from "node:path";
 import { realpathSync, existsSync } from "node:fs";
@@ -225,8 +225,21 @@ export async function uploadImage(
       );
     throw error;
   }
-  await pool.query("UPDATE cms_media SET url=$2 WHERE id=$1", [id, url]);
-  return { id, url, width: info.width, height: info.height };
+  const { rows } = await pool.query<{ duplicate: boolean }>(
+    `
+    WITH ready AS (UPDATE cms_media SET url=$2 WHERE id=$1 RETURNING id)
+    INSERT INTO cms_image_fingerprints(id,digest) SELECT id,$3 FROM ready
+    RETURNING EXISTS(SELECT 1 FROM cms_image_fingerprints f JOIN cms_media m USING(id)
+      WHERE f.digest=$3 AND m.url IS NOT NULL AND m.id<>$1) AS duplicate`,
+    [id, url, createHash("sha256").update(data).digest()],
+  );
+  return {
+    id,
+    url,
+    width: info.width,
+    height: info.height,
+    duplicate: rows[0]?.duplicate ?? false,
+  };
 }
 
 export type MediaCleanup = {

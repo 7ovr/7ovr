@@ -489,6 +489,16 @@ test(
       });
     await save(0, id);
     await store.publish(scope, 1);
+    const duplicates = await store.listMedia(0, "photo", "duplicates");
+    assert.equal(duplicates.length, 3);
+    assert.ok(duplicates.every((item) => item.duplicate && item.bytes > 0));
+    assert.deepEqual(await store.listMedia(0, "", "portrait"), []);
+    assert.equal((await store.listMedia(0, "", "landscape")).length, 3);
+    assert.deepEqual((await store.mediaUsage(id)).items.map((item) => item.status).sort(), [
+      "draft",
+      "live",
+    ]);
+    assert.deepEqual((await store.mediaUsage(other)).items, []);
     const original = await fetchImage(id);
     assert.equal(original.status, 200);
     const tag = original.headers.get("etag");

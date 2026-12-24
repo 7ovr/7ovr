@@ -53,3 +53,11 @@ Use unique lowercase IDs as returned by the preview. An empty array deletes noth
 ### Existing Scripts
 
 `cms.cleanMedia(policy)` still previews counts only. **Omitting `reviewedIds` from a call with `apply: true` still deletes the next eligible batch.** Both legacy calls return only `matched` and `deleted`. Use the explicit selection workflow whenever a person reviews candidates.
+
+## Find an Image
+
+Run `cms-migrate` before updating the editor. The image library adds a separate fingerprint table for new uploads. Identical encoded WebP files are marked as duplicates. Existing uploads remain usable without backfilling. Uploads keep separate immutable URLs, permissions and cleanup decisions. To reuse an image, choose it in the library.
+
+Filter by orientation or duplicates, search filenames and check the encoded size and dimensions. **Where used** checks up to 50 current draft, published and Trash references on demand. History, external references and unsaved browser edits are outside this list. Always use the cleanup preview for deletion decisions.
+
+Use `{ type: "image", recommendedWidth: 1440, aspectRatio: 16 / 9 }` to suggest dimensions. The library and selected field flag smaller widths and ratios that differ by more than two percent. These hints never crop or block an upload.

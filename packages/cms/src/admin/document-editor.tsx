@@ -719,6 +719,8 @@ function ScopeEditor(props: ScopeEditorProps) {
           headers: { "x-cms-filename": encodeURIComponent(file.name) },
           body: file,
         });
+        if (result.duplicate)
+          setNotice(t("An identical image exists. This upload is a separate copy."));
         setDrafts((current) => {
           const draft = current?.[key];
           if (!current || !draft) return current;

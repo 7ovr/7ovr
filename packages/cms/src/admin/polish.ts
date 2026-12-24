@@ -1,4 +1,20 @@
 export const polish = {
+  "Where used": "Gdzie użyto",
+  "No saved uses found.": "Brak zapisanych odwołań.",
+  "Showing the first 50 uses.": "Wyświetlono pierwsze 50 użyć.",
+  "All images": "Wszystkie obrazy",
+  Landscape: "Poziome",
+  Portrait: "Pionowe",
+  Square: "Kwadratowe",
+  Duplicates: "Duplikaty",
+  "Filter images": "Filtruj obrazy",
+  "Duplicate image": "Duplikat",
+  "Try another image filter.": "Zmień filtr obrazów.",
+  "An identical image exists. This upload is a separate copy.":
+    "Taki obraz już istnieje. Zapisano osobną kopię.",
+  "Suggested width: {{size}} px": "Zalecana szerokość: {{size}} px",
+  "Suggested ratio: {{ratio}}": "Zalecane proporcje: {{ratio}}",
+
   "Compare translations": "Porównaj tłumaczenia",
   "Source language": "Język źródłowy",
   "Translation unavailable.": "Tłumaczenie niedostępne.",

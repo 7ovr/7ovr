@@ -46,6 +46,23 @@ export async function migrate(
       ],
       progress,
     );
+    await runMigrations(
+      pool,
+      "cms_library",
+      [
+        {
+          name: "001-fingerprints.sql",
+          sql: `
+      CREATE TABLE cms_image_fingerprints (
+        id uuid PRIMARY KEY REFERENCES cms_media(id) ON DELETE CASCADE,
+        digest bytea NOT NULL
+      );
+      CREATE INDEX cms_image_digest ON cms_image_fingerprints(digest);
+    `,
+        },
+      ],
+      progress,
+    );
   } finally {
     await close();
   }

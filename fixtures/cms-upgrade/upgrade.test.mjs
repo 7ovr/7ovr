@@ -208,7 +208,12 @@ for (const name of ["cms-stable", "cms-before-workspace"]) {
     assert.deepEqual(
       updatedTables.filter(
         ({ tablename }) =>
-          tablename !== "cms_media_migrations" && tablename !== "cms_media_transfers",
+          ![
+            "cms_media_migrations",
+            "cms_media_transfers",
+            "cms_library_migrations",
+            "cms_image_fingerprints",
+          ].includes(tablename),
       ),
       originalTables,
     );

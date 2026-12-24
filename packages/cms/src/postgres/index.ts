@@ -456,15 +456,49 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
         [entryId, models[1]],
       );
     },
-    async listMedia(offset: number, search = ""): Promise<(Media & { filename: string | null })[]> {
+    async mediaUsage(id: string) {
+      const { rows } = await pool.query<{
+        entryId: string;
+        title: string;
+        scope: string;
+        status: "draft" | "live" | "trash";
+      }>(
+        `WITH uses AS (
+          SELECT entry_id,scope,content,'draft' AS status FROM cms_drafts
+          UNION ALL
+          SELECT h.entry_id,h.scope,h.content,'live' FROM cms_history h
+          JOIN cms_drafts d ON (d.entry_id,d.scope,d.live_revision)=(h.entry_id,h.scope,h.revision)
+        )
+        SELECT e.id AS "entryId",coalesce(nullif(u.content->>'title',''),nullif(u.content->>'name',''),e.model) AS title,
+          u.scope,CASE WHEN e.deleted_at IS NOT NULL THEN 'trash' ELSE u.status END AS status
+        FROM uses u JOIN cms_entries e ON e.id=u.entry_id
+        WHERE ${configuredModel} AND (u.scope='' OR u.scope=ANY($5::text[]))
+          AND lower(jsonb_path_query_array(u.content,'lax $.** ? (exists (@.alt)).id')::text)::jsonb @> jsonb_build_array($1::text)
+        ORDER BY status,title,e.id,u.scope LIMIT 51`,
+        [id.toLowerCase(), ...models, config.locales],
+      );
+      return { items: rows.slice(0, 50), more: rows.length > 50 };
+    },
+    async listMedia(
+      offset: number,
+      search = "",
+      filter: "all" | "landscape" | "portrait" | "square" | "duplicates" = "all",
+    ) {
       return (
-        await pool.query<Media & { filename: string | null; variant_widths: number[] }>(
-          `SELECT id,url,width,height,bytes,variant_widths,filename FROM (
-             SELECT id,url,width,height,bytes,variant_widths,created_at,coalesce(filename, CASE WHEN pathname LIKE '/%' THEN regexp_replace(pathname,'^.*/','') END) AS filename
-             FROM cms_media WHERE url='/api/cms/media/'||id::text
-           ) images WHERE strpos(lower(coalesce(filename,'')),lower($2)) > 0
-           ORDER BY created_at DESC,id LIMIT 25 OFFSET $1`,
-          [offset, search.trim()],
+        await pool.query<
+          Media & { filename: string | null; variant_widths: number[]; duplicate: boolean }
+        >(
+          `SELECT * FROM (
+          SELECT m.id,m.url,m.width,m.height,m.bytes,m.variant_widths,m.created_at,
+           coalesce(m.filename, CASE WHEN m.pathname LIKE '/%' THEN regexp_replace(m.pathname,'^.*/','') END) AS filename,
+           EXISTS(SELECT 1 FROM cms_image_fingerprints other JOIN cms_media ready ON ready.id=other.id
+             WHERE other.digest=f.digest AND other.id<>m.id AND ready.url IS NOT NULL) AS duplicate
+          FROM cms_media m LEFT JOIN cms_image_fingerprints f ON f.id=m.id
+          WHERE m.url='/api/cms/media/'||m.id::text
+        ) images WHERE strpos(lower(coalesce(filename,'')),lower($2)) > 0
+         AND CASE $3::text WHEN 'landscape' THEN width>height WHEN 'portrait' THEN height>width WHEN 'square' THEN width=height WHEN 'duplicates' THEN duplicate ELSE true END
+        ORDER BY created_at DESC,id LIMIT 25 OFFSET $1`,
+          [offset, search.trim(), filter],
         )
       ).rows.map(withSources);
     },

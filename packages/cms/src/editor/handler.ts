@@ -17,6 +17,7 @@ const revision = z.number().int().nonnegative();
 const operation = z.discriminatedUnion("operation", [
   z.object({
     operation: z.literal("searchImages"),
+    filter: z.enum(["all", "landscape", "portrait", "square", "duplicates"]).optional(),
     query: z.string().max(255),
     offset: z.int().min(0).max(2147483647),
   }),
@@ -58,6 +59,16 @@ function fieldDefinitions(fields: Fields): Fields {
     Object.entries(fields).map(([key, field]) => {
       const { type, localized, required, section, label, help, multiline } = field;
       const common = { localized, required, section, label, help, multiline };
+      if (type === "image")
+        return [
+          key,
+          {
+            ...common,
+            type,
+            recommendedWidth: field.recommendedWidth,
+            aspectRatio: field.aspectRatio,
+          },
+        ];
       if (type === "text")
         return [
           key,
@@ -145,6 +156,7 @@ export function createAdminHandler(
               : await store.listTrashedPosts(query.get("locale") ?? config.defaultLocale, offset);
           return json({ items: items.slice(0, 24), more: items.length > 24 });
         }
+        if (view === "usage") return json(await store.mediaUsage(z.uuid().parse(query.get("id"))));
         if (view === "media") {
           const media = await store.readMedia(z.uuid().parse(query.get("id")));
           return media ? json(media) : json({ error: "Image unavailable." }, 404);
@@ -193,7 +205,7 @@ export function createAdminHandler(
       )
         throw new EditorAccessError(403);
       if (input.operation === "searchImages") {
-        const items = await store.listMedia(input.offset, input.query);
+        const items = await store.listMedia(input.offset, input.query, input.filter);
         return json({ items: items.slice(0, 24), more: items.length > 24 });
       }
       if (input.operation === "deletePost") {

@@ -23,7 +23,7 @@ export type Field = FieldOptions &
     | { readonly type: "link" }
     | { readonly type: "select"; readonly options: readonly { label: string; value: string }[] }
     | { readonly type: "checkbox" }
-    | { readonly type: "image" }
+    | { readonly type: "image"; readonly recommendedWidth?: number; readonly aspectRatio?: number }
     | { readonly type: "group"; readonly fields: Fields; readonly rowLabel?: string }
     | {
         readonly type: "array";
@@ -176,6 +176,18 @@ function validateDefinitions(
         (typeof field[option] !== "string" || !field[option].trim())
       )
         throw new TypeError("Invalid " + option + " on " + name);
+    }
+    for (const bound of ["recommendedWidth", "aspectRatio"]) {
+      const size = field[bound];
+      if (
+        size !== undefined &&
+        (field.type !== "image" ||
+          typeof size !== "number" ||
+          !Number.isFinite(size) ||
+          size <= 0 ||
+          (bound === "recommendedWidth" && !Number.isSafeInteger(size)))
+      )
+        throw new TypeError("Invalid " + bound + " on " + name);
     }
     for (const bound of ["maxLength", "recommendedLength"]) {
       const value = field[bound];

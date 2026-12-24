@@ -590,6 +590,17 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await snippet.getByText("From the editor", { exact: true }).waitFor();
     const shareImage = await uploadImage("share.png", replacement);
     await page.getByLabel("Alt text", { exact: true }).fill("News illustration");
+    await page.getByRole("button", { name: "Image library", exact: true }).click();
+    const library = page.getByRole("dialog", { name: "Image library" });
+    await library.getByRole("combobox", { name: "Filter images" }).click();
+    await page.getByRole("option", { name: "Duplicates" }).click();
+    await library.getByText("Duplicate image", { exact: true }).first().waitFor();
+    await library.getByText("Where used", { exact: true }).first().click();
+    await library.getByText("No saved uses found.", { exact: true }).waitFor();
+    if (process.env.CMS_SCREENSHOTS)
+      await page.screenshot({ path: process.env.CMS_SCREENSHOTS + "/library.png" });
+    await page.keyboard.press("Escape");
+    await library.waitFor({ state: "hidden" });
     await snippet.getByText(/› from-admin$/).waitFor();
     await page.getByRole("textbox", { name: /^SEO title$/i }).fill("Editor news");
     await snippet.getByText("Editor news", { exact: true }).waitFor();
