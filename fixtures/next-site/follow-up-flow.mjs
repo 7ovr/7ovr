@@ -83,6 +83,12 @@ export async function checkFollowUp(origin, password, client, schema) {
     await page.goBack();
     await page.getByRole("button", { name: "Next enquiry" }).click();
     await page.getByText("Question 17", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Follow-up", pressed: true }).click();
+    await page.getByRole("button", { name: "Follow-up", pressed: false }).waitFor();
+    await page.reload();
+    await page.getByRole("button", { name: "Follow-up", pressed: false }).click();
+    await page.getByRole("button", { name: "Next enquiry" }).click();
+    await page.getByText("Question 18", { exact: true }).waitFor();
     await page.goto(origin + "/admin/inbox?status=flagged&sort=submission&direction=asc");
     await page.getByRole("button", { name: "queue01@queue.test", exact: true }).click();
     for (let n = 1; n <= 10; n++) {

@@ -274,6 +274,7 @@ export class EnquirySequence {
     { ids: string[]; more: boolean; cursor: string | null; skipped: string[] }
   >();
   private known = new Set<string>();
+  private detached: string | undefined;
   private moved = new Set<string>();
   private removed = new Set<string>();
   reset() {
@@ -281,6 +282,7 @@ export class EnquirySequence {
     this.known.clear();
     this.removed.clear();
     this.moved.clear();
+    this.detached = undefined;
   }
   remember(
     number: number,
@@ -302,8 +304,14 @@ export class EnquirySequence {
   leave(id: string) {
     this.removed.add(id);
   }
+  prepend(id: string) {
+    this.detached = id;
+    this.leave(id);
+  }
   rejoin(id: string) {
+    if (this.detached === id) return false;
     this.removed.delete(id);
+    return true;
   }
   offset(number: number, size: number) {
     let offset = (number - 1) * size;

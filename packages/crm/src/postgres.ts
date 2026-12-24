@@ -103,17 +103,26 @@ export async function migrate(
       [initial, directory, retention, alertMigration, reportingMigration],
       options.progress,
     );
-    await runMigrations(
-      pool,
-      "crm_followup",
-      [
-        {
-          name: "001-follow-up.sql",
-          sql: "SET LOCAL lock_timeout='500ms'; ALTER TABLE crm_submissions ADD COLUMN follow_up boolean NOT NULL DEFAULT false",
-        },
-      ],
-      options.progress,
-    );
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await runMigrations(
+          pool,
+          "crm_followup",
+          [
+            {
+              name: "001-follow-up.sql",
+              sql: "SET LOCAL lock_timeout='500ms'; ALTER TABLE crm_submissions ADD COLUMN follow_up boolean NOT NULL DEFAULT false",
+            },
+          ],
+          options.progress,
+        );
+        break;
+      } catch (error) {
+        if (attempt >= 3 || !(error instanceof Error && "code" in error && error.code === "55P03"))
+          throw error;
+        await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+      }
+    }
     if (!options.sharedAuth) await runMigrations(pool, "crm_auth", [adminMigration("crm")]);
   } finally {
     await close();

@@ -243,9 +243,10 @@ function Inbox({
       await load({ ...next, ...firstPage, form: "" }, true, opened);
     }
   }
-  async function load(next: Page, replace = true, opened?: Detail) {
-    let result = await entries(next, sessionSignal);
-    if (
+  async function load(next: Page, replace = true, opened?: Detail, locate?: string) {
+    let result = await entries(next, sessionSignal, undefined, locate);
+    if (locate) next = { ...next, ...firstPage, number: result.locatedPage ?? 1 };
+    else if (
       opened &&
       next.number > 1 &&
       (next.status === "flagged" || next.status === "awaiting") &&
@@ -265,7 +266,7 @@ function Inbox({
         ? result.items
         : [opened, ...result.items];
       sequence.remember(next.number, ids, !!result.next, result.next);
-      if (!result.items.some((row) => row.id === opened.id)) sequence.leave(opened.id);
+      if (!result.items.some((row) => row.id === opened.id)) sequence.prepend(opened.id);
     }
     navigate(next, replace, opened?.id);
     setData(result);
@@ -297,7 +298,7 @@ function Inbox({
       heading.current?.scrollTo(0, 0);
       heading.current?.focus();
     }
-  }, [item?.id, page, item ? null : data]);
+  }, [item?.id, item ? null : page, item ? null : data]);
 
   const folders = useFolders();
   const notifications = useNotificationControls(
@@ -461,7 +462,12 @@ function Inbox({
         (page.status === "flagged" && action === "unflag")
       )
         sequence.leave(entry.id);
-      if (page.status === "flagged" && action === "flag") sequence.rejoin(entry.id);
+      if (page.status === "flagged" && action === "flag" && item && !sequence.rejoin(entry.id)) {
+        const flagged = { ...item, flagged: true };
+        setItem(flagged);
+        await load(page, true, flagged, entry.id);
+        return;
+      }
       if (action === "archive" && !entry.archived) setArchived(entry.id);
       else if (archived === entry.id) setArchived(undefined);
       if ((action === "flag" || action === "unflag") && item) {

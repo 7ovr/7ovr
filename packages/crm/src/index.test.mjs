@@ -116,6 +116,34 @@ async function isolated(t, sharedAuth, empty = false) {
 }
 
 test(
+  "follow-up migration retries short lock conflicts and keeps the existing ledger",
+  { skip: !database },
+  async (t) => {
+    const { pool } = await isolated(t, true);
+    const previous = await pool.query("SELECT name FROM crm_followup_migrations");
+    await pool.query("ALTER TABLE crm_submissions DROP COLUMN follow_up");
+    await pool.query("DELETE FROM crm_followup_migrations");
+    const blocker = await pool.connect();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("LOCK TABLE crm_submissions IN ACCESS SHARE MODE");
+      const updating = migrate(pool, { sharedAuth: true });
+      await Promise.all([
+        updating,
+        new Promise((resolve) => setTimeout(resolve, 1000)).then(() => blocker.query("ROLLBACK")),
+      ]);
+      assert.deepEqual(
+        (await pool.query("SELECT name FROM crm_followup_migrations")).rows,
+        previous.rows,
+      );
+      await pool.query("SELECT follow_up FROM crm_submissions LIMIT 1");
+    } finally {
+      blocker.release(true);
+    }
+  },
+);
+
+test(
   "interrupted directory upgrade resumes after new submissions and preserves changed archives",
   { skip: !database },
   async (t) => {
