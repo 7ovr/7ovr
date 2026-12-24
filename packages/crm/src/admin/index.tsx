@@ -232,8 +232,8 @@ function Inbox({
       if (
         opened &&
         (next.status === "unread" ||
-          next.status === "flagged" ||
-          next.status === "awaiting" ||
+          (next.status === "flagged" && !opened.flagged) ||
+          (next.status === "awaiting" && opened.lastContactAt) ||
           (next.sort.column === "status" && next.sort.direction === "asc"))
       )
         Object.assign(next, firstPage);
@@ -244,7 +244,16 @@ function Inbox({
     }
   }
   async function load(next: Page, replace = true, opened?: Detail) {
-    const result = await entries(next, sessionSignal);
+    let result = await entries(next, sessionSignal);
+    if (
+      opened &&
+      next.number > 1 &&
+      (next.status === "flagged" || next.status === "awaiting") &&
+      !result.items.some((row) => row.id === opened.id)
+    ) {
+      result = await entries(next, sessionSignal, undefined, opened.id);
+      next = { ...next, ...firstPage, number: result.locatedPage ?? 1 };
+    }
     if (!result.items.length && next.number > 1) {
       await load({ ...next, ...firstPage }, replace, opened);
       return;
@@ -406,24 +415,31 @@ function Inbox({
       if (target) return show(target, next, listing);
       const offset = sequence.offset(next.number, next.pageSize);
       let result = await entries(next, sessionSignal, cursor ? undefined : offset);
-      let skipped = 0;
+      const skipped: string[] = [];
       if (direction === 1 && next.sort.column === "status" && next.sort.direction === "asc") {
         for (;;) {
-          const fresh = result.items.filter((row) => !sequence.has(row.id));
-          skipped += result.items.length - fresh.length;
+          const fresh = result.items.filter((row) => {
+            if (!sequence.has(row.id)) return true;
+            skipped.push(row.id);
+            return false;
+          });
           if (fresh.length || !result.next) {
             result = { ...result, items: fresh };
             break;
           }
           if (restorePending.current || sessionSignal?.aborted) return;
-          result = await entries({ ...next, pageSize: 100 }, sessionSignal, offset + skipped);
+          result = await entries(
+            { ...next, pageSize: 100 },
+            sessionSignal,
+            offset + skipped.length,
+          );
         }
       }
       if (restorePending.current || sessionSignal?.aborted) return;
       const entry = result.items.at(direction === 1 ? 0 : -1);
       if (!entry) {
         if (direction === 1) current.more = false;
-        if (skipped) return;
+        if (skipped.length) return;
         setError(
           t(
             "The list changed. Return to the inbox to refresh.",

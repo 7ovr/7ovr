@@ -72,6 +72,17 @@ export async function checkFollowUp(origin, password, client, schema) {
     await client.query(
       `UPDATE ${schema}.crm_submissions SET follow_up=true WHERE answers->0->>'value' LIKE '%@queue.test'`,
     );
+    await page.goto(origin + "/admin/inbox?status=flagged&sort=submission&direction=asc&page=2");
+    await page.getByRole("button", { name: "queue15@queue.test", exact: true }).click();
+    await page.getByText("Question 15", { exact: true }).waitFor();
+    await page.reload();
+    await page.getByRole("button", { name: "Next enquiry" }).click();
+    await page.getByText("Question 16", { exact: true }).waitFor();
+    await page.getByRole("link", { name: "View contact" }).click();
+    await page.getByText("Contact information", { exact: true }).first().waitFor();
+    await page.goBack();
+    await page.getByRole("button", { name: "Next enquiry" }).click();
+    await page.getByText("Question 17", { exact: true }).waitFor();
     await page.goto(origin + "/admin/inbox?status=flagged&sort=submission&direction=asc");
     await page.getByRole("button", { name: "queue01@queue.test", exact: true }).click();
     for (let n = 1; n <= 10; n++) {

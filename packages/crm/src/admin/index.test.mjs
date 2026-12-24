@@ -203,6 +203,8 @@ test("message navigation remembers previous IDs and corrects paging after replie
   sequence.leave("1");
   sequence.rejoin("1");
   assert.equal(sequence.offset(2, 10), 9);
-  sequence.remember(2, [{ id: "11" }], true, null, 1);
+  sequence.remember(2, [{ id: "11" }], true, null, ["1"]);
   assert.equal(sequence.offset(3, 10), 11);
+  sequence.leave("1");
+  assert.equal(sequence.offset(3, 10), 10);
 });

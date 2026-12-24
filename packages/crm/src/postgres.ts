@@ -214,7 +214,7 @@ function followUp(status: Exclude<Folder, "contacts">) {
       ? " AND last_contact_at IS NULL"
       : "";
 }
-function pageOrder(sort: Sort, source: "senders" | "ranked") {
+function pageOrder(sort: Sort, source: "senders" | "ranked", locate: boolean) {
   const [time, id] = source === "ranked" ? ["$5", "$6"] : ["$4", "$5"];
   const direction = sort.direction === "asc" ? "ASC" : "DESC";
   const comparison = sort.direction === "asc" ? ">" : "<";
@@ -232,8 +232,19 @@ function pageOrder(sort: Sort, source: "senders" | "ranked") {
   const keys = field ? [field, "created_at", "id"] : ["created_at", "id"];
   const values = [time, id + "::uuid"];
   if (field) values.unshift(`(SELECT ${field} FROM ${source} WHERE id=${id}::uuid)`);
-  return `AND (${time}::timestamptz IS NULL OR (${keys.join(",")}) ${comparison} (${values.join(",")}))
-ORDER BY ${keys.map((key) => key + " " + direction).join(", ")} LIMIT $7`;
+  const predicate = `AND (${time}::timestamptz IS NULL OR (${keys.join(",")}) ${comparison} (${values.join(",")}))`;
+  const order = "ORDER BY " + keys.map((key) => key + " " + direction).join(", ");
+  const parameter = source === "ranked" ? "$10" : "$9";
+  if (!locate)
+    return { start: "", column: "", end: `${predicate} ${order} LIMIT $7 OFFSET ${parameter}` };
+  return {
+    start: ", numbered AS MATERIALIZED (",
+    column: `,row_number() OVER (${order})-1 AS position`,
+    end: `${predicate}
+    ), target_page AS (SELECT coalesce((SELECT position FROM numbered WHERE id=${parameter}::uuid),0)/($7::int-1) AS n)
+    SELECT numbered.*, n::int+1 AS "locatedPage" FROM numbered CROSS JOIN target_page
+    WHERE position>=n*($7::int-1) ORDER BY position LIMIT $7`,
+  };
 }
 
 function submissionQuery(
@@ -247,7 +258,9 @@ function submissionQuery(
   offset: number,
   includeAnswers = false,
   consentField?: string,
+  locate?: string,
 ) {
+  const order = pageOrder(sort, "senders", !!locate);
   const [archived, read] = statusFlags(folder);
   return {
     text: `WITH senders AS NOT MATERIALIZED (
@@ -256,9 +269,9 @@ function submissionQuery(
       WHERE ($1::boolean IS NULL OR archived=$1) AND ($2::text IS NULL OR form=$2)
       AND ($3::boolean IS NULL OR is_read=$3) ${followUp(folder)}
       ${consentField ? "AND answers @> jsonb_build_array(jsonb_build_object('name',$10::text,'value',true))" : ""}
-      ) SELECT id,form,label,${includeAnswers ? "answers," : ""}preview,created_at AS "createdAt",is_read AS read,archived,follow_up AS flagged,
-               sender AS "contactName",email AS "senderEmail"
-        FROM senders WHERE ($6::text IS NULL OR strpos(lower(sender),lower($6))>0 OR strpos(email,lower($6))>0) ${pageOrder(sort, "senders")} OFFSET $9`,
+      ) ${order.start} SELECT id,form,label,${includeAnswers ? "answers," : ""}preview,created_at AS "createdAt",is_read AS read,archived,follow_up AS flagged,
+               sender AS "contactName",email AS "senderEmail" ${order.column}
+        FROM senders WHERE ($6::text IS NULL OR strpos(lower(sender),lower($6))>0 OR strpos(email,lower($6))>0) ${order.end}`,
     values: [
       archived,
       form,
@@ -268,7 +281,7 @@ function submissionQuery(
       search,
       limit,
       JSON.stringify(emailFields),
-      offset,
+      locate ?? offset,
       ...(consentField ? [consentField] : []),
     ],
   };
@@ -284,6 +297,7 @@ export async function list(
   sort: Sort,
   emailFields: Record<string, string[]>,
   offset: number,
+  locate?: string,
 ) {
   const query = submissionQuery(
     folder,
@@ -294,6 +308,9 @@ export async function list(
     sort,
     emailFields,
     offset,
+    false,
+    undefined,
+    locate,
   );
   const [page, unread] = await Promise.all([pool.query<Row>(query), countUnread(pool)]);
   return paginate(page.rows, unread, pageSize);
@@ -420,7 +437,9 @@ function contactQuery(
   status: Exclude<Folder, "contacts">,
   sort: Sort,
   offset: number,
+  locate?: string,
 ) {
+  const order = pageOrder(sort, "ranked", !!locate);
   return {
     text: `WITH target AS MATERIALIZED (SELECT ${contactEmail("$1")} AS email FROM crm_submissions WHERE id=$2::uuid),
        addresses AS NOT MATERIALIZED (
@@ -448,12 +467,12 @@ function contactQuery(
           AND ($8::boolean IS NULL OR archived=$8) AND ($9::boolean IS NULL OR is_read=$9) ${followUp(status)}
           AND ($4::text IS NULL OR strpos(email,lower($4))>0 OR
                strpos(lower(CASE WHEN $2 IS NULL THEN contact_name ELSE sender END),lower($4))>0)
-      )
+      ) ${order.start}
       SELECT id, form, label, message, CASE WHEN $2 IS NULL THEN email ELSE preview END AS preview,
         created_at AS "createdAt", is_read AS read, archived,follow_up AS flagged, submissions, email AS "senderEmail",
-        CASE WHEN $2 IS NULL THEN contact_name ELSE sender END AS "contactName"
+        CASE WHEN $2 IS NULL THEN contact_name ELSE sender END AS "contactName" ${order.column}
       FROM ranked WHERE ($2 IS NOT NULL OR rank=1)
-      ${pageOrder(sort, "ranked")} OFFSET $10`,
+      ${order.end}`,
     values: [
       JSON.stringify(emailFields),
       contact,
@@ -463,7 +482,7 @@ function contactQuery(
       cursor?.id,
       limit,
       ...statusFlags(status),
-      offset,
+      locate ?? offset,
       JSON.stringify(messageFields),
     ],
   };
@@ -507,6 +526,7 @@ export async function listContacts(
   status: Exclude<Folder, "contacts">,
   sort: Sort,
   offset: number,
+  locate?: string,
 ) {
   let knownUnread: number | undefined;
   if (
@@ -535,6 +555,7 @@ export async function listContacts(
     status,
     sort,
     offset,
+    locate,
   );
   const [page, unread] = await Promise.all([
     pool.query<Row & { submissions: number }>(query),
@@ -544,10 +565,18 @@ export async function listContacts(
 }
 
 function paginate(rows: Row[], unread: number, pageSize: PageSize) {
-  const items = rows.slice(0, pageSize);
+  const located = rows as (Row & { locatedPage?: number; position?: string })[];
+  const locatedPage = located[0]?.locatedPage;
+  const items = located.slice(0, pageSize);
+  if (locatedPage)
+    for (const row of items) {
+      delete row.position;
+      delete row.locatedPage;
+    }
   const last = items.at(-1);
   return {
     items,
+    ...(locatedPage && { locatedPage }),
     unread,
     next: rows.length > pageSize && last ? last.createdAt.toISOString() + "_" + last.id : null,
   };

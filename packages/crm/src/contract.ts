@@ -133,6 +133,7 @@ export const detail = summary.extend({
 });
 export type Detail = z.infer<typeof detail>;
 export const listing = z.object({
+  locatedPage: z.int().positive().optional(),
   ownerAlerts: z.boolean().optional(),
   forms: z.array(
     fieldInfo.extend({

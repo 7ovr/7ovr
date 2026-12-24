@@ -639,6 +639,20 @@ test(
             params.set("before", page.next);
           }
           assert.equal(new Set(rows.map((row) => row.id)).size, 23, sort);
+          if (folder === "all") {
+            params.delete("before");
+            params.set("locate", rows[14].id);
+            const located = await request(params);
+            assert.equal(located.status, 200);
+            const result = await located.json();
+            assert.equal(result.locatedPage, 2);
+            assert.deepEqual(result.items, rows.slice(10, 20));
+            const contact = await request(
+              "folder=contacts&sort=message&contact=" + rows[14].id + "&locate=" + rows[14].id,
+            );
+            assert.equal(contact.status, 200);
+            assert.equal((await contact.json()).locatedPage, 1);
+          }
           if (direction === "asc") {
             const key = (row) =>
               sort === "name"

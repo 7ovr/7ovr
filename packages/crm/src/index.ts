@@ -343,6 +343,15 @@ export function createCrm<const F extends Forms>(
       if (contact && selectedFolder !== "contacts") return json({ error: "invalid_request" }, 400);
       if (query.has("status") && selectedFolder !== "contacts")
         return json({ error: "invalid_request" }, 400);
+      const locate = query.has("locate") ? z.uuid().parse(query.get("locate")) : undefined;
+      if (
+        locate &&
+        (cursor ||
+          query.has("offset") ||
+          query.has("page") ||
+          (selectedFolder === "contacts" && !contact))
+      )
+        return json({ error: "invalid_request" }, 400);
       const columns = contact
         ? historySort
         : selectedFolder === "contacts"
@@ -366,6 +375,7 @@ export function createCrm<const F extends Forms>(
               inboxStatus.parse(query.get("status") ?? "all"),
               sort,
               offset,
+              locate,
             )
           : await list(
               pool(),
@@ -377,6 +387,7 @@ export function createCrm<const F extends Forms>(
               sort,
               emailFields,
               offset,
+              locate,
             );
       return json({
         ...page,

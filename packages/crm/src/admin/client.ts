@@ -214,7 +214,7 @@ export async function notifications(input?: SetOwnerAlerts, signal?: AbortSignal
   return alertSettings.parse(await request(endpoint + "?view=notifications", input, signal));
 }
 
-export async function entries(page: Page, signal?: AbortSignal, offset?: number) {
+export async function entries(page: Page, signal?: AbortSignal, offset?: number, locate?: string) {
   const params = new URLSearchParams({
     folder: page.folder === "contacts" ? "contacts" : page.status,
     pageSize: String(page.pageSize),
@@ -228,7 +228,8 @@ export async function entries(page: Page, signal?: AbortSignal, offset?: number)
   if (page.form) params.set("form", page.form);
   // A non-date cursor depends on a record that can disappear from the active filter.
   // Match Previous and deep links by using numbered pages for those sorts.
-  if (offset !== undefined) params.set("offset", String(offset));
+  if (locate) params.set("locate", locate);
+  else if (offset !== undefined) params.set("offset", String(offset));
   else if (page.before && page.sort.column === "received") params.set("before", page.before);
   else if (page.number > 1) params.set("page", String(page.number));
   return listing.parse(
@@ -270,7 +271,7 @@ export function signOut(auth: "crm" | "cms") {
 export class EnquirySequence {
   private pages = new Map<
     number,
-    { ids: string[]; more: boolean; cursor: string | null; skipped: number }
+    { ids: string[]; more: boolean; cursor: string | null; skipped: string[] }
   >();
   private known = new Set<string>();
   private moved = new Set<string>();
@@ -286,7 +287,7 @@ export class EnquirySequence {
     items: readonly { id: string }[],
     more: boolean,
     cursor: string | null = null,
-    skipped = 0,
+    skipped: string[] = [],
   ) {
     const ids = items.map((item) => item.id);
     for (const id of ids) this.known.add(id);
@@ -309,7 +310,7 @@ export class EnquirySequence {
     for (const [index, page] of this.pages) {
       if (index < number)
         offset +=
-          page.skipped +
+          page.skipped.filter((id) => !this.removed.has(id)).length +
           page.ids.filter((id) => !this.removed.has(id) && !this.moved.has(id)).length -
           size;
     }
