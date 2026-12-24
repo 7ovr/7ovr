@@ -10,7 +10,9 @@ export const polish = {
   "Unpublished shared edits will stay in the draft.":
     "Nieopublikowane zmiany w polach wspólnych pozostaną w szkicu.",
   "Changes since publication": "Zmiany od ostatniej publikacji",
-  "First publication": "Pierwsza publikacja",
+  "Not currently live": "Obecnie nieopublikowane",
+  "Start the path with / and use valid segments without spaces.":
+    "Zacznij ścieżkę od / i użyj poprawnych segmentów bez spacji.",
   "No field changes.": "Brak zmian w polach.",
   "Publish the required shared fields first.": "Najpierw opublikuj wymagane pola wspólne.",
   "These internal links are unavailable in the listed languages.":

@@ -96,6 +96,7 @@ export function createAdminHandler(
   upload: (request: Request) => Promise<unknown>,
   onPublished?: EditorOptions["onPublished"],
   draftRecovery = false,
+  publicOrigin?: string,
 ) {
   async function refresh(scope: Scope, token?: string) {
     try {
@@ -146,6 +147,7 @@ export function createAdminHandler(
           return json({
             entries,
             pendingRefreshes,
+            ...(publicOrigin && { publicOrigin: new URL(publicOrigin).origin }),
             ...(draftRecovery && { draftRecovery: true }),
             site: {
               locales: config.locales,

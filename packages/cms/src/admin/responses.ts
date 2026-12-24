@@ -20,6 +20,10 @@ const site = z.custom<SiteConfig>((input) => {
   }
 });
 const catalog = z.object({
+  publicOrigin: z
+    .url({ protocol: /^https?$/ })
+    .refine((value) => new URL(value).origin === value)
+    .optional(),
   draftRecovery: z.boolean().optional(),
   site,
   entries: z.array(

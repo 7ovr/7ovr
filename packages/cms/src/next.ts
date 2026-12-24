@@ -113,6 +113,7 @@ export function createCms<const C extends SiteConfig>(
           ...(options.traffic && { traffic: options.traffic }),
           ...(options.clientAddress && { clientAddress: options.clientAddress }),
           ...mediaOptions(),
+          publicOrigin: origin(),
           draftRecovery: options.draftRecovery === true,
           passwordHash: required("CMS_ADMIN_PASSWORD_HASH"),
           secret: required("BETTER_AUTH_SECRET"),

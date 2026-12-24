@@ -611,6 +611,7 @@ function Workspace({
           )}
           {entry ? (
             <DocumentEditor
+              publicOrigin={catalog.publicOrigin}
               linkTargets={listing.linkTargets}
               fieldTranslations={translations}
               view={view}

@@ -1,10 +1,28 @@
 import type { Draft } from "@/postgres/index";
 import type { Fields } from "@/schema";
+import { pathname } from "@/routing";
 import { linkedEntryId, urlHref } from "@/url";
 import { changedContentFields } from "@/admin/merge-draft";
 import { fieldLabel } from "@/admin/client";
 
 type Translate = (key: string) => string;
+
+export function checkedPath(path: string | null | undefined) {
+  if (!path?.trim()) return null;
+  try {
+    return pathname(path);
+  } catch {
+    return null;
+  }
+}
+
+export function clearFieldErrors(errors: Record<string, string>, name: string) {
+  return Object.fromEntries(
+    Object.entries(errors).filter(
+      ([key]) => key !== name && !key.startsWith(name + ".") && !name.startsWith(key + "."),
+    ),
+  );
+}
 
 export function publicationFields(fields: Fields, draft: Draft, shared: boolean, t: Translate) {
   const labels = new Map<string, string>();
@@ -54,10 +72,13 @@ export function publicationChanges(
   labels: ReadonlyMap<string, string>,
 ) {
   const before = live ?? { revision: 0, path: null, content: {} };
-  return changedContentFields(draft, before, fields).map((name) => {
-    const [root] = name.split(".");
-    return { name, title: labels.get(name) ?? labels.get(root!) ?? fieldLabel(root!) };
-  });
+  const changes = new Map<string, string>();
+  for (const name of changedContentFields(draft, before, fields)) {
+    const [root = name] = name.split(".");
+    const key = labels.has(name) ? name : root;
+    changes.set(key, labels.get(key) ?? fieldLabel(key));
+  }
+  return Array.from(changes, ([name, title]) => ({ name, title }));
 }
 
 export function hasSharedLinks(fields: Fields, nested = false): boolean {

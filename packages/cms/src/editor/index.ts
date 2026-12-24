@@ -45,6 +45,7 @@ export function openEditor(config: SiteConfig, options: EditorOptions | PooledEd
       (request) => uploadImage(pool, media(), request),
       options.onPublished,
       options.draftRecovery === true,
+      options.publicOrigin,
     ),
     async listEntries(request: Request) {
       await auth.authorize(request, "GET");

@@ -101,7 +101,13 @@ export function FieldSections({
                     <span
                       aria-hidden="true"
                       className={
-                        sections.get(value)?.some((name) => errors[name])
+                        sections
+                          .get(value)
+                          ?.some((name) =>
+                            Object.keys(errors).some(
+                              (path) => path === name || path.startsWith(name + "."),
+                            ),
+                          )
                           ? "size-2 rotate-45 bg-destructive"
                           : "size-1.5 bg-warning"
                       }

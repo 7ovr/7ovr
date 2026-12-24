@@ -55,7 +55,7 @@ export async function checkPublication(origin, password) {
     await page.goto(url);
     const publicLink = page.getByRole("link", { name: "View live page" });
     await publicLink.waitFor();
-    assert.equal(await publicLink.getAttribute("href"), "/en/live-story");
+    assert.equal(await publicLink.getAttribute("href"), origin + "/en/live-story");
     await page.getByRole("tab", { name: "Preview", exact: true }).click();
     await page.getByText(/Preview uses published shared fields/).waitFor();
     const preview = page.frameLocator('iframe[title="Page preview"]');
@@ -102,8 +102,8 @@ export async function checkPublication(origin, password) {
     await button("Publish").click();
     await confirm.click();
     await page.getByText("Published in English", { exact: true }).waitFor();
-    await page.waitForFunction(() => document.querySelector('a[href="/en/new-story"]'));
-    assert.equal(await publicLink.getAttribute("href"), "/en/new-story");
+    await page.waitForFunction(() => document.querySelector('a[href$="/en/new-story"]'));
+    assert.equal(await publicLink.getAttribute("href"), origin + "/en/new-story");
     const published = await (await fetch(origin + "/en/new-story")).text();
     assert.ok(published.includes("New title") && published.includes("Studio"));
     assert.ok(!published.includes("Editorial team"));

@@ -59,7 +59,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@7ovr/ui/tabs";
 import { FieldShell, fieldId } from "@/admin/content-field";
 import { LanguageSelect } from "@/admin/language-select";
 import { PublicationDialog, type PublicationCheck } from "@/admin/publication-dialog";
-import { livePagePath, publicationFields } from "@/admin/publication";
+import {
+  checkedPath,
+  clearFieldErrors,
+  livePagePath,
+  publicationFields,
+} from "@/admin/publication";
 import { PublicationHistory } from "@/admin/publication-history";
 import { PreviewPanel } from "@/admin/preview-panel";
 import { previewSource } from "@/admin/preview";
@@ -90,6 +95,7 @@ import type { Fields, SiteConfig } from "@/schema";
 export type DocumentView = "content" | "seo" | "preview" | "history";
 
 export interface DocumentEditorProps {
+  publicOrigin?: string | undefined;
   linkTargets: readonly LinkTarget[];
   fieldTranslations: Readonly<Record<string, string>> | undefined;
   view: DocumentView;
@@ -163,6 +169,8 @@ function fieldErrorFor(error: unknown): [string, string] | null {
   if (required?.[1]) return [required[1], "Required to publish."];
   const alt = /^Missing image alt text: (.+)$/.exec(error.message);
   if (alt?.[1]) return [alt[1], "Add alt text or mark the image as decorative."];
+  if (/^(Expected absolute pathname|Invalid path segment)/.test(error.message))
+    return ["path", "Start the path with / and use valid segments without spaces."];
   if (error.message === "Missing publication path") return ["path", "Add a path to publish."];
   if (/URL is already published|Reserved|Path collides|Public path collision/.test(error.message))
     return ["path", error.message];
@@ -431,9 +439,14 @@ function ScopeEditor(props: ScopeEditorProps) {
   const checks = useMemo(() => {
     const local = publicationFields(fields, drafts?.local ?? emptyDraft, false, t);
     const shared = publicationFields(fields, drafts?.shared ?? emptyDraft, true, t);
-    if (!hostPage && !drafts?.local?.path?.trim()) {
+    if (!hostPage && !checkedPath(drafts?.local?.path)) {
       local.labels.set("path", t("Path"));
-      local.errors.set("path", "Add a path to publish.");
+      local.errors.set(
+        "path",
+        drafts?.local?.path?.trim()
+          ? "Start the path with / and use valid segments without spaces."
+          : "Add a path to publish.",
+      );
     }
     return { local, shared };
   }, [drafts, fields, hostPage, t]);
@@ -506,7 +519,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       if (!current || !draft) return current;
       return { ...current, [key]: setValue(draft, name, value === "" ? undefined : value, fields) };
     });
-    setErrors(({ [name]: _cleared, ...rest }) => rest);
+    setErrors((current) => clearFieldErrors(current, name));
     setNotice("");
   }
 
@@ -583,8 +596,17 @@ function ScopeEditor(props: ScopeEditorProps) {
     const found = Object.fromEntries(checks[key].errors);
     const invalid = Object.keys(found);
     const [first] = invalid;
+    setErrors((current) => ({
+      ...Object.fromEntries(
+        Object.entries(current).filter(([name]) => {
+          if (name === "path") return key === "shared";
+          const field = fields[Object.hasOwn(fields, name) ? name : name.split(".")[0]!];
+          return field && Boolean(field.localized) === (key === "shared");
+        }),
+      ),
+      ...found,
+    }));
     if (first === undefined) return true;
-    setErrors(found);
     setNotice(t("Fill in the highlighted fields to publish."));
     focusField(invalid.find((name) => tabOf(name) === view) ?? first);
     return false;
@@ -680,7 +702,7 @@ function ScopeEditor(props: ScopeEditorProps) {
             ),
           };
         });
-        setErrors(({ [name]: _cleared, ...rest }) => rest);
+        setErrors((current) => clearFieldErrors(current, name));
       } finally {
         setUploading("");
       }
@@ -814,7 +836,9 @@ function ScopeEditor(props: ScopeEditorProps) {
     rowFor(locale)?.title ||
     t("Untitled {{model}}", { model: model.toLocaleLowerCase(uiLanguage) });
   const prefixed = site.prefixDefaultLocale || locale !== site.defaultLocale;
-  const origin = typeof window === "undefined" ? "https://example.com" : window.location.origin;
+  const origin =
+    props.publicOrigin ??
+    (typeof window === "undefined" ? "https://example.com" : window.location.origin);
   const statusText = loading
     ? t("Loading document")
     : pending === "save"
@@ -884,10 +908,10 @@ function ScopeEditor(props: ScopeEditorProps) {
       required
       error={value === (local.path ?? "") ? errors.path : undefined}
       description={
-        value.trim() ? (
+        checkedPath(value) ? (
           <>
             {t("After publishing, open this page at")}{" "}
-            <InlineCode>{publicUrl(site, locale, value, origin)}</InlineCode>.
+            <InlineCode>{publicUrl(site, locale, checkedPath(value), origin)}</InlineCode>.
           </>
         ) : (
           t("Enter a path to see the public address.")
@@ -1207,7 +1231,7 @@ function ScopeEditor(props: ScopeEditorProps) {
               </dl>
               {livePath && (
                 <a
-                  href={livePath}
+                  href={origin + livePath}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mx-4 mb-3 inline-flex min-h-11 items-center gap-1.5 self-start text-sm font-medium underline underline-offset-4 lg:mx-3 lg:min-h-8"
@@ -1268,7 +1292,7 @@ function ScopeEditor(props: ScopeEditorProps) {
             failure={props.previewPath ? null : tabFailure}
             language={language}
             publicUrl={
-              hostPage ? model : publicUrl(site, locale, baseline.local?.path ?? null, origin)
+              hostPage ? model : publicUrl(site, locale, checkedPath(baseline.local?.path), origin)
             }
             source={props.previewPath ? previewSource(props.previewPath, row.id, locale) : null}
             snapshot={snapshot}

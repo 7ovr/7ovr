@@ -4,6 +4,7 @@ import type { openStore } from "@/postgres/index";
 
 export type Row = Awaited<ReturnType<ReturnType<typeof openStore>["listEntries"]>>[number];
 export type Catalog = {
+  publicOrigin?: string | undefined;
   draftRecovery?: boolean | undefined;
   site: SiteConfig;
   entries: Row[];

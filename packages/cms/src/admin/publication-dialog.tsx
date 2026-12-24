@@ -22,6 +22,7 @@ import {
 } from "@/admin/client";
 import { useAdminLanguage } from "@/admin/i18n";
 import {
+  checkedPath,
   hasSharedLinks,
   publicationChanges,
   publicationFields,
@@ -95,8 +96,10 @@ export function PublicationDialog({
 
   const live = (shared ? review?.shared : review?.translation) ?? null;
   const changes = review ? publicationChanges(fields, draft, live, current.labels) : [];
-  const previousPath = locale && live?.path ? publicUrl(site, locale, live.path, "") : null;
-  const nextPath = locale && draft.path ? publicUrl(site, locale, draft.path, "") : null;
+  const previousPath =
+    locale && live?.path ? publicUrl(site, locale, checkedPath(live.path), "") : null;
+  const nextPath =
+    locale && draft.path ? publicUrl(site, locale, checkedPath(draft.path), "") : null;
   const pathChanged = nextPath !== previousPath;
   const affected = shared ? (review?.locales ?? []) : [locale];
   const languages = (codes: string[]) =>
@@ -176,7 +179,7 @@ export function PublicationDialog({
             )}
             <div className="grid min-w-0 gap-2 border-y py-3">
               <h3 className="font-medium">
-                {live ? t("Changes since publication") : t("First publication")}
+                {live ? t("Changes since publication") : t("Not currently live")}
               </h3>
               {!!changes.length && (
                 <ul className="flex flex-wrap gap-1.5">

@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  checkedPath,
+  clearFieldErrors,
   hasSharedLinks,
   livePagePath,
   publicationFields,
@@ -68,7 +70,7 @@ test("review compares against live fields, including saved edits, removals and n
   const changes = publicationChanges(fields, current, live, check.labels);
   assert.deepEqual(
     changes.map((item) => item.name),
-    ["title", "contact.email", "gallery." + id + ".destination"],
+    ["title", "contact", "gallery." + id + ".destination"],
   );
   assert.equal(changes[2].title, "Gallery 1 / Destination");
   assert.deepEqual(publicationChanges(fields, live, live, check.labels), []);
@@ -124,4 +126,39 @@ test("shared references are checked in every live language and localized links s
     { name: "promo.cta", missing: ["en"] },
   ]);
   assert.deepEqual(unavailableLinks(review.links, ["pl"], [{ id, locale: "pl" }]), []);
+});
+
+test("publication checks normalize paths and drop obsolete errors after nested edits", () => {
+  assert.equal(checkedPath("/story/"), "/story");
+  for (const path of ["story", "/Story space", "/%", "//bad"])
+    assert.equal(checkedPath(path), null);
+  assert.deepEqual(
+    clearFieldErrors(
+      {
+        contact: "missing",
+        "contact.email": "missing",
+        "contact.name": "missing",
+        other: "missing",
+      },
+      "contact.email",
+    ),
+    { "contact.name": "missing", other: "missing" },
+  );
+  assert.deepEqual(clearFieldErrors({ "gallery.id.photo": "missing" }, "gallery"), {});
+  const group = {
+    contact: {
+      type: "group",
+      localized: true,
+      fields: { a: { type: "text" }, b: { type: "text" } },
+    },
+  };
+  assert.deepEqual(
+    publicationChanges(
+      group,
+      draft({}),
+      draft({ contact: { a: "1", b: "2" } }),
+      new Map([["contact", "Contact"]]),
+    ),
+    [{ name: "contact", title: "Contact" }],
+  );
 });
