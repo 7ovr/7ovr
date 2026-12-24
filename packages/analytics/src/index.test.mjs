@@ -590,7 +590,10 @@ test(
     const analytics = shared(pool);
     const { today } = await stats(analytics);
     const path = "/" + encodeURIComponent("zaŻółĆ");
-    await pool.query("INSERT INTO analytics_paths(path) VALUES ($1),('/old'),('/extra')", [path]);
+    await pool.query(
+      "INSERT INTO analytics_paths(path) VALUES ($1),('/old'),('/extra'),('/o%CC%81')",
+      [path],
+    );
     await pool.query(
       `INSERT INTO analytics_daily(day, views, path_id, visitor)
  SELECT CASE WHEN path='/old' THEN $1::date ELSE $2::date END, 1,id,$3 FROM analytics_paths`,
@@ -599,7 +602,9 @@ test(
     const range = `?from=${addDays(today, -30)}&to=${addDays(today, -1)}&comparePages=1`;
     const result = await stats(analytics, range);
     assert.equal(result.comparison.status, "insufficient_history");
-    assert.equal(result.paths.total, 2);
+    assert.equal(result.paths.total, 3);
+    const exact = await stats(analytics, range + "&filter=" + encodeURIComponent("/o%CC%81"));
+    assert.deepEqual(exact.paths.items, [{ path: "/o%CC%81", visitors: 1, views: 1 }]);
     assert.ok(result.paths.items.every((row) => row.views === 1 && !("previous" in row)));
     for (const filter of [
       "",

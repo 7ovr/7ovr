@@ -388,17 +388,15 @@ interface ReportResult extends StorageMeasurement {
 }
 
 function pathSearch(filter = "") {
-  const decoded = filter
-    .replace(/(?:%[89a-f][\da-f])+/gi, (part) => {
-      try {
-        return decodeURIComponent(part);
-      } catch {
-        return part;
-      }
-    })
-    .normalize("NFC");
+  const decoded = filter.normalize("NFC").replace(/(?:%[89a-f][\da-f])+/gi, (part) => {
+    try {
+      return decodeURIComponent(part);
+    } catch {
+      return part;
+    }
+  });
   const encoded = (text: string) => text.replace(/\P{ASCII}+/gu, encodeURIComponent).toLowerCase();
-  const needle = encoded(decoded.toLowerCase());
+  const needle = encoded(Array.from(decoded, (letter) => letter.toLowerCase()).join(""));
   let column = "lower(p.path)";
   const pairs: string[] = [];
   if (needle.length <= 512) {
