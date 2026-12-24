@@ -589,7 +589,7 @@ test(
     const { pool } = await isolated(t, true);
     const analytics = shared(pool);
     const { today } = await stats(analytics);
-    const path = "/" + encodeURIComponent("zażółć");
+    const path = "/" + encodeURIComponent("zaŻółĆ");
     await pool.query("INSERT INTO analytics_paths(path) VALUES ($1),('/old'),('/extra')", [path]);
     await pool.query(
       `INSERT INTO analytics_daily(day, views, path_id, visitor)
@@ -604,6 +604,7 @@ test(
     for (const filter of [
       "",
       "&filter=" + encodeURIComponent("zażółć".normalize("NFD")),
+      "&filter=" + encodeURIComponent("ZAŻÓŁĆ"),
       "&filter=" + encodeURIComponent(path),
     ]) {
       const filtered = await stats(analytics, range + filter);

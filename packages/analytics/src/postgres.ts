@@ -387,6 +387,33 @@ interface ReportResult extends StorageMeasurement {
   data: ReportRow | null;
 }
 
+function pathSearch(filter = "") {
+  const decoded = filter
+    .replace(/(?:%[89a-f][\da-f])+/gi, (part) => {
+      try {
+        return decodeURIComponent(part);
+      } catch {
+        return part;
+      }
+    })
+    .normalize("NFC");
+  const encoded = (text: string) => text.replace(/\P{ASCII}+/gu, encodeURIComponent).toLowerCase();
+  const needle = encoded(decoded.toLowerCase());
+  let column = "lower(p.path)";
+  const pairs: string[] = [];
+  if (needle.length <= 512) {
+    for (const letter of new Set(decoded.match(/\P{ASCII}/gu))) {
+      const upper = letter.toUpperCase();
+      const lower = letter.toLowerCase();
+      if (upper === lower || upper.toLowerCase() !== lower) continue;
+      const start = 11 + pairs.length;
+      column = "replace(" + column + ",$" + start + ",$" + (start + 1) + ")";
+      pairs.push(encoded(upper), encoded(lower));
+    }
+  }
+  return { column, values: [needle || null, ...pairs] };
+}
+
 export function createReportReader() {
   // Keep a few recent ranges for comparisons. PostgreSQL still validates every reuse.
   const recent = new Map<string, SavedReport>();
@@ -395,6 +422,7 @@ export function createReportReader() {
     const key = JSON.stringify(request);
     const previous = recent.get(key);
     const compare = period && request.comparePages;
+    const search = pathSearch(request.filter);
     const order = orders[request.sort](request.direction === "asc" ? "ASC" : "DESC");
     const { rows } = await client.query<ReportResult>(
       `WITH version AS MATERIALIZED (
@@ -424,7 +452,7 @@ export function createReportReader() {
           : ""
       } matched AS (
   SELECT r.*,p.path FROM ${compare ? "combined" : "per_path"} r JOIN analytics_paths p ON p.id=r.path_id
-  WHERE $10::text IS NULL OR strpos(lower(p.path),lower($10))>0
+  WHERE $10::text IS NULL OR strpos(${search.column},$10)>0
 ), path_count AS (
   SELECT count(*)::int AS total FROM matched
 ), ranked AS (
@@ -469,7 +497,7 @@ FROM measured CROSS JOIN version`,
         period?.from ?? null,
         request.retainedFrom,
         previous?.snapshot ?? null,
-        request.filter || null,
+        ...search.values,
       ],
     );
     const result = rows[0];
