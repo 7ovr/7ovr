@@ -219,6 +219,41 @@ export async function checkSignOut(origin, password, entryId) {
     assert.equal(await record.isVisible(), false);
     await fallback.getByRole("button", { name: "Retry" }).click();
     await record.waitFor();
+    await fallback.getByRole("button", { name: "Export CSV" }).click();
+    const download = fallback.getByRole("button", { name: "Download CSV" });
+    await download.focus();
+    async function checkWhileOpen(start, fail) {
+      const release = Promise.withResolvers();
+      await fallback.route(
+        "**/api/cms/auth/get-session",
+        async (route) => {
+          await release.promise;
+          if (fail) await route.abort();
+          else await route.continue();
+        },
+        { times: 1 },
+      );
+      try {
+        await start();
+        await fallback.waitForFunction(
+          () => document.activeElement?.getAttribute("role") === "alertdialog",
+        );
+        await fallback.keyboard.press("Escape");
+      } finally {
+        release.resolve();
+      }
+    }
+    await checkWhileOpen(resume, true);
+    const failure = fallback.getByRole("alertdialog", { name: "Could not check your session." });
+    const retry = failure.getByRole("button", { name: "Retry" });
+    await retry.waitFor();
+    assert.equal(await download.isVisible(), false);
+    await fallback.waitForFunction(() => document.activeElement?.textContent === "Retry");
+    await checkWhileOpen(() => fallback.keyboard.press("Enter"), false);
+    await download.waitFor();
+    await fallback.waitForFunction(() => document.activeElement?.textContent === "Download CSV");
+    await fallback.keyboard.press("Escape");
+    await record.waitFor();
     await revoke();
     await resume();
     await fallback.getByLabel("Password").waitFor();

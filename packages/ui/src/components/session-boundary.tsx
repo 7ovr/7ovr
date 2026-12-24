@@ -7,9 +7,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogContent,
+  AlertDialogTitle,
+} from "@/components/alert-dialog";
 import { clearRecovery, hasSignOutStorage, onSignOut } from "@/components/cms-session";
 import { SessionMask, useAdminUI, type AdminNamespace } from "@/components/provider";
-import { Button } from "@/components/button";
 
 const SessionSignal = createContext<AbortSignal | undefined>(undefined);
 const SessionActive = createContext<((active: boolean) => void) | undefined>(undefined);
@@ -30,10 +35,19 @@ export function SessionBoundary({
   owner: AdminNamespace | undefined;
   children: ReactNode;
 }) {
-  const { lang, theme } = useAdminUI();
+  const { lang } = useAdminUI();
   const [session, setSession] = useState(() => ({ id: 0, controller: new AbortController() }));
   const [signedIn, setSignedIn] = useState(false);
   const [check, setCheck] = useState<"idle" | "pending" | "failed">("idle");
+  const checkDialog = useRef<HTMLDivElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (check === "pending") checkDialog.current?.focus({ preventScroll: true });
+    if (check !== "idle") return;
+    const target = previousFocus.current;
+    previousFocus.current = null;
+    if (signedIn && target?.isConnected) target.focus({ preventScroll: true });
+  }, [check, signedIn]);
   const handlers = useRef<{
     owner: AdminNamespace | undefined;
     reset: () => void;
@@ -54,6 +68,10 @@ export function SessionBoundary({
       if (!owner || !signedIn || checking || !active || session.controller.signal.aborted)
         return false;
       checking = true;
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && focused.closest(".ovr-workspace, .ovr-portal")) {
+        previousFocus.current ??= focused;
+      }
       setCheck("pending");
       try {
         const response = await fetch("/api/" + owner + "/auth/get-session", {
@@ -123,24 +141,24 @@ export function SessionBoundary({
         </SessionMask.Provider>
       </SessionActive.Provider>
       {check !== "idle" && (
-        <div
-          lang={lang}
-          data-ovr-theme={theme}
-          className="ovr-root fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-background p-6 text-center text-foreground"
-        >
-          {check === "pending" ? (
-            <p role="status">{lang === "pl" ? "Sprawdzanie sesji…" : "Checking your session…"}</p>
-          ) : (
-            <>
-              <p role="alert">
-                {lang === "pl" ? "Nie udało się sprawdzić sesji." : "Could not check your session."}
-              </p>
-              <Button onClick={() => void handlers.current?.verify()}>
+        <AlertDialog open>
+          <AlertDialogContent ref={checkDialog} finalFocus={false}>
+            <AlertDialogTitle aria-live="polite">
+              {check === "pending"
+                ? lang === "pl"
+                  ? "Sprawdzanie sesji…"
+                  : "Checking your session…"
+                : lang === "pl"
+                  ? "Nie udało się sprawdzić sesji."
+                  : "Could not check your session."}
+            </AlertDialogTitle>
+            {check === "failed" && (
+              <AlertDialogAction autoFocus onClick={() => void handlers.current?.verify()}>
                 {lang === "pl" ? "Spróbuj ponownie" : "Retry"}
-              </Button>
-            </>
-          )}
-        </div>
+              </AlertDialogAction>
+            )}
+          </AlertDialogContent>
+        </AlertDialog>
       )}
     </>
   );

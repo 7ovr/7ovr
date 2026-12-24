@@ -64,7 +64,10 @@ export function TableSort<K extends string>({
             <span className="shrink-0 text-muted-foreground @max-[20rem]/sort:text-xs">
               {label}
             </span>
-            <SelectValue className="min-w-0 text-foreground" />
+            <SelectValue
+              title={items.find((item) => item.value === column)?.label}
+              className="block min-w-0 max-w-full truncate text-foreground @max-[20rem]/sort:flex-none"
+            />
           </span>
         </SelectTrigger>
         <SelectContent alignItemWithTrigger={false}>

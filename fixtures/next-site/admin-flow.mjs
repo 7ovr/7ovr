@@ -154,8 +154,8 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await inbox.click();
     await page.getByRole("heading", { name: "Inbox" }).waitFor();
     assert.deepEqual(await sidebarOrder(), order);
-    async function checkToolbar() {
-      const { controls, gap } = await page.locator(".ovr-table-toolbar").evaluate((toolbar) => {
+    async function checkToolbar(tab = page) {
+      const { controls, gap } = await tab.locator(".ovr-table-toolbar").evaluate((toolbar) => {
         const items = toolbar.querySelectorAll(
           '[data-slot="input-group"], [data-slot="list-filters"] button, [data-slot="list-action-group"] button, [data-slot="list-sort"] button',
         );
@@ -232,6 +232,48 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
         1,
         "The Polish sort value must fit on one line",
       );
+    }
+    const selected = await context.newPage();
+    try {
+      const longLabel = "Request a property valuation";
+      await selected.setViewportSize({ width: 320, height: 740 });
+      await selected.route(
+        "**/api/crm/inbox?folder=unread&**",
+        async (route) => {
+          const response = await route.fetch();
+          const listing = await response.json();
+          listing.forms.find((form) => form.name === "contact").label = longLabel;
+          await route.fulfill({ response, json: listing });
+        },
+        { times: 1 },
+      );
+      await selected.goto(origin + "/admin/inbox?status=unread&type=contact");
+      const unread = selected
+        .getByRole("combobox", { name: "Status" })
+        .getByText("Nieprzeczytane", { exact: true });
+      const type = selected.getByRole("combobox", { name: "Typ", exact: true });
+      await unread.waitFor();
+      await type.getByText(longLabel, { exact: true }).waitFor();
+      await selected.evaluate(() => document.fonts.ready.then(() => undefined));
+      assert.ok(await unread.evaluate((el) => el.scrollWidth <= el.clientWidth));
+      await checkToolbar(selected);
+      await type.click();
+      await selected.getByRole("option", { name: longLabel, exact: true }).waitFor();
+      await selected.keyboard.press("Escape");
+      await selected.goto(origin + "/admin/contacts");
+      const sort = selected.getByRole("combobox", { name: "Sortuj według" });
+      await sort.getByText("Ostatnie zgłoszenie", { exact: true }).waitFor();
+      await selected.evaluate(() => {
+        document.documentElement.style.fontSize = "200%";
+      });
+      for (const width of [320, 768, 1024]) {
+        await selected.setViewportSize({ width, height: 740 });
+        await checkToolbar(selected);
+      }
+      await sort.click();
+      await selected.getByRole("option", { name: "Ostatnie zgłoszenie", exact: true }).waitFor();
+    } finally {
+      await selected.close();
     }
     const polishExport = page.getByRole("button", { name: "Eksport CSV" });
     if (process.env.CRM_SCREENSHOTS)

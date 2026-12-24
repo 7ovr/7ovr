@@ -557,6 +557,11 @@
   .ovr-table-toolbar {
     --list-height: max(48px, 3rem);
   }
+  .ovr-table-toolbar
+    :is([data-slot="list-filters"], [data-slot="list-sort"])
+    [data-slot="select-trigger"] {
+    padding-inline: 0.5rem;
+  }
 }
 .ovr-table-toolbar
   :is(
@@ -682,9 +687,6 @@
   }
   .ovr-table-toolbar [data-slot="list-sort"] > button {
     width: 100%;
-  }
-  .ovr-table-toolbar [data-slot="list-sort"] [data-slot="select-trigger"] {
-    padding-inline: 0.375rem;
   }
   .ovr-table-toolbar [data-slot="input-group"] [data-align="inline-start"] {
     display: none;

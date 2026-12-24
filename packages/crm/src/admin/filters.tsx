@@ -93,7 +93,10 @@ export function InboxFilter<T extends string>({
         <Icon aria-hidden="true" className="text-muted-foreground max-[440px]:hidden" />
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5 text-left max-sm:flex-col max-sm:items-stretch max-sm:gap-0 max-sm:text-[0.8125rem]">
           <span className="shrink-0 text-muted-foreground max-sm:text-xs">{label}</span>
-          <SelectValue className="min-w-0 truncate text-foreground max-sm:block max-sm:line-clamp-2 max-sm:flex-none max-sm:whitespace-normal max-sm:wrap-anywhere" />
+          <SelectValue
+            title={items.find((item) => item.value === value)?.label}
+            className="block min-w-0 max-w-full truncate text-foreground max-sm:flex-none"
+          />
         </span>
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false}>
