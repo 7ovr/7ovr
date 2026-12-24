@@ -4,7 +4,7 @@ export const polish = {
   "Translation unavailable.": "Tłumaczenie niedostępne.",
   "Source fields filled: {{filled}} of {{total}}": "Wypełnione pola: {{filled}} z {{total}}",
   "The source differs from when this translation went live.":
-    "Treść źródłowa zmieniła się od publikacji tego tłumaczenia.",
+    "Treść źródłowa różni się od wersji z chwili publikacji tego tłumaczenia.",
   "Copy to empty fields": "Skopiuj do pustych pól",
   "Copy {{field}}": "Kopiuj: {{field}}",
   "Copy field": "Kopiuj pole",

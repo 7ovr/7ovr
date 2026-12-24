@@ -1,4 +1,3 @@
-import { duplicateRow } from "@/admin/field-tools";
 import type { ContentObject, ContentValue, Field, Fields } from "@/schema";
 
 export function filled(value: unknown): boolean {
@@ -22,7 +21,10 @@ export function translationFields(fields: Fields, source: ContentObject, target:
 
 export function translatedValue(field: Field, value: ContentValue): ContentValue {
   if (field.type === "array" && Array.isArray(value))
-    return value.map((row) => duplicateRow(row, field.fields));
+    return value.map((row) => ({
+      ...(translatedValue({ type: "group", fields: field.fields }, row) as ContentObject),
+      id: crypto.randomUUID(),
+    }));
   if (field.type === "group" && value && typeof value === "object" && !Array.isArray(value)) {
     return Object.fromEntries(
       Object.entries(field.fields).flatMap(([key, child]) =>

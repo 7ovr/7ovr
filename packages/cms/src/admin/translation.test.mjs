@@ -39,3 +39,12 @@ test("copying a group keeps image references and gives repeated items their own 
   assert.equal(copy.items[0].image.id, "image");
   assert.equal(value.items[0].id, "old");
 });
+test("translation omits retired fields from rows and nested groups", () => {
+  const [copy] = translatedValue(
+    { type: "array", fields: { extra: { type: "group", fields: { label: { type: "text" } } } } },
+    [{ id: "old", old: "retired", extra: { label: "kept", retired: true } }],
+  );
+  assert.deepEqual(copy.extra, { label: "kept" });
+  assert.equal(Object.hasOwn(copy, "old"), false);
+  assert.notEqual(copy.id, "old");
+});

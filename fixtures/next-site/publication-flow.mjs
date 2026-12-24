@@ -148,7 +148,7 @@ export async function checkPublication(origin, password) {
       assert.ok((await (await fetch(origin + path)).text()).includes("Editorial team"));
     await page.goto(origin + "/admin/posts?locale=pl&entry=" + entryId);
     await page.getByText("Porównaj tłumaczenia", { exact: true }).click();
-    await page.getByText(/Treść źródłowa zmieniła się/).waitFor();
+    await page.getByText(/Treść źródłowa różni się/).waitFor();
     await button("Skopiuj do pustych pól").click();
     assert.equal(await page.locator("#cms-field-title").inputValue(), "Artykuł");
     assert.equal(await page.locator("#cms-field-path").inputValue(), "/artykul");

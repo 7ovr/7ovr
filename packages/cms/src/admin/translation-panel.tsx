@@ -30,6 +30,7 @@ interface Props {
   entryId: string;
   locale: string;
   sources: string[];
+  saved: number;
   fields: Fields;
   target: ContentObject;
   disabled: boolean;
@@ -71,7 +72,7 @@ export function TranslationPanel(props: Props) {
               </SelectGroup>
             </SelectContent>
           </Select>
-          <Source key={source} {...props} source={source} />
+          <Source key={source + ":" + props.saved} {...props} source={source} />
         </div>
       )}
     </details>
@@ -127,7 +128,7 @@ function Source({
         </Button>
       </div>
     );
-  if (!data) return <p role="status">{t("Loading…")}</p>;
+  if (!data) return <p role="status">{t("Loading")}</p>;
   const rows = translationFields(fields, data.content, target);
   const missing = rows.filter((r) => !r.present);
   return (

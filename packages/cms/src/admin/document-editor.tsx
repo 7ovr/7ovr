@@ -1303,13 +1303,14 @@ function ScopeEditor(props: ScopeEditorProps) {
               {!loading && localizedNames.length > 0 && (
                 <TranslationPanel
                   linkTargets={props.linkTargets}
-                  key={props.session + ":" + saved}
+                  key={props.session}
+                  saved={saved}
                   entryId={row.id}
                   locale={locale}
                   sources={site.locales.filter((code) => code !== locale && rowFor(code)?.revision)}
                   fields={fields}
                   target={local.content}
-                  disabled={editLocked}
+                  disabled={editLocked || props.busy}
                   onExpired={props.report}
                   onCopy={(values) => {
                     for (const [name, value] of Object.entries(values)) edit("local", name, value);
