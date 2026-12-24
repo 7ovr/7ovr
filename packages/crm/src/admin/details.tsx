@@ -302,8 +302,10 @@ export function Submission({
             size="sm"
             variant="secondary"
             aria-pressed={!!item.flagged}
-            disabled={busy}
-            onClick={() => action(item.flagged ? "unflag" : "flag")}
+            aria-disabled={busy}
+            onClick={() => {
+              if (!busy) action(item.flagged ? "unflag" : "flag");
+            }}
           >
             <FlagIcon />
             {t("Follow-up", "Do kontaktu")}

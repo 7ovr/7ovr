@@ -268,17 +268,25 @@ export function signOut(auth: "crm" | "cms") {
 }
 
 export class EnquirySequence {
-  private pages = new Map<number, { ids: string[]; more: boolean }>();
+  private pages = new Map<number, { ids: string[]; more: boolean; cursor: string | null }>();
   private removed = new Set<string>();
   reset() {
     this.pages.clear();
     this.removed.clear();
   }
-  remember(number: number, items: readonly { id: string }[], more: boolean) {
-    this.pages.set(number, { ids: items.map((item) => item.id), more });
+  remember(
+    number: number,
+    items: readonly { id: string }[],
+    more: boolean,
+    cursor: string | null = null,
+  ) {
+    this.pages.set(number, { ids: items.map((item) => item.id), more, cursor });
   }
   leave(id: string) {
     this.removed.add(id);
+  }
+  rejoin(id: string) {
+    this.removed.delete(id);
   }
   offset(number: number, size: number) {
     let offset = (number - 1) * size;

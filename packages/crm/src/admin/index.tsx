@@ -158,7 +158,7 @@ function Inbox({
       setBusy(false);
       if (restorePending.current) {
         restorePending.current = false;
-        void latest.current.run(latest.current.restore);
+        void latest.current.run(() => latest.current.restore(true));
       }
     }
   }
@@ -174,12 +174,14 @@ function Inbox({
       window.history[replace ? "replaceState" : "pushState"](null, "", url);
   }
 
-  async function restore() {
+  async function restore(history = false) {
     const {
       page: next,
       contact,
       submission,
     } = readLocation(new URL(window.location.href), basePath);
+    if (history && !searchInUrl && page.folder === next.folder && page.contact?.id === contact)
+      next.search = page.search;
     if (contact) {
       try {
         next.contact = await resolveContact(contact, sessionSignal);
@@ -216,6 +218,13 @@ function Inbox({
       return;
     }
     try {
+      if (
+        opened &&
+        (next.status === "unread" ||
+          (next.status === "flagged" && !opened.flagged) ||
+          (next.status === "awaiting" && opened.lastContactAt))
+      )
+        Object.assign(next, firstPage);
       await load(next, true, opened);
     } catch (reason) {
       if (!(reason instanceof RequestError && reason.status === 400 && next.form)) throw reason;
@@ -234,7 +243,7 @@ function Inbox({
       const ids = result.items.some((row) => row.id === opened.id)
         ? result.items
         : [opened, ...result.items];
-      sequence.remember(next.number, ids, !!result.next);
+      sequence.remember(next.number, ids, !!result.next, result.next);
       if (!result.items.some((row) => row.id === opened.id)) sequence.leave(opened.id);
     }
     navigate(next, replace, opened?.id);
@@ -254,7 +263,7 @@ function Inbox({
     function onPop() {
       setDeleting(undefined);
       if (pending.current) restorePending.current = true;
-      else void latest.current.run(latest.current.restore);
+      else void latest.current.run(() => latest.current.restore(true));
     }
     window.addEventListener("popstate", onPop);
     return () => {
@@ -267,7 +276,7 @@ function Inbox({
       heading.current?.scrollTo(0, 0);
       heading.current?.focus();
     }
-  }, [item?.id, page, !!data]);
+  }, [item?.id, page, item ? null : data]);
 
   const folders = useFolders();
   const notifications = useNotificationControls(
@@ -356,7 +365,7 @@ function Inbox({
     if (directory) return openContact(entry.id);
     if (entry.id === item?.id) return;
     sequence.reset();
-    sequence.remember(page.number, data.items, !!data.next);
+    sequence.remember(page.number, data.items, !!data.next, data.next);
     void run(() => show(entry.id, page, data));
   };
   const current = sequence.get(page.number);
@@ -367,7 +376,11 @@ function Inbox({
     void run(async () => {
       const adjacent = current.ids[position + direction];
       if (adjacent) return show(adjacent, page, listing);
-      const next = { ...page, number: page.number + direction, before: undefined };
+      const cursor =
+        direction === 1 && page.sort.column === "received"
+          ? (current.cursor ?? undefined)
+          : undefined;
+      const next = { ...page, number: page.number + direction, before: cursor };
       if (next.number < 1 || (direction === 1 && !current.more)) return;
       const cached = sequence.get(next.number);
       const target = cached?.ids.at(direction === 1 ? 0 : -1);
@@ -375,7 +388,7 @@ function Inbox({
       const result = await entries(
         next,
         sessionSignal,
-        sequence.offset(next.number, next.pageSize),
+        cursor ? undefined : sequence.offset(next.number, next.pageSize),
       );
       if (restorePending.current || sessionSignal?.aborted) return;
       const entry = result.items.at(direction === 1 ? 0 : -1);
@@ -389,7 +402,7 @@ function Inbox({
         );
         return;
       }
-      sequence.remember(next.number, result.items, !!result.next);
+      sequence.remember(next.number, result.items, !!result.next, result.next);
       await show(entry.id, next, result);
     });
   }
@@ -402,6 +415,7 @@ function Inbox({
         (page.status === "flagged" && action === "unflag")
       )
         sequence.leave(entry.id);
+      if (page.status === "flagged" && action === "flag") sequence.rejoin(entry.id);
       if (action === "archive" && !entry.archived) setArchived(entry.id);
       else if (archived === entry.id) setArchived(undefined);
       if ((action === "flag" || action === "unflag") && item) {
