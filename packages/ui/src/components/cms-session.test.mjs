@@ -97,14 +97,25 @@ test("returning tabs notice a missed storage broadcast exactly once", async (t) 
     target.dispatchEvent(new Event("focus"));
     assert.equal(checks, 3);
     const frame = new EventTarget();
-    document.activeElement = { tagName: "IFRAME", contentDocument: { defaultView: frame } };
+    document.activeElement = Object.assign(new EventTarget(), {
+      tagName: "IFRAME",
+      contentDocument: { defaultView: frame },
+    });
     document.hasFocus = () => true;
     target.dispatchEvent(new Event("blur"));
     await new Promise((resolve) => setTimeout(resolve, 5));
     frame.dispatchEvent(new Event("focus"));
     assert.equal(checks, 3);
+    const replacement = new EventTarget();
+    document.activeElement.contentDocument = { defaultView: replacement };
+    document.activeElement.dispatchEvent(new Event("load"));
+    await new Promise((resolve) => setTimeout(resolve, 5));
     document.hasFocus = () => false;
     frame.dispatchEvent(new Event("blur"));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    replacement.dispatchEvent(new Event("focus"));
+    assert.equal(checks, 3);
+    replacement.dispatchEvent(new Event("blur"));
     await new Promise((resolve) => setTimeout(resolve, 5));
     document.hasFocus = () => true;
     target.dispatchEvent(new Event("focus"));

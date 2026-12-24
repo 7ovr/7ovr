@@ -76,6 +76,7 @@ export function onSignOut(
       frameWatch?.abort();
       frameWatch = new AbortController();
       const { signal } = frameWatch;
+      focused.addEventListener("load", blur, { signal });
       frame.addEventListener("blur", blur, { signal });
       frame.addEventListener("focus", check, { signal });
     }, 0);
