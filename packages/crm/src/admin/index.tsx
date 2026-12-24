@@ -95,6 +95,7 @@ function Inbox({
   const [page, setPage] = useState(initial);
   const [data, setData] = useState<Listing>();
   const [item, setItem] = useState<Detail>();
+  const [archived, setArchived] = useState<string>();
   const [deleting, setDeleting] = useState<DeleteTarget>();
 
   const sessionSignal = useSessionSignal();
@@ -109,6 +110,7 @@ function Inbox({
 
   function clear() {
     if (data) setExpired(true);
+    setArchived(undefined);
     setLogin(true);
     setData(undefined);
     setItem(undefined);
@@ -323,9 +325,50 @@ function Inbox({
       setItem(opened);
     });
   };
+  const position = data.items.findIndex((entry) => entry.id === item?.id);
+  function step(direction: -1 | 1) {
+    if (position < 0 || !item || busy) return;
+    const adjacent = data!.items[position + direction];
+    if (adjacent) return open(adjacent);
+    if (direction === 1 ? !data!.next : page.number <= 1) return;
+    void run(async () => {
+      const next = {
+        ...page,
+        number: page.number + direction,
+        before: direction === 1 ? (data!.next ?? undefined) : undefined,
+      };
+      const result = await entries(next, sessionSignal);
+      const entry = result.items.at(direction === 1 ? 0 : -1);
+      if (!entry) return;
+      const record = await readSubmission(entry.id, sessionSignal);
+      const opened = await markSubmissionRead(record, sessionSignal);
+      if (sessionSignal?.aborted || restorePending.current) return;
+      navigate(next, false, opened.id);
+      setPage(next);
+      setData({
+        ...result,
+        unread: !record.read && !record.archived ? Math.max(0, result.unread - 1) : result.unread,
+        items: result.items.map((row) => (row.id === opened.id ? { ...row, read: true } : row)),
+      });
+      setItem(opened);
+    });
+  }
   function mutate(entry: Entry, action: Mutation["action"]) {
     void run(async () => {
       await change({ id: entry.id, action });
+      if (sessionSignal?.aborted || restorePending.current) return;
+      if (action === "archive" && !entry.archived) setArchived(entry.id);
+      else if (archived === entry.id) setArchived(undefined);
+      if ((action === "flag" || action === "unflag") && item) {
+        setItem({ ...item, flagged: action === "flag" });
+        setData({
+          ...data!,
+          items: data!.items.map((row) =>
+            row.id === entry.id ? { ...row, flagged: action === "flag" } : row,
+          ),
+        });
+        return;
+      }
       if (action === "hold" || action === "release" || action === "contacted") {
         setItem(await readSubmission(entry.id, sessionSignal));
         return;
@@ -471,6 +514,30 @@ function Inbox({
             onDismiss={() => setError("")}
           />
         )}
+        {archived && !item && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-sm"
+          >
+            {t("Message archived", "Wiadomość zarchiwizowana")}
+            <Button
+              variant="link"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await change({ id: archived, action: "restore" });
+                  setArchived(undefined);
+                  await load(page);
+                })
+              }
+            >
+              {t("Undo archive", "Cofnij archiwizację")}
+            </Button>
+            <Button variant="ghost" onClick={() => setArchived(undefined)}>
+              {t("Dismiss", "Zamknij")}
+            </Button>
+          </div>
+        )}
         <DeleteDialog
           busy={busy}
           deleting={deleting}
@@ -479,6 +546,15 @@ function Inbox({
         />
         {item ? (
           <Submission
+            key={item.id}
+            previous={
+              position > 0 || (position === 0 && page.number > 1) ? () => step(-1) : undefined
+            }
+            next={
+              position >= 0 && (position < data.items.length - 1 || data.next)
+                ? () => step(1)
+                : undefined
+            }
             item={item}
             contactLink={contactLink}
             busy={busy}

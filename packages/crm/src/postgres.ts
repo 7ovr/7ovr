@@ -103,6 +103,17 @@ export async function migrate(
       [initial, directory, retention, alertMigration, reportingMigration],
       options.progress,
     );
+    await runMigrations(
+      pool,
+      "crm_followup",
+      [
+        {
+          name: "001-follow-up.sql",
+          sql: "ALTER TABLE crm_submissions ADD COLUMN follow_up boolean NOT NULL DEFAULT false",
+        },
+      ],
+      options.progress,
+    );
     if (!options.sharedAuth) await runMigrations(pool, "crm_auth", [adminMigration("crm")]);
   } finally {
     await close();
@@ -196,6 +207,13 @@ function statusFlags(status: Exclude<Folder, "contacts">) {
   ] as const;
 }
 
+function followUp(status: Exclude<Folder, "contacts">) {
+  return status === "flagged"
+    ? " AND follow_up"
+    : status === "awaiting"
+      ? " AND last_contact_at IS NULL"
+      : "";
+}
 function pageOrder(sort: Sort, source: "senders" | "ranked") {
   const [time, id] = source === "ranked" ? ["$5", "$6"] : ["$4", "$5"];
   const direction = sort.direction === "asc" ? "ASC" : "DESC";
@@ -233,12 +251,12 @@ function submissionQuery(
   const [archived, read] = statusFlags(folder);
   return {
     text: `WITH senders AS NOT MATERIALIZED (
-        SELECT id,form,label,created_at,is_read,archived,${includeAnswers ? "answers," : ""}left(answers->0->>'value',140) AS preview,
+        SELECT id,form,label,created_at,is_read,archived,follow_up,${includeAnswers ? "answers," : ""}left(answers->0->>'value',140) AS preview,
                sender_name AS sender, ${contactEmail("$8")} AS email FROM crm_submissions
       WHERE ($1::boolean IS NULL OR archived=$1) AND ($2::text IS NULL OR form=$2)
-      AND ($3::boolean IS NULL OR is_read=$3)
+      AND ($3::boolean IS NULL OR is_read=$3) ${followUp(folder)}
       ${consentField ? "AND answers @> jsonb_build_array(jsonb_build_object('name',$10::text,'value',true))" : ""}
-      ) SELECT id,form,label,${includeAnswers ? "answers," : ""}preview,created_at AS "createdAt",is_read AS read,archived,
+      ) SELECT id,form,label,${includeAnswers ? "answers," : ""}preview,created_at AS "createdAt",is_read AS read,archived,follow_up AS flagged,
                sender AS "contactName",email AS "senderEmail"
         FROM senders WHERE ($6::text IS NULL OR strpos(lower(sender),lower($6))>0 OR strpos(email,lower($6))>0) ${pageOrder(sort, "senders")} OFFSET $9`,
     values: [
@@ -361,9 +379,9 @@ async function recentContacts(
   const { rows } = await pool.query<Row & { submissions: number; complete: boolean }>(
     `
     WITH recent AS MATERIALIZED (
-      SELECT id,form,created_at,label,is_read,archived,email_candidates FROM crm_submissions
+      SELECT id,form,created_at,label,is_read,archived,follow_up,email_candidates FROM crm_submissions
       WHERE ($4::text IS NULL OR form=$4)
-        AND ($5::boolean IS NULL OR archived=$5) AND ($6::boolean IS NULL OR is_read=$6)
+        AND ($5::boolean IS NULL OR archived=$5) AND ($6::boolean IS NULL OR is_read=$6) ${followUp(status)}
       ORDER BY created_at DESC,id DESC LIMIT 512
     ), latest AS (
       SELECT DISTINCT ON (address) * FROM (SELECT *,${email} AS address FROM recent) candidates
@@ -372,7 +390,7 @@ async function recentContacts(
       SELECT * FROM latest ORDER BY created_at DESC,id DESC LIMIT $2 OFFSET $3
     )
     SELECT (SELECT count(*)<512 FROM recent) AS complete,p.id,p.form,p.label,p.address AS preview,p.address AS "senderEmail",
-      p.created_at AS "createdAt",p.is_read AS read,p.archived, NULL::text AS message,
+      p.created_at AS "createdAt",p.is_read AS read,p.archived,p.follow_up AS flagged, NULL::text AS message,
       stats.submissions,stats.sender AS "contactName" FROM page p
     CROSS JOIN LATERAL (
       SELECT count(*) OVER ()::int AS submissions, sender_name AS sender
@@ -406,7 +424,7 @@ function contactQuery(
   return {
     text: `WITH target AS MATERIALIZED (SELECT ${contactEmail("$1")} AS email FROM crm_submissions WHERE id=$2::uuid),
        addresses AS NOT MATERIALIZED (
-        SELECT id, form, label, created_at, is_read, archived,
+        SELECT id, form, label, created_at, is_read, archived, follow_up,last_contact_at,
           CASE WHEN $2::uuid IS NOT NULL THEN left(answers->0->>'value',140) END AS preview,
           ${contactEmail("$1")} AS email,
           CASE WHEN $2::uuid IS NOT NULL THEN (
@@ -427,12 +445,12 @@ function contactQuery(
       ), ranked AS ${cursor ? "" : "NOT MATERIALIZED"} (
         SELECT *, row_number() OVER (PARTITION BY email ORDER BY created_at DESC,id DESC) AS rank
         FROM contacts WHERE ($3::text IS NULL OR form=$3)
-          AND ($8::boolean IS NULL OR archived=$8) AND ($9::boolean IS NULL OR is_read=$9)
+          AND ($8::boolean IS NULL OR archived=$8) AND ($9::boolean IS NULL OR is_read=$9) ${followUp(status)}
           AND ($4::text IS NULL OR strpos(email,lower($4))>0 OR
                strpos(lower(CASE WHEN $2 IS NULL THEN contact_name ELSE sender END),lower($4))>0)
       )
       SELECT id, form, label, message, CASE WHEN $2 IS NULL THEN email ELSE preview END AS preview,
-        created_at AS "createdAt", is_read AS read, archived, submissions, email AS "senderEmail",
+        created_at AS "createdAt", is_read AS read, archived,follow_up AS flagged, submissions, email AS "senderEmail",
         CASE WHEN $2 IS NULL THEN contact_name ELSE sender END AS "contactName"
       FROM ranked WHERE ($2 IS NOT NULL OR rank=1)
       ${pageOrder(sort, "ranked")} OFFSET $10`,
@@ -539,7 +557,7 @@ export async function get(pool: Pool, id: string, emailFields: Record<string, st
   const result = await pool.query<
     Row & { answers: Answer[]; retentionHold: boolean; lastContactAt: Date | null }
   >(
-    `SELECT ${columns},answers,retention_hold AS "retentionHold",last_contact_at AS "lastContactAt",sender_name AS "contactName",${contactEmail("$2")} AS "senderEmail" FROM crm_submissions WHERE id=$1`,
+    `SELECT ${columns},follow_up AS flagged,answers,retention_hold AS "retentionHold",last_contact_at AS "lastContactAt",sender_name AS "contactName",${contactEmail("$2")} AS "senderEmail" FROM crm_submissions WHERE id=$1`,
     [id, JSON.stringify(emailFields)],
   );
   return result.rows[0];
@@ -549,6 +567,8 @@ export async function change(pool: Pool, command: Mutation) {
   const statements = {
     hold: "UPDATE crm_submissions SET retention_hold=true WHERE id=$1",
     release: "UPDATE crm_submissions SET retention_hold=false WHERE id=$1",
+    flag: "UPDATE crm_submissions SET follow_up=true WHERE id=$1",
+    unflag: "UPDATE crm_submissions SET follow_up=false WHERE id=$1",
     contacted: "UPDATE crm_submissions SET last_contact_at=clock_timestamp() WHERE id=$1",
     read: "UPDATE crm_submissions SET is_read=true WHERE id=$1",
     unread: "UPDATE crm_submissions SET is_read=false WHERE id=$1",

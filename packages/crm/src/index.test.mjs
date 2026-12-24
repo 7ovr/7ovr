@@ -301,6 +301,21 @@ test(
       ).status,
       403,
     );
+    assert.equal((await change("flag", id)).status, 200);
+    assert.deepEqual(
+      (await (await get("?folder=flagged")).json()).items.map((row) => row.id),
+      [id],
+    );
+    assert.equal((await (await get("?folder=contacts&status=flagged")).json()).items.length, 1);
+    assert.equal(
+      (await (await get("?folder=contacts&status=flagged&contact=" + id)).json()).items.length,
+      1,
+    );
+    assert.equal((await change("unflag", id)).status, 200);
+    assert.equal((await (await get("?folder=flagged")).json()).items.length, 0);
+    assert.equal((await (await get("?folder=awaiting&form=contact")).json()).items.length, 1);
+    assert.equal((await change("contacted", id)).status, 200);
+    assert.equal((await (await get("?folder=awaiting&form=contact")).json()).items.length, 0);
     for (const action of ["read", "unread", "archive"]) {
       assert.equal((await change(action, id)).status, 200);
       assert.equal(

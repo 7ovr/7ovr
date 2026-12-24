@@ -9,7 +9,16 @@ export const answer = z.strictObject({
 export type Answer = z.infer<typeof answer>;
 export const pageSizes = [10, 25, 50, 100] as const;
 export type PageSize = (typeof pageSizes)[number];
-export const folder = z.enum(["inbox", "unread", "read", "archived", "all", "contacts"]);
+export const folder = z.enum([
+  "inbox",
+  "unread",
+  "read",
+  "archived",
+  "flagged",
+  "awaiting",
+  "all",
+  "contacts",
+]);
 export type Folder = z.infer<typeof folder>;
 export const inboxStatus = folder.exclude(["contacts"]);
 export const submissionSort = z.enum(["form", "submission", "received", "status"]);
@@ -34,6 +43,8 @@ export const mutation = z.strictObject({
     "hold",
     "release",
     "contacted",
+    "flag",
+    "unflag",
   ]),
 });
 export type Mutation = z.infer<typeof mutation>;
@@ -111,9 +122,11 @@ export const summary = z.object({
   createdAt: z.iso.datetime(),
   read: z.boolean(),
   archived: z.boolean(),
+  flagged: z.boolean().optional(),
 });
 export const detail = summary.extend({
   answers: z.array(answer),
+  phoneFields: z.array(z.string()).optional(),
   retentionMonths: z.number().optional(),
   retentionHold: z.boolean().optional(),
   lastContactAt: z.iso.datetime().nullable().optional(),

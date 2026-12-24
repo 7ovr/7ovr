@@ -310,9 +310,15 @@ export function createCrm<const F extends Forms>(
         if (!item) return json({ error: "not_found" }, 404);
         const { retentionHold, lastContactAt, ...data } = item;
         const retentionMonths = retention.get(item.form);
-        return json(
-          retentionMonths ? { ...data, retentionMonths, retentionHold, lastContactAt } : data,
-        );
+        const phoneFields = Object.entries(forms[item.form]?.fields ?? {})
+          .filter(([, field]) => field.type === "tel")
+          .map(([name]) => name);
+        return json({
+          ...data,
+          phoneFields,
+          lastContactAt,
+          ...(retentionMonths && { retentionMonths, retentionHold }),
+        });
       }
       const selected = query.get("form") ?? undefined;
       if (selected !== undefined && !Object.hasOwn(forms, selected))

@@ -86,6 +86,11 @@ function RowActions({
               ? t("Mark unread", "Oznacz jako nieprzeczytane")
               : t("Mark read", "Oznacz jako przeczytane")}
           </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => action(entry.flagged ? "unflag" : "flag")}>
+            {entry.flagged
+              ? t("Remove flag", "Usuń flagę")
+              : t("Flag for follow-up", "Oznacz do kontaktu")}
+          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => action(entry.archived ? "restore" : "archive")}>
             {entry.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
             {entry.archived ? t("Restore", "Przywróć") : t("Archive", "Archiwizuj")}
@@ -104,7 +109,11 @@ function RowActions({
 function EmptyInbox({ page, reset }: { page: Page; reset: () => void }) {
   const t = useCopy();
   const filtered = Boolean(
-    page.search || page.form || (page.folder === "contacts" && page.status !== "all"),
+    page.status === "flagged" ||
+    page.status === "awaiting" ||
+    page.search ||
+    page.form ||
+    (page.folder === "contacts" && page.status !== "all"),
   );
   const unread = page.status === "unread";
   const archived = page.status === "archived";
@@ -218,6 +227,8 @@ export function InboxTable({
   }
   const statuses: { value: Page["status"]; label: string }[] = [
     { value: "inbox", label: t("Active", "Aktywne") },
+    { value: "flagged", label: t("Follow-up", "Do kontaktu") },
+    { value: "awaiting", label: t("No reply recorded", "Bez odpowiedzi") },
     { value: "unread", label: t("Unread", "Nieprzeczytane") },
     { value: "read", label: t("Read", "Przeczytane") },
     { value: "archived", label: t("Archived", "Archiwum") },

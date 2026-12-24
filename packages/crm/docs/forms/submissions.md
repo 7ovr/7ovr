@@ -111,3 +111,11 @@ const preview = await crm.purgeArchived(policy);
 ```
 
 Choose the retention period for your client, including any need to retain consent evidence. Valid ages range from 1 to 36,500 days and batches from 1 to 1,000 records. After reviewing the preview, call `crm.purgeArchived({ ...policy, apply: true })` to permanently remove one eligible batch and its consent data. The operation rechecks current records, skips locked rows and returns matched and deleted counts. Schedule repeated small batches outside peak traffic. Never expose this method directly to visitors.
+
+## Follow Up in the Inbox
+
+Run `crm-migrate` with the site's usual authentication mode before deploying. A separate `crm_followup` ledger adds a flag to each enquiry. Leave it in place when rolling back.
+
+Use **Follow-up** to flag a submission. **No reply recorded** shows active submissions without a recorded reply, including forms that may need no response. Both filters apply to the current search and exports. **Reply by email** opens the local mail app without sending or recording a reply. Choose **Record reply now** only after contacting the sender. That date also affects inactivity retention when configured.
+
+Use Alt+Down and Alt+Up in a message to open the next or previous enquiry in the filtered list. **Undo archive** restores the last archived message in this panel. Archiving and flagging are independent.
