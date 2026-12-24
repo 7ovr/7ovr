@@ -67,7 +67,7 @@ test("a reader verifies snapshots and refreshes storage across four recent repor
   let snapshot = "v1";
   const client = {
     async query(_sql, values) {
-      const previous = values.at(-1);
+      const previous = values[8];
       tokens.push(previous);
       const data =
         previous === snapshot

@@ -1,4 +1,7 @@
 "use client";
+import { useState, useEffect } from "react";
+import { Button } from "@7ovr/ui/button";
+import { SearchInput } from "@7ovr/ui/search-input";
 import { ArrowUpRightIcon } from "lucide-react";
 import { Badge } from "@7ovr/ui/badge";
 import { ReportTable } from "@/admin/report-table";
@@ -14,7 +17,13 @@ export function PathsTable({
   view,
   busy,
   onChange,
+  pageLabels,
+  editPageHref,
+  onExport,
 }: {
+  pageLabels?: Readonly<Record<string, string>> | undefined;
+  editPageHref?: ((path: string) => string | undefined) | undefined;
+  onExport: () => void;
   data: Report;
   view: View;
   busy: boolean;
@@ -22,6 +31,15 @@ export function PathsTable({
 }) {
   const t = useCopy();
   const { lang } = useAdminUI();
+  const [query, setQuery] = useState(view.filter ?? "");
+  useEffect(() => setQuery(view.filter ?? ""), [view.filter]);
+  const prior = data.comparison?.status === "available" ? data.comparison : undefined;
+  const incomplete = !!(
+    data.gaps.length ||
+    prior?.gaps.length ||
+    data.range.to === data.today ||
+    data.range.clamped
+  );
   const title = t("Pages", "Strony");
   const rows = visiblePaths(data, view);
   const total = pageCount(data, view);
@@ -39,7 +57,74 @@ export function PathsTable({
         </span>
       }
     >
+      <form
+        className="flex flex-wrap items-center gap-2 border-b p-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onChange({ ...view, filter: query.trim() || undefined, page: 1 });
+        }}
+      >
+        <SearchInput
+          className="min-w-0 flex-1 basis-44"
+          maxLength={512}
+          label={t("Search paths", "Szukaj ścieżek")}
+          value={query}
+          onChange={setQuery}
+        />
+        <Button type="submit" disabled={busy} variant="secondary">
+          {t("Search", "Szukaj")}
+        </Button>
+        {view.filter && (
+          <Button
+            type="button"
+            disabled={busy}
+            variant="ghost"
+            onClick={() => {
+              setQuery("");
+              onChange({ ...view, filter: undefined, page: 1 });
+            }}
+          >
+            {t("Clear", "Wyczyść")}
+          </Button>
+        )}
+        {(prior || view.comparePages) && (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            aria-pressed={!!view.comparePages}
+            onClick={() => onChange({ ...view, comparePages: !view.comparePages, page: 1 })}
+          >
+            {t("Compare pages", "Porównaj strony")}
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={busy || query.trim() !== (view.filter ?? "")}
+          onClick={onExport}
+        >
+          {t("Export CSV", "Eksport CSV")}
+        </Button>
+      </form>
+      {view.comparePages && prior && (
+        <p className="px-3 py-2 text-xs text-muted-foreground">
+          {t("Previously", "Poprzednio")} · {prior.from} – {prior.to}
+          {incomplete && " · " + t("Incomplete data", "Niepełne dane")}
+        </p>
+      )}
+      {view.filter && (
+        <p className="px-3 py-2 text-xs text-muted-foreground wrap-anywhere">
+          {t("Page filter", "Filtr stron")} · {view.filter}
+        </p>
+      )}
+      {!rows.length && (
+        <p role="status" className="p-3">
+          {t("No matching pages", "Brak pasujących stron")}
+        </p>
+      )}
       <ReportTable
+        prior={view.comparePages && prior ? (row) => row.previous : undefined}
         label={title}
         field="path"
         title={t("Page", "Strona")}
@@ -49,16 +134,36 @@ export function PathsTable({
         descending={view.direction === "desc"}
         disabled={busy}
         onSort={sortBy}
-        render={({ path }) => (
-          <Badge
-            variant="secondary"
-            className="h-auto min-h-6 max-w-full gap-1.5 whitespace-normal"
-            render={<a href={path} target="_blank" rel="noopener noreferrer" />}
-          >
-            <span className="min-w-0 wrap-anywhere">{path}</span>
-            <ArrowUpRightIcon aria-hidden="true" data-icon="inline-end" className="max-sm:hidden" />
-          </Badge>
-        )}
+        render={({ path }) => {
+          const edit = editPageHref?.(path);
+          const title =
+            pageLabels && Object.hasOwn(pageLabels, path) ? pageLabels[path] : undefined;
+          return (
+            <div className="grid min-w-0 justify-items-start gap-1">
+              {title && <span className="wrap-anywhere">{title}</span>}
+              <Badge
+                variant="secondary"
+                className="h-auto min-h-6 max-w-full gap-1.5 whitespace-normal"
+                render={<a href={path} target="_blank" rel="noopener noreferrer" />}
+              >
+                <span className="min-w-0 wrap-anywhere">{path}</span>
+                <ArrowUpRightIcon
+                  aria-hidden="true"
+                  data-icon="inline-end"
+                  className="max-sm:hidden"
+                />
+              </Badge>
+              {edit && /^\/(?![\/\\])[^\s\\]*$/.test(edit) && (
+                <a
+                  className="inline-flex min-h-8 items-center text-xs underline pointer-coarse:min-h-11"
+                  href={edit}
+                >
+                  {t("Edit in CMS", "Edytuj w CMS")}
+                </a>
+              )}
+            </div>
+          );
+        }}
       />
       {data.paths.total > pageSizes[0] && (
         <div className="border-t p-3">

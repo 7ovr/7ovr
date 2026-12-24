@@ -604,6 +604,27 @@ test(
       day(3),
     ]);
     const report = await stats(analytics, `?from=${day(1)}&to=${day(4)}&sort=path&direction=asc`);
+    const pages = await stats(analytics, `?from=${day(1)}&to=${day(4)}&comparePages=1&filter=OFF`);
+    assert.deepEqual(pages.totals, report.totals);
+    assert.deepEqual(pages.paths.items, [
+      { path: "/offer", visitors: 1, views: 1, previous: { visitors: 0, views: 0 } },
+    ]);
+    const home = await stats(
+      analytics,
+      `?from=${day(1)}&to=${day(4)}&comparePages=1&sort=path&direction=asc`,
+    );
+    assert.deepEqual(home.paths.items[0].previous, { visitors: 1, views: 9 });
+    const csv = await analytics.adminHandler(
+      request(`/api/analytics/stats?from=${day(1)}&to=${day(4)}&format=csv&filter=offer`, {
+        method: "GET",
+      }),
+    );
+    assert.equal(csv.status, 200);
+    assert.match(csv.headers.get("content-type"), /^text\/csv/);
+    const text = await csv.text();
+    assert.ok(
+      text.includes('"/offer"') && !text.includes('"/blog"') && text.includes('"unavailable"'),
+    );
     assert.equal(report.timeZone, "Europe/Warsaw");
     assert.deepEqual(report.range, { from: day(1), to: day(4), preset: null, clamped: false });
     assert.deepEqual(report.totals, { visitors: 3, views: 9 });

@@ -42,6 +42,7 @@ import type { Report } from "@/contract";
 import {
   endingYesterday,
   initial,
+  downloadReport,
   loadReport,
   loadReportOrDefault,
   pageCount,
@@ -63,6 +64,8 @@ import { formatBytes, formatDay, periodLabel, useCopy } from "@/admin/presentati
 export { AnalyticsLink } from "@/admin/navigation";
 
 export interface AdminProps {
+  pageLabels?: Readonly<Record<string, string>>;
+  editPageHref?: (path: string) => string | undefined;
   basePath?: WorkspaceBase;
   brand?: AdminBrand;
   navigation?: ReactNode;
@@ -87,6 +90,8 @@ export function Admin({ defaultLanguage = "en", ...props }: AdminProps = {}) {
 }
 
 function Dashboard({
+  pageLabels,
+  editPageHref,
   basePath,
   brand,
   navigation,
@@ -137,7 +142,14 @@ function Dashboard({
         if (data) setExpired(true);
         setLogin(true);
         setData(undefined);
-      } else if (reason instanceof RequestError && reason.status === 429)
+      } else if (reason instanceof RequestError && reason.status === 413)
+        setError(
+          t(
+            "More than 5,000 pages. Narrow the filter to export.",
+            "Ponad 5000 stron. Zawęź filtr przed eksportem.",
+          ),
+        );
+      else if (reason instanceof RequestError && reason.status === 429)
         setError(
           t(
             "Too many requests. Try again in a minute.",
@@ -425,8 +437,24 @@ function Dashboard({
               )}
             />
           ) : null}
-          {data.paths.total > 0 && (
-            <PathsTable data={data} view={view} busy={busy} onChange={change} />
+          {(data.paths.total > 0 || view.filter || previous || view.comparePages) && (
+            <PathsTable
+              pageLabels={pageLabels}
+              editPageHref={editPageHref}
+              onExport={() =>
+                void run((signal) =>
+                  downloadReport(
+                    { ...view, range: "custom", from: data.range.from, to: data.range.to },
+                    signal,
+                    mode,
+                  ),
+                )
+              }
+              data={data}
+              view={view}
+              busy={busy}
+              onChange={change}
+            />
           )}
           <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
             <Badge variant="secondary" className="h-auto min-h-6 gap-1.5">

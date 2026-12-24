@@ -193,3 +193,20 @@ The stats response adds an optional `comparison` field. Older servers may omit i
 5. Reopen the panel from your settings link and choose Decline. A successful `DELETE` clears the cookie and erases linked visits. Refresh the dashboard and verify that the counts dropped. Later navigations send nothing.
 
 [Share Sign-In and Connections](shared-access.md) / [Vercel Firewall](../operations/vercel-firewall.md) / [Retention and Costs](../operations/retention-and-costs.md)
+
+## Page Reports
+
+Choose **Compare pages** to include the previous period's page counts, including pages that only had visits in the earlier range. The table identifies incomplete periods. Path search is a case-insensitive substring filter on page rows only. Site totals and daily figures always cover the whole site. The search term is part of the report URL. Enter public path fragments only.
+
+Use **Export CSV** for site totals, daily counts and up to 5,000 matching pages. The CSV includes date bounds, time zone, coverage flags and previous counts when history permits. Narrow the path filter if there are too many pages. Download requires a valid admin session. No additional visitor information is collected.
+
+In the admin client component, supply labels and links for routes you own. Omit links for routes that are outside the CMS. The CMS resolves the current public path after authentication.
+
+```tsx
+<Admin
+  pageLabels={{ "/pricing": "Pricing" }}
+  editPageHref={(path) =>
+    path === "/pricing" ? "/admin/pages?editPath=" + encodeURIComponent(path) : undefined
+  }
+/>
+```

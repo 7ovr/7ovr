@@ -168,6 +168,17 @@ function Workspace({
 
   function restoreLocation(data: Catalog) {
     const url = new URL(window.location.href);
+    const editPath = url.searchParams.get("editPath");
+    if (editPath && !url.searchParams.has("entry")) {
+      const target = data.entries.find(
+        (item) => item.publicPath === editPath && item.liveRevision && item.scope,
+      );
+      if (target?.scope) {
+        url.searchParams.set("entry", target.id);
+        url.searchParams.set("locale", target.scope);
+      }
+    }
+    url.searchParams.delete("editPath");
     const id = url.searchParams.get("entry");
     const row = id ? data.entries.find((item) => item.id === id) : undefined;
     const collection = readCollection(url, basePath);

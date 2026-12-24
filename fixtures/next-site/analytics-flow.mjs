@@ -515,6 +515,26 @@ export async function checkAnalytics(origin, password, screenshots, history) {
     for (const name of ["Strony", "Skrzynka", "Statystyki"])
       await sidebar.getByRole("link", { name, exact: true }).waitFor();
     assert.deepEqual(unread, []);
+    const polishPages = page.getByRole("table", { name: "Strony" });
+    const comparePages = page.getByRole("button", { name: "Porównaj strony", exact: true });
+    await comparePages.click();
+    await polishPages
+      .getByText(/Poprzednio/)
+      .first()
+      .waitFor();
+    await page.getByRole("searchbox", { name: "Szukaj ścieżek" }).fill("/en");
+    await page.getByRole("button", { name: "Szukaj", exact: true }).click();
+    await page.getByText(/Filtr stron/).waitFor();
+    assert.equal(
+      await polishPages.getByRole("link", { name: "Edytuj w CMS" }).getAttribute("href"),
+      "/admin/pages?editPath=%2Fen",
+    );
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Eksport CSV", exact: true }).click(),
+    ]);
+    assert.match(download.suggestedFilename(), /^analytics-.*\.csv$/);
+    if (screenshots) await page.screenshot({ path: screenshots + "/page-filter.png" });
     const other = await context.newPage();
     await other.goto(origin + "/admin/pages");
     await other.getByRole("button", { name: /Account settings|Ustawienia konta/ }).waitFor();

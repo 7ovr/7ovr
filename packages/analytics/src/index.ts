@@ -13,6 +13,7 @@ import {
   type TrafficPolicy,
 } from "@7ovr/core/security";
 import type { AnalyticsPage } from "@/client";
+import { reportCsv, exportLimit } from "@/report-csv";
 import { localPathLimit, reportQuery, type Report } from "@/contract";
 import { createCollector, storageState } from "@/collector";
 import { defaultPreset, localDay, resolveRange, retentionCutoff, validateTimeZone } from "@/day";
@@ -550,7 +551,9 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
           direction: query.direction,
           pageSize: query.pageSize,
           offset: (query.page - 1) * query.pageSize,
-          localLimit: localPathLimit,
+          filter: query.filter,
+          comparePages: query.comparePages === "1" || query.format === "csv",
+          localLimit: query.format === "csv" ? exportLimit : localPathLimit,
           budgetBytes,
         }),
       { readOnly: true, hold },
@@ -576,6 +579,23 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
         state: storageState(data.storage.used, budgetBytes),
       },
     };
+    if (query.format === "csv") {
+      if (!data.paths.complete) return json({ error: "too_many_paths" }, 413);
+      if (request.signal.aborted) return empty(204);
+      const recheck = Promise.resolve().then(() => authorizeAdmin(request, "GET"));
+      hold(recheck);
+      if ((await within(recheck, deadline)) !== undefined) throw new AccessError(403);
+      if (request.signal.aborted) return empty(204);
+      return new Response(reportCsv(result), {
+        headers: {
+          "cache-control": "private, no-store",
+          "content-type": "text/csv; charset=utf-8",
+          "content-disposition":
+            'attachment; filename="analytics-' + range.from + "-" + range.to + '.csv"',
+          "x-content-type-options": "nosniff",
+        },
+      });
+    }
     return json(result);
   }
 

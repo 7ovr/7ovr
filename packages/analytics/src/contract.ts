@@ -15,6 +15,13 @@ export type GapReason = z.infer<typeof gapReasons>;
 
 export const reportQuery = z
   .strictObject({
+    filter: z
+      .string()
+      .max(512)
+      .regex(/^[^\p{Cc}]*$/u)
+      .optional(),
+    comparePages: z.literal("1").optional(),
+    format: z.literal("csv").optional(),
     preset: preset.optional(),
     from: day.optional(),
     to: day.optional(),
@@ -36,6 +43,9 @@ type ReportRange =
 type CompatibleQuery<Query extends z.input<typeof reportQuery>> = Query;
 export type ReportQuery = CompatibleQuery<
   {
+    filter?: string;
+    comparePages?: "1";
+    format?: "csv";
     sort?: SortColumn;
     direction?: Direction;
     page?: number;
@@ -65,7 +75,9 @@ export const report = z.object({
   comparison: comparison.optional(),
   days: z.array(z.object({ day, visitors: count, views: count })),
   paths: z.object({
-    items: z.array(z.object({ path: z.string(), visitors: count, views: count })),
+    items: z.array(
+      z.object({ path: z.string(), visitors: count, views: count, previous: totals.optional() }),
+    ),
     total: count,
     complete: z.boolean(),
   }),

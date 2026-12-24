@@ -20,6 +20,7 @@ export function ReportTable<K extends "day" | "path", R extends Counts & Record<
   disabled,
   onSort,
   render,
+  prior,
 }: {
   label: string;
   field: K;
@@ -30,6 +31,7 @@ export function ReportTable<K extends "day" | "path", R extends Counts & Record<
   descending: boolean;
   disabled?: boolean;
   onSort: (key: K | Metric, descending: boolean) => void;
+  prior?: ((row: R) => Counts | undefined) | undefined;
   render: (row: R) => ReactNode;
 }) {
   const { lang } = useAdminUI();
@@ -96,6 +98,11 @@ export function ReportTable<K extends "day" | "path", R extends Counts & Record<
                     {formatNumber(row[key], lang)}
                   </span>
                 </div>
+                {prior?.(row) && (
+                  <span className="block text-xs text-muted-foreground wrap-anywhere">
+                    {t("Previously", "Poprzednio")} {formatNumber(prior(row)![key], lang)}
+                  </span>
+                )}
               </TableCell>
             ))}
           </TableRow>
