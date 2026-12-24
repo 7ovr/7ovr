@@ -65,5 +65,20 @@
   "peerDependencies": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
+  },
+  "sevenOvrMigrations": {
+    "crm": [
+      "001-inbox.sql",
+      "002-directory.sql",
+      "003-retention.sql",
+      "004-owner-alerts.sql",
+      "005-alert-reporting.sql"
+    ],
+    "crm_followup": [
+      "001-follow-up.sql"
+    ],
+    "crm_auth": [
+      "001-admin.sql"
+    ]
   }
 }

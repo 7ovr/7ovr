@@ -1,6 +1,6 @@
 # A small 7Ovr site
 
-This Next.js example has a bilingual home page, posts, a contact form, a newsletter form, consent-based Analytics and one CMS sign-in. The developer controls the schema in `site.mjs`, the forms in `editor.js` and the page markup in `document.jsx`.
+This Next.js example has a bilingual home page, posts, a contact form, a newsletter submission endpoint, consent-based Analytics and one CMS sign-in. The developer controls the schema in `site.mjs`, the forms in `editor.js` and the page markup in `document.jsx`.
 
 ## Run locally
 
@@ -16,13 +16,13 @@ CMS_ADMIN_PASSWORD_HASH=replace-with-generated-hash
 BETTER_AUTH_SECRET=replace-with-generated-secret
 ```
 
-The migration and seed commands write to the example database. The seed requires an empty CMS and publishes a sample home page in Polish and English.
+The migration and seed commands write to the example database. The seed requires an empty CMS and publishes a sample home page in Polish and English plus an article at `/en/news`.
 
 ```sh
 npx cms-migrate
 npx crm-migrate --shared-auth
 npx analytics-migrate --shared-auth
-npx 7ovr doctor --database
+npx --no-install 7ovr doctor --database
 npm run seed
 npm run dev
 ```

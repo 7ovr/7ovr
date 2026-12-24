@@ -84,5 +84,14 @@
     "react-dom": {
       "optional": true
     }
+  },
+  "sevenOvrMigrations": {
+    "analytics": [
+      "001-page-views.sql",
+      "002-consent.sql"
+    ],
+    "analytics_auth": [
+      "001-admin.sql"
+    ]
   }
 }

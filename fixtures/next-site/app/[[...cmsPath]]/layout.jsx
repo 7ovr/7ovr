@@ -18,7 +18,9 @@ export default async function Layout({ children, params }) {
           aria-label={language === "pl" ? "Nawigacja" : "Navigation"}
         >
           <Link href="/">Start</Link> <Link href="/en">English</Link>{" "}
-          <Link href="/en?tab=2">English tab</Link> <Link href="/en/news">News</Link>
+          <Link href="/en?tab=2">English tab</Link> <Link href="/en/news">News</Link>{" "}
+          <Link href="/blog">Blog</Link>{" "}
+          <Link href="/contact">{language === "pl" ? "Kontakt" : "Contact"}</Link>
         </nav>
         <footer>
           <ConsentSettings language={language} variant="outline" className="settings-button" />

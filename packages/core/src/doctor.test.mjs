@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { connect } from "@7ovr/core/postgres";
 const dist = new URL(".", import.meta.resolve("@7ovr/core/postgres"));
-const { configuration, example, inspectDatabase, products } = await import(
+const { configuration, example, includeOwner, inspectDatabase, products } = await import(
   new URL("doctor.js", dist)
 );
 
@@ -20,6 +20,16 @@ const env = {
 };
 test("doctor checks only the chosen auth owners without printing credentials", () => {
   assert.deepEqual(configuration(products, false, env), []);
+  assert.deepEqual(includeOwner(["crm"], products), ["cms", "crm"]);
+  assert.deepEqual(includeOwner(["analytics"], ["analytics", "crm"]), ["crm", "analytics"]);
+  assert.equal(
+    configuration(products, false, {
+      ...env,
+      CMS_ORIGIN: "https://admin.test",
+      CMS_LOCAL_MEDIA_DIRECTORY: "tmp",
+    }).length,
+    2,
+  );
   assert.equal(configuration(products, true, env).length, 2);
   const errors = configuration(products, false, {
     ...env,
@@ -48,13 +58,22 @@ test("doctor resolves product dependencies, rejects bad flags and never connects
       JSON.stringify({
         name: "@7ovr/" + name,
         version: "1",
+        peerDependencies: { react: "^19.0.0" },
+        peerDependenciesMeta: { react: { optional: true } },
         dependencies: { "@7ovr/core": "1", "@7ovr/ui": "1" },
       }),
     );
   }
   assert.equal(run().status, 0);
   assert.equal(run("cms", "--unknown").status, 2);
+  assert.equal(run("cms", "--site", "missing.json").status, 2);
   assert.equal(run("crm").status, 1);
+  mkdirSync(join(cwd, "node_modules/react"));
+  writeFileSync(
+    join(cwd, "node_modules/react/package.json"),
+    JSON.stringify({ name: "react", version: "18.0.0" }),
+  );
+  assert.match(run("cms").stderr, /requires react/);
   writeFileSync(
     join(cwd, "node_modules/@7ovr/ui/package.json"),
     JSON.stringify({ name: "@7ovr/ui", version: "2" }),
@@ -71,7 +90,14 @@ test(
     await pool.query("CREATE SCHEMA " + schema);
     try {
       url.searchParams.set("options", "-c search_path=" + schema);
-      const check = () => inspectDatabase(url.href, ["analytics"], false, false);
+      const check = () =>
+        inspectDatabase(url.href, ["analytics"], false, false, {
+          issues: [],
+          ledgers: {
+            analytics: ["001-page-views.sql", "002-consent.sql"],
+            analytics_auth: ["001-admin.sql"],
+          },
+        });
       assert.equal((await check()).issues.length, 2);
       await pool.query("CREATE TABLE " + schema + ".analytics_migrations(name text PRIMARY KEY)");
       await pool.query("INSERT INTO " + schema + ".analytics_migrations VALUES ($1),($2)", [
@@ -83,7 +109,7 @@ test(
         "UPDATE " + schema + ".analytics_migrations SET name=replace(name,':pending','')",
       );
       assert.deepEqual((await check()).issues, [
-        "Check analytics_auth_migrations with analytics-migrate.",
+        "Missing table analytics_auth_migrations with analytics-migrate.",
       ]);
     } finally {
       await pool.query("DROP SCHEMA " + schema + " CASCADE");

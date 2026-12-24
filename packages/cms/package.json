@@ -107,5 +107,20 @@
     "react": {
       "optional": true
     }
+  },
+  "sevenOvrMigrations": {
+    "cms": [
+      "001-initial.sql",
+      "002-trash-media.sql",
+      "003-pending-refreshes.sql"
+    ],
+    "cms_media": [
+      "001-live-images.sql",
+      "002-private-transfers.sql",
+      "003-responsive-images.sql"
+    ],
+    "cms_library": [
+      "001-fingerprints.sql"
+    ]
   }
 }

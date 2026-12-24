@@ -6,6 +6,7 @@ import {
   detect,
   example,
   inspectDatabase,
+  includeOwner,
   inspectSite,
   packages,
   products,
@@ -30,7 +31,7 @@ async function main() {
     console.log(usage);
     return;
   }
-  const selected = args.length
+  let selected = args.length
     ? products.filter((p) => args.includes(p))
     : action === "doctor"
       ? detect()
@@ -50,6 +51,17 @@ async function main() {
   if (action === "example") {
     console.log(example(selected, independent));
     return;
+  }
+  if (!independent) selected = includeOwner(selected, detect());
+  let site: unknown;
+  if (values.site) {
+    try {
+      site = JSON.parse(readFileSync(values.site, "utf8"));
+    } catch {
+      console.error("Cannot read --site. Provide a readable JSON file.");
+      process.exitCode = 2;
+      return;
+    }
   }
   const env: NodeJS.ProcessEnv = {};
   for (const file of [".env", ".env.local"])
@@ -90,11 +102,16 @@ async function main() {
   } else console.log("Database skipped. Use --database for a read-only migration check.");
   if (values.site) {
     try {
-      await inspectSite(values.site, routes);
-    } catch {
-      issues.push(
-        "Check the CMS site JSON for invalid fields, unknown locales, duplicate or reserved routes.",
-      );
+      await inspectSite(site, routes);
+    } catch (error) {
+      const detail =
+        error instanceof Error &&
+        /^(Public path collision|Reserved locale prefix|Unknown route locale|Duplicate published translation|Path collides with locale prefix|Invalid |Expected |Configure |Default locale)/.test(
+          error.message,
+        )
+          ? error.message.replace(/\p{Cc}/gu, " ").slice(0, 180)
+          : "Check the site configuration and route definitions.";
+      issues.push("CMS site check failed. " + detail);
     }
   }
   for (const issue of issues) console.error(issue);

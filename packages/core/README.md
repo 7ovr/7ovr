@@ -34,16 +34,16 @@ Pass `{ pool }` to `createCms` and `createCrm` to share connections. The owner c
 Install Core directly in the application and run these commands from its root.
 
 ```sh
-npx 7ovr example cms crm analytics
-npx 7ovr doctor
-npx 7ovr doctor cms crm analytics --database --site site.json
+npx --no-install 7ovr example cms crm analytics
+npx --no-install 7ovr doctor
+npx --no-install 7ovr doctor cms crm analytics --database --site site.json
 ```
 
-`example` prints installation commands and TypeScript wiring for the selected products. It writes no files. The first installed product in the order CMS, CRM, Analytics owns sign-in. Use `--independent` for separate passwords and session tables. The products still share one `BETTER_AUTH_SECRET` in this setup.
+`example` prints installation commands and TypeScript wiring for the selected products. It writes no files. For diagnostics, even if you request a subset, the first installed product in the order CMS, CRM, Analytics owns sign-in. Use `--independent` for separate passwords and session tables. The products still share one `BETTER_AUTH_SECRET` in this setup.
 
-`doctor` checks selected packages or detects installed products, checks exact Core and UI dependency versions, and validates standard server settings. Environment variables take precedence over `.env.local` and `.env`. It reads literal values and skips custom server overrides. The command displays setting names without printing values. Exit codes are 0 for success, 1 for failed checks and 2 for usage or unreadable input.
+`doctor` checks selected packages or detects installed products, checks exact Core and UI dependency versions and installed Next.js and React peers, and validates standard server settings. Environment variables take precedence over `.env.local` and `.env`. It reads literal values and skips custom server overrides. The command displays setting names without printing values. Exit codes are 0 for success, 1 for failed checks and 2 for usage or unreadable input.
 
-With `--database` it opens a read-only transaction, checks migration names and completion markers, then rolls back. It never applies migrations. The migration commands remain authoritative for checksums and indexes. Without this option it makes no database connection.
+With `--database` it opens a read-only transaction, checks migration names and completion markers against each installed product’s manifest, then rolls back. It never applies migrations. The migration commands remain authoritative for checksums and indexes. Without this option it makes no database connection.
 
 Pass a JSON copy of the CMS site configuration to `--site` for field and route checks. Include optional proposed routes to check static collisions. With `--database`, live CMS paths are checked alongside the proposed routes. Include only new routes in the array. Host-rendered pages stay under application control.
 

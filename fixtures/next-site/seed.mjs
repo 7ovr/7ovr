@@ -17,6 +17,13 @@ try {
     const revision = await store.saveDraft(scope, 0, { content: { title }, path: "/" });
     await store.publish(scope, revision);
   }
+  const article = await store.createEntry("posts", "article");
+  const scope = { entryId: article, locale: "en" };
+  const revision = await store.saveDraft(scope, 0, {
+    content: { title: "News", body: "Your first article." },
+    path: "/news",
+  });
+  await store.publish(scope, revision);
 } finally {
   await pool.end();
 }

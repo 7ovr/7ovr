@@ -3,18 +3,23 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
-import { createOriginGuard } from "@/security";
+import { createOriginGuard, isLoopback } from "@/security";
 import { connect } from "@/postgres";
 
 export const products = ["cms", "crm", "analytics"] as const;
 type Product = (typeof products)[number];
 const manifest = z.object({
   name: z.string(),
+  sevenOvrMigrations: z.unknown().optional(),
+  peerDependencies: z.record(z.string(), z.string()).optional(),
+  peerDependenciesMeta: z
+    .record(z.string(), z.object({ optional: z.boolean().optional() }))
+    .optional(),
   version: z.string().min(1),
   dependencies: z.record(z.string(), z.string()).optional(),
 });
-function installed(name: string, dir = process.cwd()) {
-  const key = "@7ovr/" + name;
+function installed(name: string, dir = process.cwd(), peer = false) {
+  const key = peer ? name : "@7ovr/" + name;
   for (const base of createRequire(join(dir, "package.json")).resolve.paths(key) ?? []) {
     const file = join(base, key, "package.json");
     if (!existsSync(file)) continue;
@@ -27,6 +32,15 @@ export function detect() {
   return products.filter((product) => installed(product));
 }
 
+const { satisfies } = createRequire(import.meta.url)("semver") as {
+  satisfies: (version: string, range: string) => boolean;
+};
+export function includeOwner(requested: readonly Product[], available: readonly Product[]) {
+  const owner = products.find(
+    (product) => available.includes(product) || requested.includes(product),
+  );
+  return products.filter((product) => product === owner || requested.includes(product));
+}
 export function packages(selected: readonly Product[]) {
   const issues: string[] = [];
   const versions = new Map<string, string>();
@@ -35,6 +49,25 @@ export function packages(selected: readonly Product[]) {
     if (!pkg) {
       issues.push("Install @7ovr/" + name + ".");
       continue;
+    }
+    for (const peer of ["next", "react", "react-dom"]) {
+      const range = pkg.peerDependencies?.[peer];
+      if (!range) continue;
+      const actual = installed(peer, pkg.root, true)?.version;
+      const app = installed(peer, process.cwd(), true)?.version;
+      if (!actual && pkg.peerDependenciesMeta?.[peer]?.optional && !app) continue;
+      if (!actual || !satisfies(actual, range) || (app && !satisfies(app, range)))
+        issues.push(
+          "@7ovr/" +
+            name +
+            " requires " +
+            peer +
+            " " +
+            range +
+            ", found " +
+            (app ?? actual ?? "none") +
+            ".",
+        );
     }
     for (const dep of ["core", "ui"]) {
       const key = "@7ovr/" + dep;
@@ -47,7 +80,19 @@ export function packages(selected: readonly Product[]) {
         (root && root !== actual) ||
         (versions.has(dep) && versions.get(dep) !== actual)
       )
-        issues.push("Check " + key + " compatibility with @7ovr/" + name + ".");
+        issues.push(
+          "Check " +
+            key +
+            " compatibility with @7ovr/" +
+            name +
+            ". Expected " +
+            (expected ?? "a version pin") +
+            ", resolved " +
+            (actual ?? "none") +
+            ", application " +
+            (root ?? "none") +
+            ".",
+        );
       if (actual) versions.set(dep, actual);
     }
   }
@@ -92,6 +137,20 @@ export function configuration(
       issues.push("Check the CMS_ORIGIN origin.");
     }
   }
+  if (selected.includes("cms")) {
+    const site = env.SITE_URL ?? fallback;
+    const origin = env.CMS_ORIGIN ?? site;
+    if (!independent && selected.length > 1 && site && origin !== site)
+      issues.push("Use matching CMS_ORIGIN and SITE_URL for shared sign-in.");
+    if (
+      env.CMS_LOCAL_MEDIA_DIRECTORY &&
+      !(env.CMS_PRIVATE_BLOB_TOKEN ?? env.BLOB_READ_WRITE_TOKEN) &&
+      !isLoopback(URL.parse(origin ?? "")?.hostname ?? "")
+    )
+      issues.push(
+        "CMS_LOCAL_MEDIA_DIRECTORY requires a loopback CMS origin. Configure CMS_PRIVATE_BLOB_TOKEN for a public origin.",
+      );
+  }
   if (selected.includes("analytics")) {
     try {
       new Intl.DateTimeFormat("en-US", { timeZone: env.ANALYTICS_TIME_ZONE ?? "UTC" });
@@ -102,22 +161,30 @@ export function configuration(
   return issues;
 }
 
-const ledgers = {
-  cms: ["001-initial.sql", "002-trash-media.sql", "003-pending-refreshes.sql"],
-  cms_media: ["001-live-images.sql", "002-private-transfers.sql", "003-responsive-images.sql"],
-  cms_library: ["001-fingerprints.sql"],
-  crm: [
-    "001-inbox.sql",
-    "002-directory.sql",
-    "003-retention.sql",
-    "004-owner-alerts.sql",
-    "005-alert-reporting.sql",
-  ],
-  crm_followup: ["001-follow-up.sql"],
-  crm_auth: ["001-admin.sql"],
-  analytics: ["001-page-views.sql", "002-consent.sql"],
-  analytics_auth: ["001-admin.sql"],
-};
+const migrationList = z.record(
+  z.string().regex(/^[a-z][a-z0-9_]{0,40}$/),
+  z.array(z.string().regex(/^\d{3}-[a-z0-9-]+\.sql$/)).min(1),
+);
+export function migrationPlan(selected: readonly Product[]) {
+  const ledgers: Record<string, string[]> = {};
+  const issues: string[] = [];
+  for (const product of selected) {
+    const data = migrationList.safeParse(installed(product)?.sevenOvrMigrations).data;
+    if (
+      !data ||
+      !data[product] ||
+      Object.keys(data).some((key) => key !== product && !key.startsWith(product + "_"))
+    ) {
+      issues.push(
+        "Missing migration manifest for @7ovr/" + product + ". Check the installed version.",
+      );
+      continue;
+    }
+    Object.assign(ledgers, data);
+  }
+  return { issues, ledgers };
+}
+
 const route = z.object({ entryId: z.string().min(1), locale: z.string().min(1), path: z.string() });
 type Route = z.infer<typeof route>;
 
@@ -126,15 +193,18 @@ export async function inspectDatabase(
   selected: readonly Product[],
   independent: boolean,
   checkRoutes: boolean,
+  plan = migrationPlan(selected),
 ) {
+  const { ledgers } = plan;
   const pool = connect(url);
-  const issues: string[] = [];
+  const issues = [...plan.issues];
   let routes: Route[] = [];
   try {
     const client = await pool.connect();
     try {
       await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
       await client.query("SET LOCAL statement_timeout='5s'");
+      let cmsReady = !!ledgers.cms;
       for (const [namespace, expected] of Object.entries(ledgers)) {
         const owner = selected.find((p) => namespace === p || namespace.startsWith(p + "_"));
         if (!owner || (namespace.endsWith("_auth") && !independent && owner !== selected[0]))
@@ -154,9 +224,16 @@ export async function inspectDatabase(
             const [file, digest, extra] = rows[i]?.name.split(":") ?? [];
             return file !== name || !/^[a-f0-9]{64}$/.test(digest ?? "") || extra !== undefined;
           })
-        )
+        ) {
+          if (owner === "cms") cmsReady = false;
           issues.push(
-            "Check " +
+            (!exists.rows[0].present
+              ? "Missing table "
+              : rows.some((row) => row.name.endsWith(":pending"))
+                ? "Pending migration in "
+                : rows.length < expected.length
+                  ? "Missing migration in "
+                  : "Unexpected migration in ") +
               table +
               " with " +
               owner +
@@ -164,8 +241,9 @@ export async function inspectDatabase(
               (!independent && owner !== selected[0] ? " --shared-auth" : "") +
               ".",
           );
+        }
       }
-      if (checkRoutes && !issues.some((message) => message.startsWith("Check cms_"))) {
+      if (checkRoutes && cmsReady) {
         routes = (
           await client.query<Route>(`SELECT h.entry_id AS "entryId", h.scope AS locale, h.path FROM cms_drafts d
      JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision)
@@ -186,17 +264,17 @@ export async function inspectDatabase(
   return { issues, routes };
 }
 
-export async function inspectSite(file: string, live: Route[]) {
+export async function inspectSite(input: unknown, live: Route[]) {
   const pkg = installed("cms");
   if (!pkg) throw new Error();
   const cms = await import(pathToFileURL(join(pkg.root, "dist/index.js")).href);
   const { routes = [], ...config } = z
     .object({ routes: z.array(route).optional() })
     .passthrough()
-    .parse(JSON.parse(readFileSync(file, "utf8")));
+    .parse(input);
   const site = cms.defineConfig(config);
   const all = [...live, ...routes];
-  if (all.some((r) => !site.locales.includes(r.locale))) throw new Error();
+  if (all.some((r) => !site.locales.includes(r.locale))) throw new Error("Unknown route locale");
   cms.createRouteIndex(site, all);
 }
 

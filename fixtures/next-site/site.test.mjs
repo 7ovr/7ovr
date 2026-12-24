@@ -159,7 +159,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
     writeFileSync(file, JSON.stringify({ ...site, reservedPaths: [...site.reservedPaths, "/en"] }));
     assert.throws(
       doctor,
-      (error) => error.status === 1 && error.stderr.includes("reserved routes"),
+      (error) => error.status === 1 && error.stderr.includes("Reserved locale prefix"),
     );
   } finally {
     rmSync(directory, { recursive: true, force: true });
