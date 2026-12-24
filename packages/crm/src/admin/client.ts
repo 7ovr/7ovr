@@ -268,19 +268,35 @@ export function signOut(auth: "crm" | "cms") {
 }
 
 export class EnquirySequence {
-  private pages = new Map<number, { ids: string[]; more: boolean; cursor: string | null }>();
+  private pages = new Map<
+    number,
+    { ids: string[]; more: boolean; cursor: string | null; skipped: number }
+  >();
+  private known = new Set<string>();
+  private moved = new Set<string>();
   private removed = new Set<string>();
   reset() {
     this.pages.clear();
+    this.known.clear();
     this.removed.clear();
+    this.moved.clear();
   }
   remember(
     number: number,
     items: readonly { id: string }[],
     more: boolean,
     cursor: string | null = null,
+    skipped = 0,
   ) {
-    this.pages.set(number, { ids: items.map((item) => item.id), more, cursor });
+    const ids = items.map((item) => item.id);
+    for (const id of ids) this.known.add(id);
+    this.pages.set(number, { ids, more, cursor, skipped });
+  }
+  has(id: string) {
+    return this.known.has(id);
+  }
+  move(id: string) {
+    this.moved.add(id);
   }
   leave(id: string) {
     this.removed.add(id);
@@ -291,7 +307,11 @@ export class EnquirySequence {
   offset(number: number, size: number) {
     let offset = (number - 1) * size;
     for (const [index, page] of this.pages) {
-      if (index < number) offset += page.ids.filter((id) => !this.removed.has(id)).length - size;
+      if (index < number)
+        offset +=
+          page.skipped +
+          page.ids.filter((id) => !this.removed.has(id) && !this.moved.has(id)).length -
+          size;
     }
     return Math.max(0, offset);
   }

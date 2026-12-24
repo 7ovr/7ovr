@@ -97,6 +97,7 @@ function Inbox({
   const [data, setData] = useState<Listing>();
   const [item, setItem] = useState<Detail>();
   const [sequence] = useState(() => new EnquirySequence());
+  const [searches] = useState(() => new Map<string, string>());
   const [archived, setArchived] = useState<string>();
   const [deleting, setDeleting] = useState<DeleteTarget>();
 
@@ -113,6 +114,7 @@ function Inbox({
   function clear() {
     if (data) setExpired(true);
     sequence.reset();
+    searches.clear();
     setArchived(undefined);
     setLogin(true);
     setData(undefined);
@@ -170,8 +172,18 @@ function Inbox({
       submission,
       basePath,
     );
-    if (url.href !== window.location.href)
-      window.history[replace ? "replaceState" : "pushState"](null, "", url);
+    const changed = url.href !== window.location.href;
+    const search = searchInUrl ? "" : next.search;
+    const previous = window.history.state?.crmSearch;
+    if (!changed && (searches.get(previous) ?? "") === search) return;
+    let key: string | undefined;
+    if (search) {
+      key = searches.get(previous) === search ? previous : crypto.randomUUID();
+      searches.set(key!, search);
+      if (searches.size > 200) searches.delete(searches.keys().next().value!);
+    }
+    const state = key ? { crmSearch: key } : null;
+    window.history[replace || !changed ? "replaceState" : "pushState"](state, "", url);
   }
 
   async function restore(history = false) {
@@ -180,8 +192,7 @@ function Inbox({
       contact,
       submission,
     } = readLocation(new URL(window.location.href), basePath);
-    if (history && !searchInUrl && page.folder === next.folder && page.contact?.id === contact)
-      next.search = page.search;
+    if (history && !searchInUrl) next.search = searches.get(window.history.state?.crmSearch) ?? "";
     if (contact) {
       try {
         next.contact = await resolveContact(contact, sessionSignal);
@@ -221,8 +232,9 @@ function Inbox({
       if (
         opened &&
         (next.status === "unread" ||
-          (next.status === "flagged" && !opened.flagged) ||
-          (next.status === "awaiting" && opened.lastContactAt))
+          next.status === "flagged" ||
+          next.status === "awaiting" ||
+          (next.sort.column === "status" && next.sort.direction === "asc"))
       )
         Object.assign(next, firstPage);
       await load(next, true, opened);
@@ -352,6 +364,13 @@ function Inbox({
     const opened = await markSubmissionRead(record, sessionSignal);
     if (restorePending.current || sessionSignal?.aborted) return;
     if (next.status === "unread") sequence.leave(id);
+    else if (
+      next.sort.column === "status" &&
+      next.sort.direction === "asc" &&
+      !record.archived &&
+      !record.read
+    )
+      sequence.move(id);
     navigate(next, false, id);
     setPage(next);
     setData({
@@ -385,15 +404,26 @@ function Inbox({
       const cached = sequence.get(next.number);
       const target = cached?.ids.at(direction === 1 ? 0 : -1);
       if (target) return show(target, next, listing);
-      const result = await entries(
-        next,
-        sessionSignal,
-        cursor ? undefined : sequence.offset(next.number, next.pageSize),
-      );
+      const offset = sequence.offset(next.number, next.pageSize);
+      let result = await entries(next, sessionSignal, cursor ? undefined : offset);
+      let skipped = 0;
+      if (direction === 1 && next.sort.column === "status" && next.sort.direction === "asc") {
+        for (;;) {
+          const fresh = result.items.filter((row) => !sequence.has(row.id));
+          skipped += result.items.length - fresh.length;
+          if (fresh.length || !result.next) {
+            result = { ...result, items: fresh };
+            break;
+          }
+          if (restorePending.current || sessionSignal?.aborted) return;
+          result = await entries({ ...next, pageSize: 100 }, sessionSignal, offset + skipped);
+        }
+      }
       if (restorePending.current || sessionSignal?.aborted) return;
       const entry = result.items.at(direction === 1 ? 0 : -1);
       if (!entry) {
         if (direction === 1) current.more = false;
+        if (skipped) return;
         setError(
           t(
             "The list changed. Return to the inbox to refresh.",
@@ -402,7 +432,7 @@ function Inbox({
         );
         return;
       }
-      sequence.remember(next.number, result.items, !!result.next, result.next);
+      sequence.remember(next.number, result.items, !!result.next, result.next, skipped);
       await show(entry.id, next, result);
     });
   }

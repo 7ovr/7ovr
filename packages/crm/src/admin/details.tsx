@@ -312,7 +312,14 @@ export function Submission({
           </Button>
           {!item.retentionMonths && (
             <>
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => action("contacted")}>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-disabled={busy}
+                onClick={() => {
+                  if (!busy) action("contacted");
+                }}
+              >
                 {t("Record reply now", "Odnotuj odpowiedź teraz")}
               </Button>
               {item.lastContactAt && (
@@ -347,16 +354,20 @@ export function Submission({
                   <Button
                     variant="secondary"
                     size="sm"
-                    disabled={busy}
-                    onClick={() => action("contacted")}
+                    aria-disabled={busy}
+                    onClick={() => {
+                      if (!busy) action("contacted");
+                    }}
                   >
                     {t("Record reply now", "Odnotuj odpowiedź teraz")}
                   </Button>
                   <Button
                     variant="secondary"
                     size="sm"
-                    disabled={busy}
-                    onClick={() => action(item.retentionHold ? "release" : "hold")}
+                    aria-disabled={busy}
+                    onClick={() => {
+                      if (!busy) action(item.retentionHold ? "release" : "hold");
+                    }}
                   >
                     {item.retentionHold
                       ? t("Resume auto-delete", "Wznów usuwanie")
