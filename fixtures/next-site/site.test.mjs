@@ -4,6 +4,9 @@ import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { Client } from "pg";
@@ -142,6 +145,25 @@ test("publishes a Polish draft and refreshes the public page independently of En
     BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
     NEXT_TELEMETRY_DISABLED: "1",
   };
+  const directory = mkdtempSync(join(tmpdir(), "7ovr-site-"));
+  try {
+    const file = join(directory, "site.json");
+    const doctor = () =>
+      execFileSync(
+        process.execPath,
+        ["node_modules/@7ovr/core/dist/doctor-cli.js", "doctor", "--site", file, "--database"],
+        { env, encoding: "utf8", stdio: "pipe" },
+      );
+    writeFileSync(file, JSON.stringify(site));
+    assert.match(doctor(), /All requested checks passed/);
+    writeFileSync(file, JSON.stringify({ ...site, reservedPaths: [...site.reservedPaths, "/en"] }));
+    assert.throws(
+      doctor,
+      (error) => error.status === 1 && error.stderr.includes("reserved routes"),
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
   const next = createRequire(import.meta.url).resolve("next/dist/bin/next");
   execFileSync(process.execPath, [next, "build"], { env, stdio: "inherit", timeout: 180000 });
   const server = spawn(process.execPath, [next, "start", "-H", "127.0.0.1", "-p", String(port)], {

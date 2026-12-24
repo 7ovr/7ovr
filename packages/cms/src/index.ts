@@ -1,5 +1,6 @@
 export {
   defineConfig,
+  defineFields,
   validateContent,
   validatePublishedFields,
   type Field,
@@ -13,4 +14,4 @@ export {
 export { createRouteIndex, pathname, type PublishedRoute } from "@/routing";
 export { youtubeEmbedUrl } from "@/youtube";
 export { urlHref } from "@/url";
-export { read } from "@/read";
+export { read, type ModelName, type PublishedContent, type PublishedPage } from "@/read";

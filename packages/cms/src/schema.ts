@@ -87,6 +87,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   );
 }
 
+export function defineFields<const F extends Fields>(fields: F): F {
+  validateDefinitions(fields, "", new Set());
+  return fields;
+}
+
 export function defineConfig<const C extends SiteConfig>(config: C): C {
   if (!Array.isArray(config.locales) || !config.locales.length)
     throw new Error("Configure at least one locale");

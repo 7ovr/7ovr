@@ -14,6 +14,8 @@
     "pack:cms": "cd packages/cms && npm pack",
     "publish:next": "node scripts/publish-next.mjs",
     "sync:next": "node scripts/npm-release.mjs",
+    "example": "pnpm build && node scripts/example.mjs",
+    "check:budgets": "node scripts/check-budgets.mjs",
     "test:release": "node --test scripts/npm-release.test.mjs",
     "pack:ui": "cd packages/ui && npm pack",
     "pack:core": "cd packages/core && npm pack",

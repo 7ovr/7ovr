@@ -29,6 +29,7 @@ jobs:
       - run: pnpm test
         env:
           CMS_TEST_DATABASE_URL: postgresql://postgres:cms_test@localhost:5432/postgres
+      - run: pnpm check:budgets
       - name: Pack all workspace packages once for all consumers
         run: |
           archive=$(mktemp -d)

@@ -8,6 +8,9 @@
     "url": "git+https://github.com/7ovr/7ovr.git",
     "directory": "packages/core"
   },
+  "bin": {
+    "7ovr": "./dist/doctor-cli.js"
+  },
   "files": [
     "dist",
     "docs"

@@ -71,6 +71,19 @@ export default async function Page({ params }: Props) {
 
 The route returns 404 until a translation is published. For redirects, a sitemap, and the editor, follow the [Next.js Integration Guide](https://unpkg.com/@7ovr/cms/dist/docs/routing/next-integration.html). English then serves at `/` and Polish at `/pl`.
 
+## Reuse typed fields
+
+Keep field names and select values as literals when splitting a schema into modules. `defineFields` validates the definitions and preserves their types. `ModelName` and `PublishedContent` infer model keys and published values from the same configuration.
+
+```ts
+import { defineConfig, defineFields, type ModelName, type PublishedContent } from "@7ovr/cms";
+
+const heading = defineFields({ title: { type: "text", localized: true, required: true } });
+const site = defineConfig({ locales: ["en"], defaultLocale: "en", pages: { home: heading } });
+type Model = ModelName<typeof site>;
+type Home = PublishedContent<typeof site, "pages.home">;
+```
+
 ## License
 
 [MIT](https://unpkg.com/@7ovr/cms/LICENSE). Made by [7Ovr](https://7ovr.com/).

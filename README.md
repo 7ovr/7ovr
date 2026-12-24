@@ -7,6 +7,12 @@
 
 Start with one product or [connect all three](#one-login-for-all-three). Each owns its tables and migrations. They can share one PostgreSQL database per site, one connection pool and one admin session.
 
+## Try a local site
+
+Run `pnpm example ../my-site` from the installed workspace. Follow the [example setup](fixtures/next-site/README.md) to start the bilingual Next.js site with a fresh database. For an existing app, [check package versions, settings and migrations](packages/core/README.md#check-an-installation) with `7ovr doctor`.
+
+After a workspace build, `pnpm check:budgets` checks gzip sizes for the shipped Analytics scripts, consent styles and package-level admin modules, plus median time to serialize a 5,000-page report. These measurements exclude host framework code and third-party dependencies.
+
 ## CMS
 
 Define the fields in TypeScript. An editor can preview a draft and publish the English homepage while the Polish translation is still in progress.
