@@ -58,7 +58,7 @@ export function PathsTable({
       }
     >
       <form
-        className="flex flex-wrap items-center gap-2 border-b p-3"
+        className="flex flex-wrap items-center gap-2 border-b p-3 [&>button]:bg-clip-border max-lg:[&>*]:h-12 pointer-coarse:[&>*]:h-12"
         onSubmit={(event) => {
           event.preventDefault();
           onChange({ ...view, filter: query.trim() || undefined, page: 1 });

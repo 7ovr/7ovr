@@ -535,6 +535,25 @@ export async function checkAnalytics(origin, password, screenshots, history) {
     ]);
     assert.match(download.suggestedFilename(), /^analytics-.*\.csv$/);
     if (screenshots) await page.screenshot({ path: screenshots + "/page-filter.png" });
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      const toolbar = page.getByRole("searchbox", { name: "Szukaj ścieżek" });
+      await toolbar.scrollIntoViewIfNeeded();
+      const controls = await toolbar.evaluate((el) => {
+        const form = el.closest("form");
+        const style = getComputedStyle(form);
+        return {
+          height: [...form.children].map((node) => node.getBoundingClientRect().height),
+          gap: style.gap,
+          overflow: form.scrollWidth > form.clientWidth + 1,
+        };
+      });
+      assert.equal(new Set(controls.height).size, 1);
+      assert.equal(controls.overflow, false);
+      assert.equal(controls.gap, "8px");
+      if (width === 320 && screenshots)
+        await page.screenshot({ path: screenshots + "/page-filter-mobile.png" });
+    }
     const other = await context.newPage();
     await other.goto(
       new URL(
@@ -542,7 +561,7 @@ export async function checkAnalytics(origin, password, screenshots, history) {
         origin,
       ).href,
     );
-    const title = other.locator("#cms-field-title");
+    const title = other.locator("#cms-field-title:enabled");
     await title.waitFor();
     assert.equal(await title.inputValue(), "Welcome");
     await other.getByRole("button", { name: /Account settings|Ustawienia konta/ }).waitFor();
