@@ -13,7 +13,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { Badge } from "@7ovr/ui/badge";
-import { Button } from "@7ovr/ui/button";
+import { Button, buttonVariants } from "@7ovr/ui/button";
 import { type Detail, type Mutation } from "@/contract";
 import { type Contact } from "@/admin/client";
 import { useCopy, Count, Timestamp, senderLabel } from "@/admin/presentation";
@@ -45,14 +45,17 @@ function ContactActions({
     <div className="flex flex-wrap items-center gap-2 text-sm">
       {email && (
         <>
-          <Button
-            size="sm"
-            variant="secondary"
-            render={<a href={"mailto:" + encodeURIComponent(email).replace("%40", "@")} />}
+          <a
+            className={buttonVariants({
+              size: "sm",
+              variant: "secondary",
+              className: "max-md:min-h-11 pointer-coarse:min-h-11",
+            })}
+            href={"mailto:" + encodeURIComponent(email).replace("%40", "@")}
           >
             <MailIcon />
             {t("Reply by email", "Odpowiedz e-mailem")}
-          </Button>
+          </a>
           <Button size="sm" variant="ghost" onClick={() => void copy(email)}>
             <CopyIcon />
             {t("Copy email", "Kopiuj e-mail")}
@@ -310,7 +313,12 @@ export function Submission({
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => action("contacted")}>
                 {t("Record reply now", "Odnotuj odpowiedź teraz")}
               </Button>
-              {item.lastContactAt && <Timestamp date={item.lastContactAt} />}
+              {item.lastContactAt && (
+                <span>
+                  {t("Last external reply", "Ostatnia odpowiedź poza panelem")}{" "}
+                  <Timestamp date={item.lastContactAt} />
+                </span>
+              )}
             </>
           )}
         </div>

@@ -116,6 +116,6 @@ Choose the retention period for your client, including any need to retain consen
 
 Run `crm-migrate` with the site's usual authentication mode before deploying. A separate `crm_followup` ledger adds a flag to each enquiry. Leave it in place when rolling back.
 
-Use **Follow-up** to flag a submission. **No reply recorded** shows active submissions without a recorded reply, including forms that may need no response. Both filters apply to the current search and exports. **Reply by email** opens the local mail app without sending or recording a reply. Choose **Record reply now** only after contacting the sender. That date also affects inactivity retention when configured.
+Use **Follow-up** to flag a submission. The Follow-up filter lists active flagged submissions. Archived submissions retain their flags when restored. **No reply recorded** shows active submissions without a recorded reply, including forms that may need no response. Both filters apply to the current search and exports. **Reply by email** opens the local mail app without sending or recording a reply. Choose **Record reply now** only after contacting the sender. That date also affects inactivity retention when configured.
 
 Use Alt+Down and Alt+Up in a message to open the next or previous enquiry in the filtered list. **Undo archive** restores the last archived message in this panel. Archiving and flagging are independent.

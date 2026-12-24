@@ -333,7 +333,11 @@ export function createCrm<const F extends Forms>(
         .max(1000000)
         .parse(Number(query.get("page") ?? 1));
       if (cursor && pageNumber !== 1) return json({ error: "invalid_request" }, 400);
-      const offset = (pageNumber - 1) * pageSize;
+      const offset = query.has("offset")
+        ? z.coerce.number().int().min(0).max(100000000).parse(query.get("offset"))
+        : (pageNumber - 1) * pageSize;
+      if (query.has("offset") && (cursor || query.has("page")))
+        return json({ error: "invalid_request" }, 400);
       const before = time && key ? { time, id: key } : undefined;
       const contact = query.has("contact") ? z.uuid().parse(query.get("contact")) : undefined;
       if (contact && selectedFolder !== "contacts") return json({ error: "invalid_request" }, 400);

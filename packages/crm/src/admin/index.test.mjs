@@ -181,3 +181,21 @@ test("date sorting uses the stable cursor and other sorts survive a missing anch
     assert.equal(params.get("page"), column === "received" ? null : "2");
   }
 });
+test("message navigation remembers previous IDs and corrects paging after replies and reads", async () => {
+  const { EnquirySequence } = await import("../../dist/admin/client.js");
+  const sequence = new EnquirySequence();
+  const items = Array.from({ length: 10 }, (_, i) => ({ id: String(i + 1) }));
+  sequence.remember(1, items, true);
+  for (const item of items.slice(0, 7)) sequence.leave(item.id);
+  assert.equal(sequence.offset(2, 10), 3);
+  for (const item of items) sequence.leave(item.id);
+  assert.equal(sequence.offset(2, 10), 0);
+  sequence.remember(2, [{ id: "11" }, { id: "12" }], false);
+  sequence.leave("11");
+  assert.equal(sequence.get(1).ids.at(-1), "10");
+  assert.equal(sequence.get(2).ids[0], "11");
+  assert.equal(sequence.get(2).more, false);
+  sequence.reset();
+  assert.equal(sequence.offset(2, 10), 10);
+  assert.equal(sequence.get(1), undefined);
+});

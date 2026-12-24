@@ -17,6 +17,7 @@ import { site } from "./site.mjs";
 import { checkAdmin } from "./admin-flow.mjs";
 import { checkSignOut } from "./session-flow.mjs";
 import { checkPublication } from "./publication-flow.mjs";
+import { checkFollowUp } from "./follow-up-flow.mjs";
 import { checkAnalytics } from "./analytics-flow.mjs";
 
 async function availablePort() {
@@ -335,6 +336,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
       await checkAdmin(origin, password, failingEditor.adminHandler);
       await checkSignOut(origin, password, articleId);
       await checkPublication(origin, password);
+      await checkFollowUp(origin, password, client, schema);
     } finally {
       await failingEditor.close();
     }

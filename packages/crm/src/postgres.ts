@@ -109,7 +109,7 @@ export async function migrate(
       [
         {
           name: "001-follow-up.sql",
-          sql: "ALTER TABLE crm_submissions ADD COLUMN follow_up boolean NOT NULL DEFAULT false",
+          sql: "SET LOCAL lock_timeout='500ms'; ALTER TABLE crm_submissions ADD COLUMN follow_up boolean NOT NULL DEFAULT false",
         },
       ],
       options.progress,

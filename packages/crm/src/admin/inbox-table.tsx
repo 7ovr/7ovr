@@ -228,7 +228,7 @@ export function InboxTable({
   const statuses: { value: Page["status"]; label: string }[] = [
     { value: "inbox", label: t("Active", "Aktywne") },
     { value: "flagged", label: t("Follow-up", "Do kontaktu") },
-    { value: "awaiting", label: t("No reply recorded", "Bez odpowiedzi") },
+    { value: "awaiting", label: t("No reply recorded", "Bez odnotowanej odpowiedzi") },
     { value: "unread", label: t("Unread", "Nieprzeczytane") },
     { value: "read", label: t("Read", "Przeczytane") },
     { value: "archived", label: t("Archived", "Archiwum") },

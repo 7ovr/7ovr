@@ -214,7 +214,7 @@ export async function notifications(input?: SetOwnerAlerts, signal?: AbortSignal
   return alertSettings.parse(await request(endpoint + "?view=notifications", input, signal));
 }
 
-export async function entries(page: Page, signal?: AbortSignal) {
+export async function entries(page: Page, signal?: AbortSignal, offset?: number) {
   const params = new URLSearchParams({
     folder: page.folder === "contacts" ? "contacts" : page.status,
     pageSize: String(page.pageSize),
@@ -228,7 +228,8 @@ export async function entries(page: Page, signal?: AbortSignal) {
   if (page.form) params.set("form", page.form);
   // A non-date cursor depends on a record that can disappear from the active filter.
   // Match Previous and deep links by using numbered pages for those sorts.
-  if (page.before && page.sort.column === "received") params.set("before", page.before);
+  if (offset !== undefined) params.set("offset", String(offset));
+  else if (page.before && page.sort.column === "received") params.set("before", page.before);
   else if (page.number > 1) params.set("page", String(page.number));
   return listing.parse(
     await request(
@@ -264,4 +265,29 @@ export function signIn(auth: "crm" | "cms", password: string) {
 
 export function signOut(auth: "crm" | "cms") {
   return request("/api/" + auth + "/auth/sign-out", {});
+}
+
+export class EnquirySequence {
+  private pages = new Map<number, { ids: string[]; more: boolean }>();
+  private removed = new Set<string>();
+  reset() {
+    this.pages.clear();
+    this.removed.clear();
+  }
+  remember(number: number, items: readonly { id: string }[], more: boolean) {
+    this.pages.set(number, { ids: items.map((item) => item.id), more });
+  }
+  leave(id: string) {
+    this.removed.add(id);
+  }
+  offset(number: number, size: number) {
+    let offset = (number - 1) * size;
+    for (const [index, page] of this.pages) {
+      if (index < number) offset += page.ids.filter((id) => !this.removed.has(id)).length - size;
+    }
+    return Math.max(0, offset);
+  }
+  get(number: number) {
+    return this.pages.get(number);
+  }
 }

@@ -24,6 +24,7 @@ import { type WorkspaceBase } from "@7ovr/ui/workspace-path";
 import { type Listing, type Detail, type Mutation } from "@/contract";
 import {
   entries,
+  EnquirySequence,
   defaultStatus,
   firstPage,
   initial,
@@ -95,6 +96,7 @@ function Inbox({
   const [page, setPage] = useState(initial);
   const [data, setData] = useState<Listing>();
   const [item, setItem] = useState<Detail>();
+  const [sequence] = useState(() => new EnquirySequence());
   const [archived, setArchived] = useState<string>();
   const [deleting, setDeleting] = useState<DeleteTarget>();
 
@@ -110,6 +112,7 @@ function Inbox({
 
   function clear() {
     if (data) setExpired(true);
+    sequence.reset();
     setArchived(undefined);
     setLogin(true);
     setData(undefined);
@@ -196,6 +199,22 @@ function Inbox({
         if (!(reason instanceof RequestError && reason.status === 404)) throw reason;
       }
     }
+    if (
+      opened &&
+      sequence.get(next.number)?.ids.includes(opened.id) &&
+      next.folder === page.folder &&
+      next.status === page.status &&
+      next.form === page.form &&
+      next.pageSize === page.pageSize &&
+      next.contact?.id === page.contact?.id &&
+      next.sort.column === page.sort.column &&
+      next.sort.direction === page.sort.direction &&
+      next.search === page.search
+    ) {
+      setItem(opened);
+      setPage(next);
+      return;
+    }
     try {
       await load(next, true, opened);
     } catch (reason) {
@@ -210,6 +229,14 @@ function Inbox({
       return;
     }
     if (sessionSignal?.aborted || restorePending.current) return;
+    sequence.reset();
+    if (opened) {
+      const ids = result.items.some((row) => row.id === opened.id)
+        ? result.items
+        : [opened, ...result.items];
+      sequence.remember(next.number, ids, !!result.next);
+      if (!result.items.some((row) => row.id === opened.id)) sequence.leave(opened.id);
+    }
     navigate(next, replace, opened?.id);
     setData(result);
     setPage(next);
@@ -240,7 +267,7 @@ function Inbox({
       heading.current?.scrollTo(0, 0);
       heading.current?.focus();
     }
-  }, [item, data]);
+  }, [item?.id, page, !!data]);
 
   const folders = useFolders();
   const notifications = useNotificationControls(
@@ -310,53 +337,71 @@ function Inbox({
     void run(async () =>
       load({ ...folderPage("contacts"), contact: await resolveContact(id, sessionSignal) }, false),
     );
-  const open = (entry: Listing["items"][number]) => {
+  async function show(id: string, next: Page, listing: Listing) {
+    const record = await readSubmission(id, sessionSignal);
+    if (restorePending.current || sessionSignal?.aborted) return;
+    const opened = await markSubmissionRead(record, sessionSignal);
+    if (restorePending.current || sessionSignal?.aborted) return;
+    if (next.status === "unread") sequence.leave(id);
+    navigate(next, false, id);
+    setPage(next);
+    setData({
+      ...listing,
+      unread: !record.read && !record.archived ? Math.max(0, listing.unread - 1) : listing.unread,
+      items: listing.items.map((row) => (row.id === id ? { ...row, read: true } : row)),
+    });
+    setItem(opened);
+  }
+  const open = (entry: Entry) => {
     if (directory) return openContact(entry.id);
     if (entry.id === item?.id) return;
-    void run(async () => {
-      const record = await readSubmission(entry.id, sessionSignal);
-      const opened = await markSubmissionRead(record, sessionSignal);
-      setData({
-        ...data,
-        unread: !record.read && !record.archived ? Math.max(0, data.unread - 1) : data.unread,
-        items: data.items.map((row) => (row.id === entry.id ? { ...row, read: true } : row)),
-      });
-      navigate(page, false, opened.id);
-      setItem(opened);
-    });
+    sequence.reset();
+    sequence.remember(page.number, data.items, !!data.next);
+    void run(() => show(entry.id, page, data));
   };
-  const position = data.items.findIndex((entry) => entry.id === item?.id);
+  const current = sequence.get(page.number);
+  const position = current?.ids.indexOf(item?.id ?? "") ?? -1;
   function step(direction: -1 | 1) {
-    if (position < 0 || !item || busy) return;
-    const adjacent = data!.items[position + direction];
-    if (adjacent) return open(adjacent);
-    if (direction === 1 ? !data!.next : page.number <= 1) return;
+    if (position < 0 || !item || busy || !current || !data) return;
+    const listing = data;
     void run(async () => {
-      const next = {
-        ...page,
-        number: page.number + direction,
-        before: direction === 1 ? (data!.next ?? undefined) : undefined,
-      };
-      const result = await entries(next, sessionSignal);
+      const adjacent = current.ids[position + direction];
+      if (adjacent) return show(adjacent, page, listing);
+      const next = { ...page, number: page.number + direction, before: undefined };
+      if (next.number < 1 || (direction === 1 && !current.more)) return;
+      const cached = sequence.get(next.number);
+      const target = cached?.ids.at(direction === 1 ? 0 : -1);
+      if (target) return show(target, next, listing);
+      const result = await entries(
+        next,
+        sessionSignal,
+        sequence.offset(next.number, next.pageSize),
+      );
+      if (restorePending.current || sessionSignal?.aborted) return;
       const entry = result.items.at(direction === 1 ? 0 : -1);
-      if (!entry) return;
-      const record = await readSubmission(entry.id, sessionSignal);
-      const opened = await markSubmissionRead(record, sessionSignal);
-      if (sessionSignal?.aborted || restorePending.current) return;
-      navigate(next, false, opened.id);
-      setPage(next);
-      setData({
-        ...result,
-        unread: !record.read && !record.archived ? Math.max(0, result.unread - 1) : result.unread,
-        items: result.items.map((row) => (row.id === opened.id ? { ...row, read: true } : row)),
-      });
-      setItem(opened);
+      if (!entry) {
+        if (direction === 1) current.more = false;
+        setError(
+          t(
+            "The list changed. Return to the inbox to refresh.",
+            "Lista zmieniła się. Wróć do skrzynki, aby ją odświeżyć.",
+          ),
+        );
+        return;
+      }
+      sequence.remember(next.number, result.items, !!result.next);
+      await show(entry.id, next, result);
     });
   }
   function mutate(entry: Entry, action: Mutation["action"]) {
     void run(async () => {
       await change({ id: entry.id, action });
       if (sessionSignal?.aborted || restorePending.current) return;
+      if (
+        (page.status === "awaiting" && action === "contacted") ||
+        (page.status === "flagged" && action === "unflag")
+      )
+        sequence.leave(entry.id);
       if (action === "archive" && !entry.archived) setArchived(entry.id);
       else if (archived === entry.id) setArchived(undefined);
       if ((action === "flag" || action === "unflag") && item) {
@@ -551,7 +596,7 @@ function Inbox({
               position > 0 || (position === 0 && page.number > 1) ? () => step(-1) : undefined
             }
             next={
-              position >= 0 && (position < data.items.length - 1 || data.next)
+              position >= 0 && (position < (current?.ids.length ?? 0) - 1 || current?.more)
                 ? () => step(1)
                 : undefined
             }
