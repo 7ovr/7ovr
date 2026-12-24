@@ -1,5 +1,6 @@
 "use client";
-import { notifyCmsSignOut } from "@7ovr/ui/cms-session";
+import { SessionBoundary, useSessionSignal } from "@7ovr/ui/session-boundary";
+import { notifySignOut } from "@7ovr/ui/cms-session";
 import type { AdminBrand } from "@7ovr/ui/brand";
 import { maxPasswordLength } from "@7ovr/core/limits";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -56,11 +57,21 @@ export interface AdminProps {
 
 export { FolderLinks, InboxLink } from "@/admin/navigation";
 export function Admin({ defaultLanguage = "en", ...props }: AdminProps = {}) {
-  const [mode, setMode] = useState<Listing["auth"]>("crm");
-  const { language, changeLanguage, themeKey } = useAdminPreferences(mode, defaultLanguage);
+  const [mode, setMode] = useState<Listing["auth"]>();
+  const { language, changeLanguage, themeKey } = useAdminPreferences(
+    mode ?? "crm",
+    defaultLanguage,
+  );
   return (
     <AdminProvider lang={language} storageKey={themeKey}>
-      <Inbox {...props} mode={mode} setMode={setMode} changeInterfaceLanguage={changeLanguage} />
+      <SessionBoundary owner={mode}>
+        <Inbox
+          {...props}
+          mode={mode ?? "crm"}
+          setMode={setMode}
+          changeInterfaceLanguage={changeLanguage}
+        />
+      </SessionBoundary>
     </AdminProvider>
   );
 }
@@ -86,6 +97,9 @@ function Inbox({
   const [item, setItem] = useState<Detail>();
   const [deleting, setDeleting] = useState<DeleteTarget>();
 
+  const sessionSignal = useSessionSignal();
+  const [expired, setExpired] = useState(false);
+  const [failure, setFailure] = useState<"password" | "session">();
   const [login, setLogin] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -94,6 +108,7 @@ function Inbox({
   const heading = useRef<HTMLElement>(null);
 
   function clear() {
+    if (data) setExpired(true);
     setLogin(true);
     setData(undefined);
     setItem(undefined);
@@ -101,17 +116,17 @@ function Inbox({
     setDeleting(undefined);
   }
   async function run(task: () => Promise<void>) {
-    if (pending.current) return;
+    if (sessionSignal?.aborted || pending.current) return;
     pending.current = true;
     setBusy(true);
     setError("");
     try {
       await task();
     } catch (reason) {
+      if (sessionSignal?.aborted) return;
       if (reason instanceof RequestError && reason.status === 401) {
         if (!login) setMode(reason.auth);
         clear();
-        if (login) setError(t("Incorrect password.", "Nieprawidłowe hasło."));
       } else if (reason instanceof RequestError && reason.status === 409)
         setError(
           t(
@@ -138,12 +153,12 @@ function Inbox({
       setBusy(false);
       if (restorePending.current) {
         restorePending.current = false;
-        void run(restore);
+        void latest.current.run(latest.current.restore);
       }
     }
   }
   function navigate(next: Page, replace: boolean, submission?: string) {
-    if (restorePending.current) return;
+    if (sessionSignal?.aborted || restorePending.current) return;
     const url = pageUrl(
       new URL(window.location.href),
       searchInUrl ? next : { ...next, search: "" },
@@ -162,7 +177,7 @@ function Inbox({
     } = readLocation(new URL(window.location.href), basePath);
     if (contact) {
       try {
-        next.contact = await resolveContact(contact);
+        next.contact = await resolveContact(contact, sessionSignal);
       } catch (reason) {
         if (!(reason instanceof RequestError && reason.status === 404)) throw reason;
         await load({ ...initial, folder: "contacts", status: "all" });
@@ -172,9 +187,9 @@ function Inbox({
     let opened: Detail | undefined;
     if (submission) {
       try {
-        const record = await readSubmission(submission);
+        const record = await readSubmission(submission, sessionSignal);
         if (next.contact ? record.senderEmail === next.contact.email : next.folder === "inbox")
-          opened = await markSubmissionRead(record);
+          opened = await markSubmissionRead(record, sessionSignal);
       } catch (reason) {
         if (!(reason instanceof RequestError && reason.status === 404)) throw reason;
       }
@@ -187,33 +202,33 @@ function Inbox({
     }
   }
   async function load(next: Page, replace = true, opened?: Detail) {
-    const result = await entries(next);
+    const result = await entries(next, sessionSignal);
     if (!result.items.length && next.number > 1) {
       await load({ ...next, ...firstPage }, replace, opened);
       return;
     }
-    if (restorePending.current) return;
+    if (sessionSignal?.aborted || restorePending.current) return;
     navigate(next, replace, opened?.id);
     setData(result);
     setPage(next);
     setMode(result.auth);
     setItem(opened);
+    setExpired(false);
     setLogin(false);
   }
+  const latest = useRef({ run, restore });
+  useEffect(() => {
+    latest.current = { run, restore };
+  });
   useEffect(() => {
     void run(restore);
     function onPop() {
       setDeleting(undefined);
       if (pending.current) restorePending.current = true;
-      else void run(restore);
+      else void latest.current.run(latest.current.restore);
     }
     window.addEventListener("popstate", onPop);
-    function onReturn(event: PageTransitionEvent) {
-      if (event.persisted) window.location.reload();
-    }
-    window.addEventListener("pageshow", onReturn);
     return () => {
-      window.removeEventListener("pageshow", onReturn);
       window.removeEventListener("popstate", onPop);
     };
   }, []);
@@ -241,13 +256,26 @@ function Inbox({
         brand={brand}
         passwordId="crm-password"
         maxLength={maxPasswordLength}
+        expired={expired}
+        failure={failure}
         error={error}
         busy={busy}
         changeInterfaceLanguage={changeInterfaceLanguage}
         onSubmit={(password) =>
           void run(async () => {
-            await signIn(mode, password);
-            await restore();
+            setFailure(undefined);
+            let accepted = false;
+            try {
+              await signIn(mode, password);
+              accepted = true;
+              await restore();
+            } catch (reason) {
+              if (reason instanceof RequestError && reason.status === 401) {
+                setFailure(accepted ? "session" : "password");
+                return;
+              }
+              throw reason;
+            }
           })
         }
       />
@@ -278,14 +306,14 @@ function Inbox({
   });
   const openContact = (id: string) =>
     void run(async () =>
-      load({ ...folderPage("contacts"), contact: await resolveContact(id) }, false),
+      load({ ...folderPage("contacts"), contact: await resolveContact(id, sessionSignal) }, false),
     );
   const open = (entry: Listing["items"][number]) => {
     if (directory) return openContact(entry.id);
     if (entry.id === item?.id) return;
     void run(async () => {
-      const record = await readSubmission(entry.id);
-      const opened = await markSubmissionRead(record);
+      const record = await readSubmission(entry.id, sessionSignal);
+      const opened = await markSubmissionRead(record, sessionSignal);
       setData({
         ...data,
         unread: !record.read && !record.archived ? Math.max(0, data.unread - 1) : data.unread,
@@ -299,14 +327,14 @@ function Inbox({
     void run(async () => {
       await change({ id: entry.id, action });
       if (action === "hold" || action === "release" || action === "contacted") {
-        setItem(await readSubmission(entry.id));
+        setItem(await readSubmission(entry.id, sessionSignal));
         return;
       }
       if (page.contact && action === "delete") {
         await load(
           page.contact.id === entry.id
             ? rootPage
-            : { ...page, contact: await resolveContact(page.contact.id) },
+            : { ...page, contact: await resolveContact(page.contact.id, sessionSignal) },
         );
       } else await load(page);
     });
@@ -414,9 +442,9 @@ function Inbox({
               onSignOut={() =>
                 void run(async () => {
                   await signOut(mode);
-                  if (mode === "cms") notifyCmsSignOut();
                   navigate(initial, true);
                   clear();
+                  notifySignOut(mode);
                 })
               }
             />
@@ -480,7 +508,9 @@ function Inbox({
                   load({
                     ...page,
                     ...firstPage,
-                    contact: page.contact ? await resolveContact(page.contact.id) : undefined,
+                    contact: page.contact
+                      ? await resolveContact(page.contact.id, sessionSignal)
+                      : undefined,
                   }),
                 )
               }

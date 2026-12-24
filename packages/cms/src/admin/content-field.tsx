@@ -1,3 +1,4 @@
+import { useSessionSignal } from "@7ovr/ui/session-boundary";
 import { responses } from "@/admin/responses";
 import { useAdminLanguage } from "@/admin/i18n";
 import { InlineCopy } from "@/admin/inline-copy";
@@ -143,13 +144,16 @@ export function TextInput({
 
 export function ImagePreview({ image, className }: { image: ImageValue; className?: string }) {
   const { t } = useAdminLanguage();
+  const signal = useSessionSignal();
   const [source, setSource] = useState<{ url: string; srcSet?: string | undefined }>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
     setSource(undefined);
     setFailed(false);
-    api(responses.media, endpoint + "?view=media&id=" + encodeURIComponent(image.id))
+    api(responses.media, endpoint + "?view=media&id=" + encodeURIComponent(image.id), {
+      signal: signal ?? null,
+    })
       .then((media) => {
         if (active) setSource(media);
       })
@@ -159,7 +163,7 @@ export function ImagePreview({ image, className }: { image: ImageValue; classNam
     return () => {
       active = false;
     };
-  }, [image.id]);
+  }, [image.id, signal]);
   if (failed)
     return (
       <StatePanel

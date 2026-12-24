@@ -38,3 +38,33 @@ test("failed sign-in points to one destructive alert without exposing markup", (
   assert.match(markup, /data-slot="alert-description"[^>]*>Try &lt;again&gt;</);
   assert.match(markup, /role="alert"[^>]*><svg[^>]*aria-hidden="true"/);
 });
+
+test("expiry is a localized status and only password validation marks the field invalid", () => {
+  for (const [lang, notice] of [
+    ["en", "Your session ended"],
+    ["pl", "Sesja zakończyła się"],
+  ]) {
+    const render = (props) =>
+      renderToStaticMarkup(
+        element(
+          AdminProvider,
+          { lang },
+          element(SignIn, { passwordId: "login", error: "", ...props }),
+        ),
+      );
+    const expired = render({ expired: true });
+    assert.ok(expired.includes(notice));
+    assert.match(expired, /role="status"/);
+    assert.match(expired, /aria-describedby="login-notice"/);
+    assert.doesNotMatch(expired, /aria-invalid=|role="alert"/);
+    const network = render({ error: "Offline", expired: true });
+    assert.match(network, /role="alert"/);
+    assert.doesNotMatch(network, /aria-invalid=/);
+    const missing = render({ failure: "session", expired: true });
+    assert.match(missing, /role="alert"/);
+    assert.ok(missing.includes(lang === "pl" ? "pliki cookie" : "cookies are allowed"));
+    assert.doesNotMatch(missing, /aria-invalid=|role="status"/);
+    const wrong = render({ failure: "password" });
+    assert.match(wrong, /aria-invalid="true"/);
+  }
+});

@@ -2,7 +2,7 @@
 
 Branch from `develop` and target it with pull requests. When ready to release, open a pull request from `develop` to `master`.
 
-Use Node.js 26 and pnpm 12.5.1 at the workspace root. Run `pnpm install --frozen-lockfile`, then `pnpm hooks:install`. Set `CMS_TEST_DATABASE_URL` to a disposable PostgreSQL database and run `pnpm test`. Tests that need PostgreSQL skip locally when the variable is missing.
+Use Node.js 26 and pnpm 12.30.1 at the workspace root. Run `pnpm install --frozen-lockfile`, then `pnpm hooks:install`. Set `CMS_TEST_DATABASE_URL` to a disposable PostgreSQL database and run `pnpm test`. Tests that need PostgreSQL skip locally when the variable is missing.
 
 ## Workspace checks
 

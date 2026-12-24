@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useSessionSignal } from "@7ovr/ui/session-boundary";
 import { DownloadIcon } from "lucide-react";
 import { Button } from "@7ovr/ui/button";
 import {
@@ -92,6 +93,7 @@ function ExportForm({ page, forms, status, onExpired, close }: Props & { close: 
   const [delimiter, setDelimiter] = useState(",");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const lifetime = useSessionSignal();
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
   const selected = eligible.find((f) => f.name === form);
@@ -122,10 +124,13 @@ function ExportForm({ page, forms, status, onExpired, close }: Props & { close: 
         ...(page.form && { form: page.form }),
         ...(consent && { form, field, email: source }),
       });
-      await downloadCsv(options, abort.signal);
+      await downloadCsv(
+        options,
+        lifetime ? AbortSignal.any([lifetime, abort.signal]) : abort.signal,
+      );
       if (!abort.signal.aborted) close();
     } catch (reason) {
-      if (abort.signal.aborted) return;
+      if (lifetime?.aborted || abort.signal.aborted) return;
       const code = reason instanceof RequestError ? reason.status : 0;
       if (code === 401) return onExpired();
       const messages: Record<number, string> = {
@@ -284,7 +289,7 @@ export function ExportDialog({ disabled, ...props }: Props & { disabled: boolean
           <Button
             data-grow=""
             variant="secondary"
-            className="max-[380px]:size-11"
+            className="max-[380px]:w-[var(--list-height)]"
             title={t("Export CSV", "Eksport CSV")}
             disabled={disabled}
           />

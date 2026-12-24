@@ -1,4 +1,5 @@
 "use client";
+import { useSessionSignal } from "@7ovr/ui/session-boundary";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   BellIcon,
@@ -41,6 +42,7 @@ const statusColor = {
 };
 
 export function useNotificationControls(available: boolean, inbox: boolean) {
+  const signal = useSessionSignal();
   const t = useCopy();
   const bell = useRef<HTMLButtonElement>(null);
   const [off, setOff] = useState(false);
@@ -48,7 +50,7 @@ export function useNotificationControls(available: boolean, inbox: boolean) {
 
   useEffect(() => {
     if (!available || !inbox) return;
-    const check = notifications();
+    const check = notifications(undefined, signal);
     pending.current = check;
     void check
       .catch(() => undefined)
@@ -61,7 +63,7 @@ export function useNotificationControls(available: boolean, inbox: boolean) {
       pending.current = null;
       setOff(false);
     };
-  }, [available, inbox]);
+  }, [available, inbox, signal]);
 
   function showStatus(status: AlertSettings["status"] | undefined) {
     // A settings read or write supersedes the earlier background check.
@@ -105,6 +107,7 @@ function NotificationSettings({
   ref: React.RefObject<HTMLButtonElement | null>;
   onStatus: (status: AlertSettings["status"] | undefined) => void;
 }) {
+  const signal = useSessionSignal();
   const t = useCopy();
   const statusId = useId();
   const [value, setValue] = useState<AlertSettings>();
@@ -118,6 +121,7 @@ function NotificationSettings({
     try {
       const settings = await notifications(
         current ? { action: "setOwnerAlerts", enabled, revision: current.revision } : undefined,
+        signal,
       );
       setValue(settings);
       onStatus(settings.status);

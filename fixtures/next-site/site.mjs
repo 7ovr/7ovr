@@ -3,7 +3,7 @@ import { defineConfig } from "@7ovr/cms";
 export const site = defineConfig({
   locales: ["pl", "en"],
   defaultLocale: "pl",
-  reservedPaths: ["/blog", "/cms-preview"],
+  reservedPaths: ["/blog", "/cms-preview", "/privacy"],
   posts: {
     note: {
       title: { type: "text", localized: true, required: true },

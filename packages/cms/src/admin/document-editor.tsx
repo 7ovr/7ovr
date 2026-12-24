@@ -1,4 +1,5 @@
 ﻿"use client";
+import { useSessionSignal } from "@7ovr/ui/session-boundary";
 import { Checkbox } from "@7ovr/ui/checkbox";
 import { recoveryFields } from "@/admin/recovery";
 import type { SavedDraft } from "@/admin/collection-index";
@@ -255,6 +256,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
 }
 
 function ScopeEditor(props: ScopeEditorProps) {
+  const lifetime = useSessionSignal();
   const { t, uiLanguage } = useAdminLanguage();
   const { row, site, fields, locale, view, setView } = props;
   const language = languageName(locale, uiLanguage);
@@ -301,9 +303,13 @@ function ScopeEditor(props: ScopeEditorProps) {
     let active = true;
     setDraftError("");
     Promise.all([
-      api(responses.draft, endpoint + "?view=draft&" + queryFor("local")),
+      api(responses.draft, endpoint + "?view=draft&" + queryFor("local"), {
+        signal: lifetime ?? null,
+      }),
       hasShared
-        ? api(responses.draft, endpoint + "?view=draft&" + queryFor("shared"))
+        ? api(responses.draft, endpoint + "?view=draft&" + queryFor("shared"), {
+            signal: lifetime ?? null,
+          })
         : Promise.resolve(null),
     ])
       .then(([local, shared]) => {
@@ -338,7 +344,9 @@ function ScopeEditor(props: ScopeEditorProps) {
     let active = true;
     setTabError("");
     setHistory(null);
-    api(responses.history, endpoint + "?view=history&" + queryFor(historyScope))
+    api(responses.history, endpoint + "?view=history&" + queryFor(historyScope), {
+      signal: lifetime ?? null,
+    })
       .then((items) => active && setHistory(items))
       .catch((error) => {
         if (!active) return;
@@ -355,7 +363,9 @@ function ScopeEditor(props: ScopeEditorProps) {
     let active = true;
     setTabError("");
     setSnapshot(undefined);
-    api(responses.preview, endpoint + "?view=preview&" + queryFor("local"))
+    api(responses.preview, endpoint + "?view=preview&" + queryFor("local"), {
+      signal: lifetime ?? null,
+    })
       .then((value) => active && setSnapshot(value))
       .catch((error) => {
         if (!active) return;
@@ -514,6 +524,7 @@ function ScopeEditor(props: ScopeEditorProps) {
   async function persist(current: Drafts, pendingEmptyLocal = false) {
     let next = current;
     for (const key of ["shared", "local"] as const) {
+      lifetime?.throwIfAborted();
       const draft = next[key];
       if (!draft) continue;
       const firstHostPublication =
@@ -527,6 +538,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         revision: draft.revision,
         snapshot: { content: draft.content, path: key === "local" ? draft.path : null },
       });
+      lifetime?.throwIfAborted();
       const revision = typeof result === "number" ? result : result.revision;
       const stored = { ...draft, revision };
       props.onDraftSaved(
@@ -666,7 +678,8 @@ function ScopeEditor(props: ScopeEditorProps) {
     const action = () =>
       void run("refresh", async () => {
         setRestoreError("");
-        const signal = AbortSignal.timeout(draftReadTimeout);
+        const deadline = AbortSignal.timeout(draftReadTimeout);
+        const signal = lifetime ? AbortSignal.any([lifetime, deadline]) : deadline;
         const loadScope = async (scope: ScopeKey) => {
           if (!baseline[scope]) return null;
           const remote = await api(responses.draft, endpoint + "?view=draft&" + queryFor(scope), {

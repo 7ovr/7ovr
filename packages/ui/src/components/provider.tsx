@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 
+export const SessionMask = createContext(false);
 export type AdminLanguage = "en" | "pl";
 
 export type AdminNamespace = "cms" | "crm" | "analytics";
@@ -126,5 +127,10 @@ export function useAdminUI() {
 
 export function usePortalProps() {
   const { lang, theme } = useAdminUI();
-  return { className: "ovr-portal", lang, "data-ovr-theme": theme };
+  const masked = useContext(SessionMask);
+  return {
+    className: masked ? "ovr-portal ovr-masked" : "ovr-portal",
+    lang,
+    "data-ovr-theme": theme,
+  };
 }

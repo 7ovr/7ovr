@@ -24,3 +24,64 @@ test("sign-out still broadcasts if storage is blocked", async (t) => {
   notifyCmsSignOut();
   await promise;
 });
+
+test("sign-out only reaches the matching owner and preserves independent CMS recovery", async (t) => {
+  const { notifySignOut, onSignOut } = await import("@7ovr/ui/cms-session");
+  const { promise, resolve } = Promise.withResolvers();
+  let unrelated = 0;
+  sessionStorage.setItem(recoverySlot, "copy");
+  t.after(() => sessionStorage.removeItem(recoverySlot));
+  t.after(onSignOut("cms", () => unrelated++));
+  t.after(onSignOut("analytics", () => unrelated++));
+  t.after(onSignOut("crm", resolve));
+  notifySignOut("crm");
+  await promise;
+  assert.equal(unrelated, 0);
+  assert.equal(sessionStorage.getItem(recoverySlot), "copy");
+});
+
+test("returning tabs notice a missed storage broadcast exactly once", async (t) => {
+  const { onSignOut } = await import("@7ovr/ui/cms-session");
+  const target = new EventTarget();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const data = new Map();
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: (key) => data.get(key) ?? null },
+  });
+  globalThis.window = target;
+  globalThis.document = Object.assign(new EventTarget(), { visibilityState: "hidden" });
+  t.after(() => {
+    delete globalThis.window;
+    delete globalThis.document;
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  });
+  let calls = 0;
+  let checks = 0;
+  const stop = onSignOut(
+    "analytics",
+    () => calls++,
+    async () => {
+      checks++;
+      return true;
+    },
+  );
+  try {
+    data.set("7ovr:analytics:sign-out", "new");
+    target.dispatchEvent(new Event("focus"));
+    assert.equal(calls, 0);
+    document.visibilityState = "visible";
+    document.dispatchEvent(new Event("visibilitychange"));
+    target.dispatchEvent(new Event("focus"));
+    assert.equal(calls, 1);
+    data.clear();
+    target.dispatchEvent(new Event("focus"));
+    await Promise.resolve();
+    target.dispatchEvent(new Event("focus"));
+    assert.equal(checks, 1);
+    assert.equal(calls, 1);
+  } finally {
+    stop();
+  }
+});

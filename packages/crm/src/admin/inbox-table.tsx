@@ -303,7 +303,7 @@ export function InboxTable({
           />
         }
       />
-      <div className="min-w-0 lg:border-y">
+      <div className="min-w-0 @min-[47rem]/document-list:border-y">
         <ListTable data-collection={directory ? "contacts" : "submissions"} className="table-fixed">
           <colgroup>
             {!directory && <col className="w-1/5" />}
@@ -430,7 +430,7 @@ export function InboxTable({
                         {entry.contactName &&
                           entry.senderEmail &&
                           entry.contactName !== entry.senderEmail && (
-                            <span className="font-normal text-muted-foreground max-lg:mt-0.5 max-lg:block max-lg:text-[0.8125rem]">
+                            <span className="font-normal text-muted-foreground @max-[47rem]/document-list:mt-0.5 @max-[47rem]/document-list:block @max-[47rem]/document-list:text-[0.8125rem]">
                               {" "}
                               (<bdi>{entry.senderEmail}</bdi>)
                             </span>

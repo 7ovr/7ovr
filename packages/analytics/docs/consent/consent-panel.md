@@ -1,5 +1,7 @@
 # Consent Panel
 
+Use a working, localized policy URL on your site. The example uses `/privacy` in Polish and `/privacy/en` in English. Replace its example wording with the site's actual practices. When supplying custom buttons, keep both choices equally prominent, keyboard accessible and at least 44 CSS pixels tall. Test the policy link and consent withdrawal in each language.
+
 The panel asks for permission before any visit is counted. It renders nothing on the server and appears after hydration only when the visitor has not decided, the decision has expired or the visitor reopens it. Public pages never wait for it.
 
 ## Show the Panel

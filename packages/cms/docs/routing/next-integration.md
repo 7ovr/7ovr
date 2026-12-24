@@ -256,3 +256,14 @@ The editor labels pages by title. Use `<Admin pageNames="path" />` to label them
 ## Search privacy
 
 Admin searches stay in memory and clear on reload. Image search uses an authenticated POST body. Other list filters still appear in the URL. You can explicitly use `<Admin searchInUrl />` for shareable document searches. The resulting `q` value can appear in history, logs and analytics. Avoid this setting on sites that handle sensitive information. Set `Referrer-Policy: no-referrer` on all admin pages and exclude them from analytics.
+
+## Protect Admin and Preview Pages
+
+Apply these response headers at the host or in the existing Next.js configuration. Adapt the paths for a custom mount. Merge the frame directives with any existing content security policy. The CMS preview needs to appear in an iframe on the same origin. Do not send the admin framing restriction on the preview route.
+
+| Route                 | Content-Security-Policy  | X-Frame-Options |
+| --------------------- | ------------------------ | --------------- |
+| `/admin/:path*`       | `frame-ancestors 'none'` | `DENY`          |
+| `/cms-preview/:path*` | `frame-ancestors 'self'` | `SAMEORIGIN`    |
+
+Set `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff` on both. Cover the base paths and localized rewrites. On staging, check the final response after proxy and CDN processing. Confirm HTTPS and Secure cookies, a signed-out preview returning 404 and no shared caching of private responses. Verify host-wide HTTPS coverage before enabling HSTS. Review trusted proxy addresses, production log redaction, backups, retention jobs and emergency revocation separately.

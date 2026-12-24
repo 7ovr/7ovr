@@ -47,6 +47,12 @@ For the `inbox` namespace, pass each request to the returned `handler` and forwa
 
 Call `await auth.authorize(request, "GET")` before reading private data and `await auth.authorize(request, "POST")` before applying a change. The product decides which operations the administrator can perform. See [Request Guards](../security/request-guards.md) for error handling.
 
+## Sign-Out Across Tabs
+
+Keep the GET and POST handlers available for the product that owns the sign-in. Update the shared UI and all mounted admin panels together. An explicit sign-out resets panels sharing the same authentication namespace. The browser sends a random sign-out marker across tabs and retains the most recent marker per namespace in local storage. It contains no content or credentials. With storage blocked, the panel uses the owner's session endpoint to check the session on return. During normal editing an expired session prompts the editor to sign in again. If storage is blocked and a return check finds a missing or different session, the panel discards pending edits because it cannot distinguish expiry from explicit sign-out. Save before explicit sign-out.
+
+Server authorization is required for every private read and mutation, even when browser notifications work. On shared equipment, close the admin tabs before handing over the device.
+
 The password endpoint allows 60 checks per namespace per minute. A trusted address adds a limit of 10 per IPv4 address or IPv6 /64 per minute. Core uses the Vercel address by default on Vercel. For another trusted proxy, pass `clientAddress(request)` to `createAdminAuth`. Return a verified address or `undefined`. A custom resolver takes precedence over platform detection. Returning `undefined` applies only the site budget. A malformed address or thrown exception from your resolver returns HTTP 503. Set `traffic.loginsPerMinute` and `traffic.clientLoginsPerMinute` to customize the budgets. Authentication bodies are limited to 16 KiB.
 
 ## Sharing authorization

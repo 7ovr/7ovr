@@ -120,7 +120,7 @@ export function pageUrl(
   return url;
 }
 
-export async function resolveContact(id: string) {
+export async function resolveContact(id: string, signal?: AbortSignal) {
   const profile = z.object({
     email: z.string(),
     name: z.string().nullable(),
@@ -131,7 +131,9 @@ export async function resolveContact(id: string) {
   });
   return {
     id,
-    ...profile.parse(await request(endpoint + "?view=contact&id=" + encodeURIComponent(id))),
+    ...profile.parse(
+      await request(endpoint + "?view=contact&id=" + encodeURIComponent(id), undefined, signal),
+    ),
   };
 }
 
@@ -154,8 +156,11 @@ async function request(
     | Search
     | { password: string }
     | Record<string, never>,
+  signal?: AbortSignal,
 ): Promise<unknown> {
+  signal?.throwIfAborted();
   const response = await fetch(url, {
+    ...(signal && { signal }),
     cache: "no-store",
     referrerPolicy: "no-referrer",
     redirect: "error",
@@ -168,6 +173,7 @@ async function request(
       : {}),
   });
   const result: unknown = await response.json().catch(() => null);
+  signal?.throwIfAborted();
   if (!response.ok) {
     const cms =
       typeof result === "object" && result !== null && "auth" in result && result.auth === "cms";
@@ -204,11 +210,11 @@ export async function downloadCsv(options: ExportOptions, signal: AbortSignal) {
   }
 }
 
-export async function notifications(input?: SetOwnerAlerts) {
-  return alertSettings.parse(await request(endpoint + "?view=notifications", input));
+export async function notifications(input?: SetOwnerAlerts, signal?: AbortSignal) {
+  return alertSettings.parse(await request(endpoint + "?view=notifications", input, signal));
 }
 
-export async function entries(page: Page) {
+export async function entries(page: Page, signal?: AbortSignal) {
   const params = new URLSearchParams({
     folder: page.folder === "contacts" ? "contacts" : page.status,
     pageSize: String(page.pageSize),
@@ -228,25 +234,27 @@ export async function entries(page: Page) {
     await request(
       endpoint + "?" + params,
       page.search ? { action: "search", query: page.search } : undefined,
+      signal,
     ),
   );
 }
 
-export async function fetchUnread() {
-  return unreadCount.parse(await request(endpoint + "?view=unread")).unread;
+export async function fetchUnread(signal?: AbortSignal) {
+  return unreadCount.parse(await request(endpoint + "?view=unread", undefined, signal)).unread;
 }
 
 export function change(command: Mutation | DeleteContact) {
   return request(endpoint, command);
 }
 
-export async function readSubmission(id: string) {
-  return detail.parse(await request(endpoint + "?id=" + encodeURIComponent(id)));
+export async function readSubmission(id: string, signal?: AbortSignal) {
+  return detail.parse(await request(endpoint + "?id=" + encodeURIComponent(id), undefined, signal));
 }
 
-export async function markSubmissionRead(record: Detail): Promise<Detail> {
+export async function markSubmissionRead(record: Detail, signal?: AbortSignal): Promise<Detail> {
+  signal?.throwIfAborted();
   if (record.read) return record;
-  await change({ id: record.id, action: "read" });
+  await request(endpoint, { id: record.id, action: "read" }, signal);
   return { ...record, read: true };
 }
 

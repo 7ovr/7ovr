@@ -1,5 +1,7 @@
+import type { AdminNamespace } from "@/components/provider";
+
 export const recoverySlot = "7ovr:cms:recovery:v1";
-const signOut = "7ovr:cms:sign-out";
+const key = (owner: AdminNamespace) => "7ovr:" + owner + ":sign-out";
 
 export function clearRecovery() {
   try {
@@ -9,36 +11,84 @@ export function clearRecovery() {
   }
 }
 
-export function notifyCmsSignOut() {
-  clearRecovery();
+function stamp(name: string) {
   try {
-    const channel = new BroadcastChannel(signOut);
-    channel.postMessage(signOut);
-    channel.close();
+    return localStorage.getItem(name);
   } catch {
-    try {
-      localStorage.setItem(signOut, "1");
-      localStorage.removeItem(signOut);
-    } catch {
-      return;
-    }
+    return undefined;
   }
 }
 
-export function onCmsSignOut(reset: () => void) {
-  const receive = () => {
+export function hasSignOutStorage(owner: AdminNamespace) {
+  return stamp(key(owner)) !== undefined;
+}
+
+export function notifySignOut(owner: AdminNamespace) {
+  if (owner === "cms") clearRecovery();
+  const name = key(owner);
+  const event = crypto.randomUUID();
+  try {
+    localStorage.setItem(name, event);
+  } catch {}
+  try {
+    const channel = new BroadcastChannel(name);
+    channel.postMessage(event);
+    channel.close();
+  } catch {}
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(name, { detail: event }));
+}
+
+export function onSignOut(
+  owner: AdminNamespace,
+  reset: () => void,
+  verify?: () => Promise<boolean>,
+) {
+  const name = key(owner);
+  let seen = stamp(name);
+  let channel: BroadcastChannel | undefined;
+  function receive(value: unknown) {
+    if (typeof value !== "string" || !value || value === seen) return;
+    seen = value;
+    reset();
+  }
+  try {
+    channel = new BroadcastChannel(name);
+    channel.onmessage = (event) => receive(event.data);
+  } catch {}
+  const storage = (event: StorageEvent) => {
+    if (event.key === name) receive(event.newValue);
+  };
+  const local = (event: Event) => receive((event as CustomEvent).detail);
+  const check = () => {
+    if (document.visibilityState === "hidden") return;
+    const latest = stamp(name);
+    if (latest && latest !== seen) receive(latest);
+    else if (latest === undefined || latest !== seen) {
+      const prior = seen;
+      void verify?.().then((valid) => {
+        if (valid && latest === null && seen === prior) seen = null;
+      });
+    }
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("storage", storage);
+    window.addEventListener(name, local);
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+  }
+  return () => {
+    channel?.close();
+    if (typeof window === "undefined") return;
+    window.removeEventListener("storage", storage);
+    window.removeEventListener(name, local);
+    window.removeEventListener("focus", check);
+    document.removeEventListener("visibilitychange", check);
+  };
+}
+
+export const notifyCmsSignOut = () => notifySignOut("cms");
+export const onCmsSignOut = (reset: () => void) =>
+  onSignOut("cms", () => {
     clearRecovery();
     reset();
-  };
-  try {
-    const channel = new BroadcastChannel(signOut);
-    channel.onmessage = receive;
-    return () => channel.close();
-  } catch {
-    const listener = (event: StorageEvent) => {
-      if (event.key === signOut && event.newValue) receive();
-    };
-    window.addEventListener("storage", listener);
-    return () => window.removeEventListener("storage", listener);
-  }
-}
+  });

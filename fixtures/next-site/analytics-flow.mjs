@@ -50,6 +50,21 @@ export async function checkAnalytics(origin, password, screenshots, history) {
     assert.equal(await panel.locator("h2 svg").count(), 1);
     assert.equal(await panel.locator(".ovr-consent-active").count(), 0);
     assert.equal(await panel.locator("a.privacy-link").count(), 1);
+    async function checkPolicy(region, href, heading) {
+      assert.equal(await region.locator("a.privacy-link").getAttribute("href"), href);
+      const response = await context.request.get(origin + href);
+      assert.equal(response.status(), 200);
+      assert.ok((await response.text()).includes(heading));
+      assert.ok(
+        await region
+          .locator("button.choice")
+          .evaluateAll(
+            (buttons) =>
+              buttons.length === 2 && buttons.every((button) => button.offsetHeight >= 44),
+          ),
+      );
+    }
+    await checkPolicy(panel, "/privacy", "Polityka prywatności");
     assert.equal(await panel.locator("button.choice").count(), 2);
     await settings.click();
     await panel.getByRole("button", { name: "Zamknij" }).waitFor();
@@ -150,8 +165,18 @@ export async function checkAnalytics(origin, password, screenshots, history) {
     await page.keyboard.press("Escape");
     await panel.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Ustawienia statystyk" }).click();
-    await decline.click();
-    await page.waitForTimeout(300);
+    const [withdrawal] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url().endsWith("/api/analytics/consent") &&
+          response.request().method() === "DELETE",
+      ),
+      decline.click(),
+    ]);
+    assert.ok(withdrawal.ok());
+    await page.waitForFunction(
+      () => JSON.parse(localStorage.getItem("7ovr-analytics-consent"))?.pending === false,
+    );
     assert.deepEqual(consent, ["POST", "DELETE"]);
     assert.equal(
       (await context.cookies()).some((cookie) => cookie.name === "7ovr-analytics"),
@@ -165,7 +190,7 @@ export async function checkAnalytics(origin, password, screenshots, history) {
     await page.getByRole("button", { name: "Analytics settings" }).click();
     const english = page.getByRole("region", { name: "Visit statistics" });
     await english.locator("article[data-card] h2[data-heading]").waitFor();
-    assert.equal(await english.locator("p[data-copy] a").getAttribute("href"), "/privacy");
+    await checkPolicy(english, "/privacy/en", "Privacy policy");
     assert.equal(
       await english.locator("button[data-choice=no] strong[data-badge]").textContent(),
       "Active",

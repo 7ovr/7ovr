@@ -269,7 +269,7 @@ export function CollectionTable({
           />
         }
       />
-      <div className="min-w-0 lg:border-y">
+      <div className="min-w-0 @min-[47rem]/document-list:border-y">
         <ListTable data-collection={kind}>
           <colgroup>
             <col />
@@ -310,7 +310,7 @@ export function CollectionTable({
                     {row.fallbackTitle && (
                       <Badge
                         variant="secondary"
-                        className="max-w-full font-normal whitespace-normal text-muted-foreground lg:ml-2"
+                        className="max-w-full font-normal whitespace-normal text-muted-foreground @min-[47rem]/document-list:ml-2"
                       >
                         {t("No title in {{language}}", {
                           language: languageName(locale, uiLanguage),
@@ -334,7 +334,7 @@ export function CollectionTable({
                     </TableCell>
                   )}
                   <TableCell mobileLabel={t("Languages")}>
-                    <div className="flex min-w-0 flex-wrap gap-1 max-lg:justify-end">
+                    <div className="flex min-w-0 flex-wrap gap-1 @max-[47rem]/document-list:justify-end">
                       {row.languages.map(({ code, name, status }) => (
                         <StatusBadge key={code} name={name} status={status} />
                       ))}
@@ -345,7 +345,10 @@ export function CollectionTable({
                   </TableCell>
                   {kind === "posts" && (
                     <TableCell mobileLabel={t("Publication")} className="text-right">
-                      <StatusBadge status={row.publicationStatus} className="lg:mr-6">
+                      <StatusBadge
+                        status={row.publicationStatus}
+                        className="@min-[47rem]/document-list:mr-6"
+                      >
                         {row.publication}
                       </StatusBadge>
                     </TableCell>

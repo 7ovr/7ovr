@@ -15,6 +15,7 @@ import { connect } from "@7ovr/core/postgres";
 import { hashAdminPassword } from "@7ovr/core/auth";
 import { site } from "./site.mjs";
 import { checkAdmin } from "./admin-flow.mjs";
+import { checkSignOut } from "./session-flow.mjs";
 import { checkAnalytics } from "./analytics-flow.mjs";
 
 async function availablePort() {
@@ -172,6 +173,24 @@ test("publishes a Polish draft and refreshes the public page independently of En
       });
     }
     assert.equal((await fetch(origin + "/cms-preview?locale=pl&entryId=" + entryId)).status, 404);
+    for (const path of [
+      "/admin",
+      "/admin/inbox",
+      "/admin/analytics",
+      "/cms-preview",
+      "/cms-preview/pl",
+    ]) {
+      const response = await fetch(origin + path, { redirect: "manual" });
+      const preview = path.startsWith("/cms-preview");
+      assert.equal(
+        response.headers.get("content-security-policy"),
+        preview ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
+      );
+      assert.equal(response.headers.get("x-frame-options"), preview ? "SAMEORIGIN" : "DENY");
+      assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+      assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    }
+    assert.equal((await fetch(origin + "/privacy/unknown")).status, 404);
     await heading("/", "pl", "Witamy");
     await heading("/en", "en", "Welcome");
     assert.equal((await fetch(origin + "/unknown")).status, 404);
@@ -313,6 +332,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
     });
     try {
       await checkAdmin(origin, password, failingEditor.adminHandler);
+      await checkSignOut(origin, password, articleId);
     } finally {
       await failingEditor.close();
     }

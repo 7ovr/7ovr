@@ -154,6 +154,63 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await inbox.click();
     await page.getByRole("heading", { name: "Inbox" }).waitFor();
     assert.deepEqual(await sidebarOrder(), order);
+    async function checkToolbar() {
+      const { controls, gap } = await page.locator(".ovr-table-toolbar").evaluate((toolbar) => {
+        const items = toolbar.querySelectorAll(
+          '[data-slot="input-group"], [data-slot="list-filters"] button, [data-slot="list-action-group"] button, [data-slot="list-sort"] button',
+        );
+        return {
+          controls: Array.from(items, (el) => el.getBoundingClientRect().toJSON())
+            .filter((box) => box.width)
+            .sort((a, b) => a.top - b.top || a.left - b.left),
+          gap: parseFloat(getComputedStyle(toolbar).gap),
+        };
+      });
+      assert.ok(controls.length >= 5);
+      assert.equal(new Set(controls.map((box) => box.height)).size, 1);
+      for (let i = 1; i < controls.length; i++) {
+        const a = controls[i - 1],
+          b = controls[i];
+        const distance = b.top === a.top ? b.left - a.right : b.top - a.bottom;
+        assert.ok(Math.abs(distance - gap) < 1, "Consistent toolbar spacing");
+      }
+    }
+    const header = page.locator('[data-collection="submissions"] thead');
+    const frame = () =>
+      header.evaluate(
+        (el) =>
+          getComputedStyle(el.closest('[data-slot="table-container"]').parentElement)
+            .borderTopWidth,
+      );
+    await header.waitFor();
+    await checkToolbar();
+    assert.equal(await frame(), "1px");
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await header.waitFor({ state: "hidden" });
+    assert.equal(await frame(), "0px");
+    await checkToolbar();
+    await page.getByRole("combobox", { name: "Sort by" }).waitFor();
+    assert.ok(await page.getByRole("searchbox").evaluate((el) => el.clientWidth >= 200));
+    await page.setViewportSize({ width: 768, height: 720 });
+    await checkToolbar();
+    const pagination = page.getByRole("navigation", { name: "Pagination" });
+    await pagination.getByRole("button", { name: "Previous" }).waitFor();
+    assert.ok(
+      await pagination
+        .locator("button")
+        .evaluateAll((buttons) =>
+          buttons.every((button) => button.scrollWidth <= button.clientWidth),
+        ),
+    );
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty("font-size");
+    });
+    await header.waitFor();
+    await checkToolbar();
+    assert.equal(await frame(), "1px");
     await page.getByRole("button", { name: "Account settings" }).click();
     await page.getByRole("combobox", { name: "Interface language" }).click();
     await page.getByRole("option", { name: "Polish" }).click();
@@ -164,6 +221,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
         .getByRole("combobox", { name: "Sortuj według" })
         .getByText("Otrzymano", { exact: true });
       await received.waitFor();
+      await checkToolbar();
       assert.equal(
         await received.evaluate(async (el) => {
           await document.fonts.ready;
@@ -355,6 +413,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByRole("button", { name: "Trash", exact: true }).click();
     const trash = page.getByRole("dialog", { name: "Trash" });
     await trash.getByRole("button", { name: "Next", exact: true }).waitFor();
+    await trash.getByRole("columnheader", { name: "Title" }).waitFor();
     const crmStyles = await page.addStyleTag({
       path: fileURLToPath(import.meta.resolve("@7ovr/crm/admin.css")),
     });
@@ -720,6 +779,13 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.locator('[data-recovery-ready="true"]').first().waitFor();
     await context.clearCookies();
     await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByText("Your session ended. Sign in again to continue.").waitFor();
+    assert.equal(await page.getByLabel("Password").getAttribute("aria-invalid"), null);
+    if (process.env.CMS_SCREENSHOTS)
+      await page.screenshot({
+        path: process.env.CMS_SCREENSHOTS + "/expired.png",
+        animations: "disabled",
+      });
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
     await page.getByText(/Recovery is off for this sign-in/).waitFor();

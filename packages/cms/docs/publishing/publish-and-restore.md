@@ -42,6 +42,6 @@ If the browser shows its own error page during a refresh, it may lose the marker
 
 You can recover across changes to labels and help text. An expired copy, a different sign-in or an incompatible field change prevents recovery. The editor will tell you when a copy cannot be used.
 
-**Save changes in every CMS tab before signing out.** On sites with refresh recovery enabled, signing out of the CMS or a panel sharing its sign-in clears recovery and discards unsaved edits in other open CMS tabs, even where the checkbox was off. Anyone using the still-signed-in tab can restore edits. Sign out before handing over a device.
+**Save changes in every CMS tab before signing out.** Signing out of the CMS or a panel sharing its sign-in clears recovery and discards unsaved edits in other open CMS tabs, even if the site has disabled recovery. Anyone using the still-signed-in tab can restore edits. Sign out before handing over a device.
 
 Save before leaving. Recovery depends on browser storage and encryption. Closing the tab, a crash, refreshing during encryption, unresolved conflicts or a copy over 1 MiB including the original draft can leave changes unrecoverable. Unsaved image references do not prevent media cleanup. Replace or remove unavailable images before saving.

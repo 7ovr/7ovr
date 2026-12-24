@@ -51,7 +51,7 @@ export function InboxSearch({
     <SearchInput
       className="w-full min-w-0 bg-background lg:max-w-xs lg:flex-1"
       label={label}
-      placeholder={t("Search by name or email...", "Szukaj po nazwisku lub e-mailu...")}
+      placeholder={t("Search…", "Szukaj…")}
       value={draft}
       maxLength={120}
       onChange={(value) => {

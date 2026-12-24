@@ -8,5 +8,7 @@ export function proxy(request) {
 }
 
 export const config = {
-  matcher: ["/((?!api/|contact(?:/|$)|admin(?:/|$)|_next/|sitemap\\.xml$|robots\\.txt$).*)"],
+  matcher: [
+    "/((?!api/|privacy(?:/|$)|contact(?:/|$)|admin(?:/|$)|_next/|sitemap\\.xml$|robots\\.txt$).*)",
+  ],
 };

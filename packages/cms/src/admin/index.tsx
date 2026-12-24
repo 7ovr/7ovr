@@ -1,5 +1,6 @@
 "use client";
-import { clearRecovery, onCmsSignOut, notifyCmsSignOut, recoverySlot } from "@7ovr/ui/cms-session";
+import { SessionBoundary, useSessionSignal } from "@7ovr/ui/session-boundary";
+import { clearRecovery, notifySignOut, recoverySlot } from "@7ovr/ui/cms-session";
 import { responses } from "@/admin/responses";
 import { TableToolbarActions } from "@7ovr/ui/table-toolbar";
 import { maxPasswordLength } from "@7ovr/core/limits";
@@ -120,7 +121,9 @@ export function Admin({ defaultLanguage = "en", ...props }: AdminProps = {}) {
   const { language, themeKey, changeLanguage } = useAdminPreferences("cms", defaultLanguage);
   return (
     <AdminProvider lang={language} storageKey={themeKey}>
-      <Workspace {...props} changeInterfaceLanguage={changeLanguage} />
+      <SessionBoundary owner="cms">
+        <Workspace {...props} changeInterfaceLanguage={changeLanguage} />
+      </SessionBoundary>
     </AdminProvider>
   );
 }
@@ -134,10 +137,12 @@ function Workspace({
   navigation,
   changeInterfaceLanguage,
 }: AdminProps & { changeInterfaceLanguage: (value: AdminLanguage) => void }) {
+  const signal = useSessionSignal();
   useSearchPrivacy(searchInUrl);
   const { t, uiLanguage } = useAdminLanguage();
   const translations = fieldTranslations?.[uiLanguage];
   const preview = useMemo(() => previewPathname(previewPath), [previewPath]);
+  const [failure, setFailure] = useState<"password" | "session">();
   const [catalog, setCatalog] = useState<Catalog | null>(null),
     [login, setLogin] = useState(false),
     [error, setError] = useState(""),
@@ -192,6 +197,7 @@ function Workspace({
   }
 
   function writeLocation(url: URL, replace: boolean) {
+    if (signal?.aborted) return;
     if (url.href === window.location.href) return;
     if (!replace) position.current++;
     window.history[replace ? "replaceState" : "pushState"](
@@ -278,31 +284,10 @@ function Workspace({
   }, [catalog, dirty, busy, entryId, locale]);
 
   useEffect(() => {
-    if (!catalog?.draftRecovery) return;
-    if (!entryId) clearRecovery();
-    const reset = () => {
-      setLogin(true);
-      setCatalog(null);
-      setDirty(false);
-      setLeaving(null);
-      setError("");
-    };
-    const stop = onCmsSignOut(reset);
-    function onReturn(event: PageTransitionEvent) {
-      if (!event.persisted) return;
-      clearRecovery();
-      reset();
-      refresh()
-        .then(() => setLogin(false))
-        .catch(report);
-    }
-    window.addEventListener("pageshow", onReturn);
-    return () => {
-      stop();
-      window.removeEventListener("pageshow", onReturn);
-    };
-  }, [catalog?.draftRecovery, entryId]);
+    if (catalog && !entryId) clearRecovery();
+  }, [catalog, entryId]);
   function report(e: unknown) {
+    if (signal?.aborted) return;
     if (e instanceof RequestError && e.status === 401) {
       if (!catalog && !lostRecovery.current) {
         try {
@@ -313,17 +298,18 @@ function Workspace({
       }
       clearRecovery();
       setLogin(true);
-      setError(
-        catalog && !login ? t("Your session expired. Sign in to continue editing.") : t(message(e)),
-      );
+      setError("");
       return;
     }
     setError(t(message(e)));
   }
   async function refresh(restoreRoute = true) {
     const data = await api(responses.catalog, endpoint, {
-      signal: AbortSignal.timeout(draftReadTimeout),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(draftReadTimeout)])
+        : AbortSignal.timeout(draftReadTimeout),
     });
+    signal?.throwIfAborted();
     if (!data.draftRecovery) clearRecovery();
     setCatalog(data);
     if (restoreRoute) restoreLocation(data);
@@ -483,6 +469,8 @@ function Workspace({
   const signIn = (
     <SignIn
       passwordId="cms-password"
+      expired={!!catalog}
+      failure={failure}
       maxLength={maxPasswordLength}
       changeInterfaceLanguage={changeInterfaceLanguage}
       brand={brand}
@@ -490,9 +478,20 @@ function Workspace({
       busy={busy}
       onSubmit={(password) =>
         void run(async () => {
-          await post(responses.signedIn, { password }, "/api/cms/auth/password");
-          clearRecovery();
-          await refresh();
+          setFailure(undefined);
+          let accepted = false;
+          try {
+            await post(responses.signedIn, { password }, "/api/cms/auth/password");
+            accepted = true;
+            clearRecovery();
+            await refresh();
+          } catch (reason) {
+            if (reason instanceof RequestError && reason.status === 401) {
+              setFailure(accepted ? "session" : "password");
+              return;
+            }
+            throw reason;
+          }
           if (lostRecovery.current) {
             lostRecovery.current = false;
             setError(t("Your previous sign-in ended. The recovery copy was discarded."));
@@ -556,7 +555,7 @@ function Workspace({
               />
             )}
             <AccountMenu
-              cmsSession={catalog.draftRecovery === true}
+              cmsSession
               changeInterfaceLanguage={changeInterfaceLanguage}
               busy={busy}
               onSignOut={() =>
@@ -564,12 +563,12 @@ function Workspace({
                   () =>
                     void run(async () => {
                       await post(responses.signedOut, {}, "/api/cms/auth/sign-out");
-                      notifyCmsSignOut();
                       changeList(defaultList, true);
                       setCatalog(null);
                       setLogin(true);
                       navigate(kind, null, locale, "content", true);
                       setDirty(false);
+                      notifySignOut("cms");
                     }),
                 )
               }

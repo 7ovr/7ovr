@@ -1,5 +1,6 @@
 "use client";
-import { notifyCmsSignOut } from "@7ovr/ui/cms-session";
+import { SessionBoundary, useSessionSignal } from "@7ovr/ui/session-boundary";
+import { notifySignOut } from "@7ovr/ui/cms-session";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   CalendarRangeIcon,
@@ -69,10 +70,18 @@ export interface AdminProps {
 }
 
 export function Admin({ defaultLanguage = "en", ...props }: AdminProps = {}) {
+  const [mode, setMode] = useState<AuthMode>();
   const { language, changeLanguage, themeKey } = useAdminPreferences("analytics", defaultLanguage);
   return (
     <AdminProvider lang={language} storageKey={themeKey}>
-      <Dashboard {...props} changeInterfaceLanguage={changeLanguage} />
+      <SessionBoundary owner={mode}>
+        <Dashboard
+          {...props}
+          mode={mode ?? "analytics"}
+          setMode={setMode}
+          changeInterfaceLanguage={changeLanguage}
+        />
+      </SessionBoundary>
     </AdminProvider>
   );
 }
@@ -82,13 +91,21 @@ function Dashboard({
   brand,
   navigation,
   changeInterfaceLanguage,
-}: AdminProps & { changeInterfaceLanguage: (next: "en" | "pl") => void }) {
+  mode,
+  setMode,
+}: AdminProps & {
+  mode: AuthMode;
+  setMode: (mode: AuthMode) => void;
+  changeInterfaceLanguage: (next: "en" | "pl") => void;
+}) {
   const t = useCopy();
   const { lang } = useAdminUI();
-  const [mode, setMode] = useState<AuthMode>("analytics");
   const [view, setView] = useState<View>(initial);
   const [loaded, setLoaded] = useState<View>();
   const [data, setData] = useState<Report>();
+  const sessionSignal = useSessionSignal();
+  const [expired, setExpired] = useState(false);
+  const [failure, setFailure] = useState<"password" | "session">();
   const [login, setLogin] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -110,12 +127,14 @@ function Dashboard({
     setBusy(true);
     setError("");
     try {
-      await task(controller.signal);
+      await task(
+        sessionSignal ? AbortSignal.any([controller.signal, sessionSignal]) : controller.signal,
+      );
     } catch (reason) {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || sessionSignal?.aborted) return;
       if (reason instanceof RequestError && reason.status === 401) {
         if (!login) setMode(reason.auth);
-        if (login) setError(t("Incorrect password.", "Nieprawidłowe hasło."));
+        if (data) setExpired(true);
         setLogin(true);
         setData(undefined);
       } else if (reason instanceof RequestError && reason.status === 429)
@@ -161,6 +180,7 @@ function Dashboard({
     setLoaded(next);
     setView(next);
     setMode(result.auth);
+    setExpired(false);
     setLogin(false);
   }
   async function restore(signal: AbortSignal) {
@@ -179,18 +199,13 @@ function Dashboard({
     function onPop() {
       void latest.current.run(latest.current.restore, true);
     }
-    function onReturn(event: PageTransitionEvent) {
-      if (event.persisted) window.location.reload();
-    }
     window.addEventListener("popstate", onPop);
-    window.addEventListener("pageshow", onReturn);
     return () => {
       mounted = false;
       active.current?.abort();
       active.current = undefined;
       pending.current = false;
       window.removeEventListener("popstate", onPop);
-      window.removeEventListener("pageshow", onReturn);
     };
   }, []);
 
@@ -202,13 +217,26 @@ function Dashboard({
         brand={brand}
         passwordId="analytics-password"
         maxLength={maxPasswordLength}
+        expired={expired}
+        failure={failure}
         error={error}
         busy={busy}
         changeInterfaceLanguage={changeInterfaceLanguage}
         onSubmit={(password) =>
           void run(async (signal) => {
-            await signIn(mode, password);
-            await restore(signal);
+            setFailure(undefined);
+            let accepted = false;
+            try {
+              await signIn(mode, password);
+              accepted = true;
+              await restore(signal);
+            } catch (reason) {
+              if (reason instanceof RequestError && reason.status === 401) {
+                setFailure(accepted ? "session" : "password");
+                return;
+              }
+              throw reason;
+            }
           })
         }
       />
@@ -252,8 +280,8 @@ function Dashboard({
             onSignOut={() =>
               void run(async () => {
                 await signOut(mode);
-                if (mode === "cms") notifyCmsSignOut();
                 navigate(initial, true);
+                notifySignOut(mode);
                 setData(undefined);
                 setLogin(true);
               })

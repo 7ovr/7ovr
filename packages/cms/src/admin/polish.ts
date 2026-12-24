@@ -113,8 +113,6 @@ export const polish = {
   "Password is required.": "Hasło jest wymagane.",
   "Sign-in needs your attention": "Nie udało się zalogować",
   "Loading document": "Wczytywanie dokumentu",
-  "Your session expired. Sign in to continue editing.":
-    "Sesja wygasła. Zaloguj się ponownie, aby kontynuować edycję.",
   "Could not load your workspace": "Nie udało się wczytać panelu",
   Retry: "Spróbuj ponownie",
   "Loading workspace": "Wczytywanie panelu",
