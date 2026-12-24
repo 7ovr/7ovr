@@ -68,6 +68,8 @@ import {
 import { PublicationHistory } from "@/admin/publication-history";
 import { PreviewPanel } from "@/admin/preview-panel";
 import { previewSource } from "@/admin/preview";
+import { FieldFinder } from "@/admin/field-finder";
+import type { Removal } from "@/admin/field-tools";
 import { StructuredField } from "@/admin/structured-field";
 import type { LinkTarget } from "@/admin/link-input";
 import { SeoSection } from "@/admin/seo-section";
@@ -161,6 +163,8 @@ function text(value: unknown) {
 
 function fieldErrorFor(error: unknown): [string, string] | null {
   if (!(error instanceof RequestError)) return null;
+  const length = /^Invalid text length: (.+)$/.exec(error.message);
+  if (length?.[1]) return [length[1], "Shorten this text before publishing."];
   const url = /^Invalid URL: (.+)$/.exec(error.message);
   if (url?.[1]) return [url[1], "Enter a web address, a site path, or a fragment."];
   const required = /^Missing required field: (.+)$/.exec(error.message);
@@ -281,6 +285,17 @@ function ScopeEditor(props: ScopeEditorProps) {
     new URLSearchParams({ entryId: row.id, locale: key === "local" ? locale : "" }).toString();
   const [drafts, setDrafts] = useState<Drafts | null>(null);
   const [baseline, setBaseline] = useState<Drafts>({ local: null, shared: null });
+  const [removals, setRemovals] = useState(() => new Map<string, Removal[]>());
+  function forgetRemoved(key: ScopeKey) {
+    setRemovals(
+      (current) =>
+        new Map(
+          [...current].filter(
+            ([name]) => Boolean(fields[name.split(".")[0]!]?.localized) !== (key === "local"),
+          ),
+        ),
+    );
+  }
   const [draftAttempt, setDraftAttempt] = useState(0);
   const [draftError, setDraftError] = useState("");
   const [historyScope, setHistoryScope] = useState<ScopeKey>("local");
@@ -385,8 +400,9 @@ function ScopeEditor(props: ScopeEditorProps) {
     const frame = requestAnimationFrame(() => {
       const input = document.getElementById(fieldId(focusTarget));
       const target = input?.hidden
-        ? (document.getElementById(fieldId(focusTarget) + "-alt") ??
-          input.closest('[data-slot="field"]')?.querySelector("button"))
+        ? (document.querySelector<HTMLElement>(
+            "#" + CSS.escape(fieldId(focusTarget) + "-alt") + ":enabled",
+          ) ?? input.closest('[data-slot="field"]')?.querySelector("button"))
         : input;
       for (let node = target?.parentElement; node; node = node.parentElement)
         if (node instanceof HTMLDetailsElement) node.open = true;
@@ -582,6 +598,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         typeof result === "number" ? stored : { ...stored, publication: result },
       );
       next = { ...next, [key]: stored };
+      forgetRemoved(key);
       setBaseline((value) => ({ ...value, [key]: stored }));
       setDrafts((value) =>
         value?.[key] ? { ...value, [key]: { ...value[key]!, revision } } : value,
@@ -711,6 +728,7 @@ function ScopeEditor(props: ScopeEditorProps) {
 
   function discard() {
     props.guard(() => {
+      setRemovals(new Map());
       setDrafts(baseline);
       setErrors({});
       setNotice(t("Changes discarded"));
@@ -756,6 +774,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         }
         if (restoring) recovery.accepted();
         setBaseline(latest);
+        setRemovals(new Map());
         setDrafts(merged);
         setDifferences(overlaps);
         setConflict(false);
@@ -814,6 +833,7 @@ function ScopeEditor(props: ScopeEditorProps) {
             revision,
           });
           setDrafts((value) => (value ? { ...value, [historyScope]: restored } : value));
+          forgetRemoved(historyScope);
           setBaseline((value) => ({ ...value, [historyScope]: restored }));
           setSaved((value) => value + 1);
           setView("content");
@@ -913,6 +933,8 @@ function ScopeEditor(props: ScopeEditorProps) {
             {t("After publishing, open this page at")}{" "}
             <InlineCode>{publicUrl(site, locale, checkedPath(value), origin)}</InlineCode>.
           </>
+        ) : value.trim() ? (
+          t("Start the path with / and use valid segments without spaces.")
         ) : (
           t("Enter a path to see the public address.")
         )
@@ -949,6 +971,8 @@ function ScopeEditor(props: ScopeEditorProps) {
     if (!field) return null;
     return (
       <StructuredField
+        removals={removals}
+        onRemoval={(key, stack) => setRemovals((current) => new Map(current).set(key, stack))}
         linkTargets={props.linkTargets}
         key={name}
         name={name}
@@ -1023,7 +1047,16 @@ function ScopeEditor(props: ScopeEditorProps) {
               {title}
             </h1>
           </div>
-          <StatusBadge status={localState} />
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge status={localState} />
+            <FieldFinder
+              fields={fields}
+              content={{ ...local.content, ...drafts?.shared?.content }}
+              sections={props.fieldTranslations}
+              disabled={editLocked}
+              onSelect={focusField}
+            />
+          </div>
         </header>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-4 py-2 max-md:gap-y-2 max-md:py-3">
           <div className="min-w-0 max-w-full overflow-x-auto overflow-y-hidden max-md:w-full">
@@ -1216,9 +1249,9 @@ function ScopeEditor(props: ScopeEditorProps) {
               aria-label={t("Publication details")}
               className="flex min-w-0 flex-col border-t lg:border-t-0 lg:border-l"
             >
-              <h2 className="border-b px-4 py-3 font-semibold lg:px-3">
-                {t("Publication details")}
-              </h2>
+              <div className="flex items-center justify-between gap-2 border-b px-4 py-2 lg:px-3">
+                <h2 className="font-semibold">{t("Publication details")}</h2>
+              </div>
               <dl className="mb-3 divide-y border-b text-sm">
                 <div className="flex items-baseline justify-between gap-3 px-4 py-2 lg:px-3">
                   <dt className="text-xs text-muted-foreground">{t("Model")}</dt>
@@ -1276,7 +1309,7 @@ function ScopeEditor(props: ScopeEditorProps) {
               site={site}
               origin={origin}
               locale={locale}
-              path={local.path}
+              path={checkedPath(local.path)}
               title={text(local.content.title) || text(drafts?.shared?.content.title)}
               seoTitle={text(local.content.seoTitle)}
               seoDescription={text(local.content.seoDescription)}
@@ -1307,6 +1340,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         </TabsContent>
         <TabsContent value="history" className="min-w-0 xl:min-h-0 xl:overflow-hidden">
           <PublicationHistory
+            linkTargets={props.linkTargets}
             key={historyScope}
             versions={history}
             pathLocked={row.kind === "pages"}

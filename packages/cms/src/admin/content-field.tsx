@@ -27,7 +27,7 @@ import { Skeleton } from "@7ovr/ui/skeleton";
 import { Spinner } from "@7ovr/ui/spinner";
 import { Textarea } from "@7ovr/ui/textarea";
 import { api, endpoint, fieldLabel } from "@/admin/client";
-import type { Field as FieldDefinition, ImageValue } from "@/schema";
+import { characterCount, type Field as FieldDefinition, type ImageValue } from "@/schema";
 
 export type FieldValue = string | number | boolean | ImageValue | undefined;
 const MarkdownInput = lazy(() =>
@@ -92,6 +92,28 @@ export function FieldShell({
       )}
       {error && <FieldError id={fieldId(name) + "-error"}>{t(error)}</FieldError>}
     </Field>
+  );
+}
+
+export function LengthHint({ field, value }: { field: FieldDefinition; value: string }) {
+  const { t } = useAdminLanguage();
+  if (field.type !== "text" || (!field.maxLength && !field.recommendedLength)) return null;
+  const count = characterCount(value);
+  return (
+    <FieldDescription
+      className={
+        field.maxLength && count > field.maxLength
+          ? "text-destructive"
+          : field.recommendedLength && count > field.recommendedLength
+            ? "text-warning"
+            : undefined
+      }
+    >
+      {t("Characters: {{count}}", { count })}
+      {field.recommendedLength &&
+        " · " + t("Suggested: {{limit}}", { limit: field.recommendedLength })}
+      {field.maxLength && " · " + t("Limit: {{limit}}", { limit: field.maxLength })}
+    </FieldDescription>
   );
 }
 
@@ -497,6 +519,9 @@ export function ContentField({
           invalid={Boolean(error)}
           onChange={onChange}
         />
+      )}
+      {!loading && field.type === "text" && (
+        <LengthHint field={field} value={typeof value === "string" ? value : ""} />
       )}
     </FieldShell>
   );

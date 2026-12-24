@@ -11,7 +11,12 @@ interface FieldOptions {
 
 export type Field = FieldOptions &
   (
-    | { readonly type: "text"; readonly format?: "markdown" }
+    | {
+        readonly type: "text";
+        readonly format?: "markdown";
+        readonly maxLength?: number;
+        readonly recommendedLength?: number;
+      }
     | { readonly type: "number" }
     | { readonly type: "date" }
     | { readonly type: "url" }
@@ -172,6 +177,23 @@ function validateDefinitions(
       )
         throw new TypeError("Invalid " + option + " on " + name);
     }
+    for (const bound of ["maxLength", "recommendedLength"]) {
+      const value = field[bound];
+      if (
+        value !== undefined &&
+        (field.type !== "text" ||
+          typeof value !== "number" ||
+          !Number.isSafeInteger(value) ||
+          value < 1)
+      )
+        throw new TypeError("Invalid " + bound + " on " + name);
+    }
+    if (
+      typeof field.maxLength === "number" &&
+      typeof field.recommendedLength === "number" &&
+      field.recommendedLength > field.maxLength
+    )
+      throw new TypeError("Invalid recommendedLength on " + name);
     if (field.multiline && field.type !== "text")
       throw new TypeError("Invalid multiline on " + name);
     if (
@@ -241,6 +263,12 @@ export function modelFields(models: SiteConfig["pages"], name: string, model = n
   return fields;
 }
 
+export function characterCount(text: string) {
+  let count = 0;
+  for (const _point of text) count++;
+  return count;
+}
+
 export function validateContent(
   fields: Fields,
   scope: "shared" | "localized",
@@ -255,11 +283,15 @@ export function validatePublishedFields(fields: Fields, values: unknown): void {
   validateFields(fields, "combined", values, "publish", "");
 }
 
+export function validateLiveShared(fields: Fields, values: unknown) {
+  validateFields(fields, "shared", values, "live", "");
+}
+
 function validateFields(
   fields: Fields,
   scope: "shared" | "localized" | "combined",
   values: unknown,
-  mode: "draft" | "publish",
+  mode: "draft" | "publish" | "live",
   prefix: string,
   onImage?: (id: string) => void,
 ): void {
@@ -280,7 +312,7 @@ function validateFields(
       if (!Array.isArray(value)) throw new TypeError("Invalid array: " + path);
       if (field.maxRows !== undefined && value.length > field.maxRows)
         throw new Error("Invalid array length: " + path);
-      if (mode === "publish" && value.length < Math.max(field.minRows ?? 0, field.required ? 1 : 0))
+      if (mode !== "draft" && value.length < Math.max(field.minRows ?? 0, field.required ? 1 : 0))
         throw new Error("Invalid array length: " + path);
       const ids = new Set<string>();
       for (const row of value) {
@@ -304,7 +336,7 @@ function validateFields(
         (value.decorative !== undefined && typeof value.decorative !== "boolean")
       )
         throw new TypeError("Invalid image: " + path);
-      if (mode === "publish" && !value.alt.trim() && !value.decorative)
+      if (mode !== "draft" && !value.alt.trim() && !value.decorative)
         throw new Error("Missing image alt text: " + path);
       onImage?.(value.id);
     } else if (field.type === "url" || field.type === "link") {
@@ -313,6 +345,15 @@ function validateFields(
         (value !== "" && !urlHref(value) && !(field.type === "link" && linkedEntryId(value)))
       )
         throw new TypeError("Invalid URL: " + path);
+    } else if (
+      field.type === "text" &&
+      typeof value === "string" &&
+      mode === "publish" &&
+      scope !== "combined" &&
+      field.maxLength &&
+      characterCount(value) > field.maxLength
+    ) {
+      throw new Error("Invalid text length: " + path);
     } else if (field.type === "date") {
       if (
         typeof value !== "string" ||
@@ -331,7 +372,7 @@ function validateFields(
     } else if (field.type === "number" ? !Number.isFinite(value) : typeof value !== "string")
       throw new TypeError("Invalid value: " + path);
   }
-  if (mode === "publish") {
+  if (mode !== "draft") {
     for (const [key, field] of Object.entries(fields)) {
       if (
         !field.required ||

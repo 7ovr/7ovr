@@ -58,7 +58,17 @@ function fieldDefinitions(fields: Fields): Fields {
     Object.entries(fields).map(([key, field]) => {
       const { type, localized, required, section, label, help, multiline } = field;
       const common = { localized, required, section, label, help, multiline };
-      if (type === "text") return [key, { ...common, type, format: field.format }];
+      if (type === "text")
+        return [
+          key,
+          {
+            ...common,
+            type,
+            format: field.format,
+            maxLength: field.maxLength,
+            recommendedLength: field.recommendedLength,
+          },
+        ];
       if (type === "select") return [key, { ...common, type, options: field.options }];
       if (type === "group" || type === "array") {
         const nested = {

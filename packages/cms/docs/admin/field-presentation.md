@@ -66,3 +66,9 @@ questions: {
 ## Links to Pages and Posts
 
 Use `{ type: "link" }` to pick a published page or post by title or path in the editing language. The stable reference follows the target's current published URL. Resolve it with `await cms.linkHref(value, locale)` and omit the link if it returns `undefined`. Typed URLs still work. Set `localized: true` to choose different destinations by language.
+
+## Find and Reuse Content
+
+Use **Find field** in the document header to jump to a field by its label, section or row caption. The editor opens the corresponding tab, section and nested rows. **Duplicate** creates new row identities while keeping references to images. **Expand all** and **Collapse all** apply to the current list. **Undo removal** restores removed items in reverse order until the draft is saved, discarded or replaced. It cannot exceed the configured row limit.
+
+For text fields set `recommendedLength: 60` for guidance or `maxLength: 80` for a publication limit. Both count Unicode code points in the source, including Markdown syntax. The limit also applies to nested fields. Longer drafts remain editable and existing published pages stay readable.

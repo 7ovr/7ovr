@@ -5,6 +5,7 @@ import {
   modelFields,
   validateContent,
   validatePublishedFields,
+  validateLiveShared,
   type SiteConfig,
   type Fields,
   type ContentValues,
@@ -564,7 +565,7 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
           );
           if (review && (shared.rows[0]?.revision ?? null) !== review.sharedRevision)
             throw new Error("Shared fields changed. Review the publication again.");
-          validateContent(fields, "shared", shared.rows[0]?.content ?? {}, "publish");
+          validateLiveShared(fields, shared.rows[0]?.content ?? {});
         } else if (review) {
           const { rows } = await client.query<{ scope: string }>(
             "SELECT scope FROM cms_drafts WHERE entry_id=$1 AND scope=ANY($2::text[]) AND live_revision IS NOT NULL",

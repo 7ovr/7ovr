@@ -111,6 +111,7 @@ export function PublicationDialog({
           review.shared ?? { content: {}, path: null, revision: 0 },
           true,
           t,
+          true,
         )
       : null;
   const warnings = review

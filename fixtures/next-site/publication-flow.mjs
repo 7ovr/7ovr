@@ -56,6 +56,17 @@ export async function checkPublication(origin, password) {
     const publicLink = page.getByRole("link", { name: "View live page" });
     await publicLink.waitFor();
     assert.equal(await publicLink.getAttribute("href"), origin + "/en/live-story");
+    const pathInput = page.getByRole("textbox", { name: "Path", exact: true });
+    for (const [path, expected] of [
+      ["story", "Set a URL to publish"],
+      ["/new-story/", "/en/new-story"],
+    ]) {
+      await pathInput.fill(path);
+      await page.getByRole("tab", { name: /^SEO/ }).click();
+      await page.locator("#cms-edit-page-url").getByText(expected, { exact: true }).waitFor();
+      await page.getByRole("tab", { name: /^Content/ }).click();
+    }
+    await pathInput.fill("/new-story");
     await page.getByRole("tab", { name: "Preview", exact: true }).click();
     await page.getByText(/Preview uses published shared fields/).waitFor();
     const preview = page.frameLocator('iframe[title="Page preview"]');

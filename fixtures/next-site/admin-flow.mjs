@@ -511,6 +511,21 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     assert.deepEqual(await sources.locator("summary").allTextContents(), ["Survey", "Interview"]);
     await sources.locator("details").last().getByRole("button", { name: "Remove" }).click();
     assert.deepEqual(await sources.locator("summary").allTextContents(), ["Survey"]);
+    await sources.getByRole("button", { name: "Undo removal" }).click();
+    assert.deepEqual(await sources.locator("summary").allTextContents(), ["Survey", "Interview"]);
+    await sources.getByRole("button", { name: "Expand all" }).click();
+    assert.equal(await sources.locator("details[open]").count(), 2);
+    await sources.locator("details").last().getByRole("button", { name: "Remove" }).click();
+    await sources.getByRole("button", { name: "Duplicate" }).click();
+    assert.deepEqual(await sources.locator("summary").allTextContents(), ["Survey", "Survey"]);
+    await sources.getByRole("button", { name: "Collapse all" }).click();
+    assert.equal(await sources.locator("details[open]").count(), 0);
+    await page.getByRole("button", { name: "Find field" }).click();
+    const finder = page.getByRole("dialog", { name: "Find field" });
+    await finder.getByRole("searchbox").fill("Survey");
+    await finder.getByRole("button", { name: /Sources 2.*Name/ }).click();
+    await page.waitForFunction(() => document.activeElement?.id.startsWith("cms-field-sources."));
+    await sources.locator("details").last().getByRole("button", { name: "Remove" }).click();
     const upload = page.locator("input[type=file]");
     async function uploadImage(name, base64) {
       const response = page.waitForResponse((r) => r.url().includes("operation=upload"));

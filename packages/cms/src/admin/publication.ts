@@ -1,5 +1,5 @@
 import type { Draft } from "@/postgres/index";
-import type { Fields } from "@/schema";
+import { characterCount, type Fields } from "@/schema";
 import { pathname } from "@/routing";
 import { linkedEntryId, urlHref } from "@/url";
 import { changedContentFields } from "@/admin/merge-draft";
@@ -24,7 +24,13 @@ export function clearFieldErrors(errors: Record<string, string>, name: string) {
   );
 }
 
-export function publicationFields(fields: Fields, draft: Draft, shared: boolean, t: Translate) {
+export function publicationFields(
+  fields: Fields,
+  draft: Draft,
+  shared: boolean,
+  t: Translate,
+  live = false,
+) {
   const labels = new Map<string, string>();
   const errors = new Map<string, string>();
   const links = new Map<string, string>();
@@ -42,6 +48,14 @@ export function publicationFields(fields: Fields, draft: Draft, shared: boolean,
       const value = Object.hasOwn(content, key) ? content[key] : undefined;
       if (value == null || (typeof value === "string" && !value.trim())) {
         if (field.required) errors.set(name, "Required to publish.");
+      } else if (
+        field.type === "text" &&
+        !live &&
+        field.maxLength &&
+        typeof value === "string" &&
+        characterCount(value) > field.maxLength
+      ) {
+        errors.set(name, "Shorten this text before publishing.");
       } else if (field.type === "group" && typeof value === "object") {
         visit(field.fields, value as Record<string, unknown>, name + ".", title + " / ");
       } else if (field.type === "array" && Array.isArray(value)) {

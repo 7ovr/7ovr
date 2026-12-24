@@ -1,4 +1,4 @@
-import type { Fields, SiteConfig } from "@/schema";
+import { characterCount, type Fields, type SiteConfig } from "@/schema";
 
 export const seoFieldNames = ["seoTitle", "seoDescription", "seoImage"] as const;
 export type SeoFieldName = (typeof seoFieldNames)[number];
@@ -21,8 +21,13 @@ export function seoFields(fields: Fields): SeoFieldName[] {
   });
 }
 
+export function seoGuide(fields: Fields, name: SeoTextFieldName) {
+  const field = fields[name];
+  const max = field?.type === "text" && (field.recommendedLength ?? field.maxLength);
+  return max ? { min: 1, max } : lengthGuides[name];
+}
 export function lengthVerdict(text: string, guide: LengthGuide): LengthVerdict {
-  const length = text.trim().length;
+  const length = text.trim() ? characterCount(text) : 0;
   if (!length) return "empty";
   if (length < guide.min) return "short";
   return length > guide.max ? "long" : "good";
