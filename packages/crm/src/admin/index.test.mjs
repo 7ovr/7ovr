@@ -212,3 +212,47 @@ test("message navigation remembers previous IDs and corrects paging after replie
   sequence.reset();
   assert.equal(sequence.rejoin("15"), true);
 });
+
+test("restore keeps matching enquiries and locates moved rows once regardless of sort", async (t) => {
+  const { restoreListing, initial } = await import("../../dist/admin/client.js");
+  const item = {
+    id: crypto.randomUUID(),
+    form: "contact",
+    label: "Contact",
+    preview: "Sender",
+    read: true,
+    archived: false,
+    flagged: true,
+    createdAt: new Date().toISOString(),
+  };
+  const urls = [];
+  const fetch = t.mock.method(globalThis, "fetch", async (url) => {
+    const params = new URL(url, "https://example.test").searchParams;
+    urls.push(params);
+    const located = params.has("locate");
+    return Response.json({
+      auth: "crm",
+      forms: [],
+      unread: 0,
+      next: null,
+      items: located || params.get("page") === "2" ? [item] : [],
+      ...(located && { locatedPage: 3 }),
+    });
+  });
+  for (const status of ["flagged", "awaiting", "read", "inbox"]) {
+    const page = { ...initial, status, number: 2, sort: { column: "status", direction: "asc" } };
+    assert.equal((await restoreListing(page, item)).page.number, 2);
+    assert.equal((await restoreListing({ ...page, number: 1 }, item)).page.number, 3);
+    assert.equal(urls.at(-1).get("locate"), item.id);
+  }
+  assert.equal(fetch.mock.callCount(), 12);
+  for (const status of ["unread", "flagged", "awaiting"]) {
+    const result = await restoreListing(
+      { ...initial, status, number: 2 },
+      { ...item, flagged: false, lastContactAt: new Date().toISOString() },
+    );
+    assert.equal(result.page.number, 1);
+    assert.ok(!urls.at(-1).has("locate"));
+  }
+  assert.equal(fetch.mock.callCount(), 15);
+});

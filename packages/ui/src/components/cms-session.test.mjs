@@ -78,8 +78,11 @@ test("returning tabs notice a missed storage broadcast exactly once", async (t) 
     data.clear();
     target.dispatchEvent(new Event("focus"));
     await Promise.resolve();
-    target.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
     assert.equal(checks, 1);
+    target.dispatchEvent(new Event("blur"));
+    target.dispatchEvent(new Event("focus"));
+    assert.equal(checks, 2);
     assert.equal(calls, 1);
   } finally {
     stop();

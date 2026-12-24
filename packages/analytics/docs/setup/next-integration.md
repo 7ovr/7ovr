@@ -198,7 +198,7 @@ The stats response adds an optional `comparison` field. Older servers may omit i
 
 Choose **Compare pages** to include the previous period's page counts, including pages that only had visits in the earlier range. The table identifies incomplete periods. Path search is a case-insensitive substring filter on page rows only. Site totals and daily figures always cover the whole site. The search term is part of the report URL. Enter public path fragments only.
 
-Use **Export CSV** for site totals, daily counts and up to 5,000 matching pages. The CSV includes date bounds, time zone, coverage flags and previous counts when history permits. Narrow the path filter if there are too many pages. Download requires a valid admin session. No additional visitor information is collected.
+Use **Export CSV** for site totals, daily counts and up to 5,000 matching pages. The CSV includes date bounds, time zone, coverage flags and previous counts when history permits. If retention shortens the requested period, the site and page rows include `retention` in `incomplete` and show the actual retained dates. Daily rows flag only issues on that day. `previous_incomplete` describes the preceding period separately. Narrow the path filter if there are too many pages. Download requires a valid admin session. No additional visitor information is collected.
 
 In the admin client component, supply labels and links for routes you own. Omit links for routes that are outside the CMS. The CMS resolves the current public path after authentication. For pages whose routes are owned by the host, link directly to the entry using `/admin/pages?entry=<id>&locale=en`. If the public path changed or was unpublished, the CMS shows a notice.
 

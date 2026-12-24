@@ -19,6 +19,7 @@ import { hashAdminPassword } from "@7ovr/core/auth";
 import { site } from "./site.mjs";
 import { checkAdmin } from "./admin-flow.mjs";
 import { checkSignOut } from "./session-flow.mjs";
+import { checkReturns } from "./return-flow.mjs";
 import { checkPublication } from "./publication-flow.mjs";
 import { checkFollowUp } from "./follow-up-flow.mjs";
 import { checkAnalytics } from "./analytics-flow.mjs";
@@ -154,6 +155,16 @@ test("publishes a Polish draft and refreshes the public page independently of En
         ["node_modules/@7ovr/core/dist/doctor-cli.js", "doctor", "--site", file, "--database"],
         { env, encoding: "utf8", stdio: "pipe" },
       );
+    writeFileSync(file, JSON.stringify(site));
+    assert.match(doctor(), /All requested checks passed/);
+    for (const config of [
+      { ...site, prefixDefaultLocale: true },
+      { ...site, posts: {} },
+      { ...site, hostPages: ["home"] },
+    ]) {
+      writeFileSync(file, JSON.stringify(config));
+      assert.throws(doctor, (error) => error.status === 1 && error.stderr.includes("cms-routes"));
+    }
     writeFileSync(file, JSON.stringify(site));
     assert.match(doctor(), /All requested checks passed/);
     writeFileSync(file, JSON.stringify({ ...site, reservedPaths: [...site.reservedPaths, "/en"] }));
@@ -360,6 +371,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
       await checkSignOut(origin, password, articleId);
       await checkPublication(origin, password);
       await checkFollowUp(origin, password, client, schema);
+      await checkReturns(origin, password, articleId);
     } finally {
       await failingEditor.close();
     }

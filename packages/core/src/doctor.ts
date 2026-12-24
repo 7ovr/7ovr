@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { createOriginGuard, isLoopback } from "@/security";
+import { analyticsLimits, analyticsSetting } from "@/limits";
 import { connect } from "@/postgres";
 
 export const products = ["cms", "crm", "analytics"] as const;
@@ -163,6 +164,14 @@ export function configuration(
       );
   }
   if (selected.includes("analytics")) {
+    for (const name of Object.keys(analyticsLimits) as (keyof typeof analyticsLimits)[]) {
+      try {
+        analyticsSetting(name, env);
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        issues.push(error.message);
+      }
+    }
     try {
       new Intl.DateTimeFormat("en-US", { timeZone: env.ANALYTICS_TIME_ZONE ?? "UTC" });
     } catch {
@@ -197,7 +206,11 @@ export function migrationPlan(selected: readonly Product[]) {
 }
 
 const route = z.object({ entryId: z.string().min(1), locale: z.string().min(1), path: z.string() });
-type Route = z.infer<typeof route>;
+type Route = z.infer<typeof route> & {
+  kind: "pages" | "posts";
+  model: string;
+  previous: string | null;
+};
 
 export async function inspectDatabase(
   url: string,
@@ -256,10 +269,10 @@ export async function inspectDatabase(
       }
       if (checkRoutes && cmsReady) {
         routes = (
-          await client.query<Route>(`SELECT h.entry_id AS "entryId", h.scope AS locale, h.path FROM cms_drafts d
+          await client.query<Route>(`SELECT h.entry_id AS "entryId", h.scope AS locale, h.path, e.kind, e.model, d.public_path AS previous FROM cms_drafts d
      JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision)
      JOIN cms_entries e ON e.id=d.entry_id
-     WHERE NOT e.host_page AND e.deleted_at IS NULL AND d.public_path IS NOT NULL`)
+     WHERE d.scope<>'' AND NOT e.host_page`)
         ).rows;
       }
     } finally {
@@ -284,7 +297,13 @@ export async function inspectSite(input: unknown, live: Route[]) {
     .passthrough()
     .parse(input);
   const site = cms.defineConfig(config);
-  const all = [...live, ...routes];
+  let published = live;
+  if (live.length) {
+    const routing = await import(pathToFileURL(join(pkg.root, "dist/routing.js")).href);
+    if (!routing.reconciledRoutes) throw new Error("Update the CMS to check stored routes.");
+    published = routing.reconciledRoutes(site, live);
+  }
+  const all = [...published, ...routes];
   if (all.some((r) => !site.locales.includes(r.locale))) throw new Error("Unknown route locale");
   cms.createRouteIndex(site, all);
 }

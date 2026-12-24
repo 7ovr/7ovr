@@ -31,6 +31,6 @@ Save and publish each language independently. A translation stays private until 
 
 ## Compare Translations
 
-Open **Compare translations** in Publication details. Pick another saved language of the same entry. The panel loads its saved fields on demand. **Copy to empty fields** starts a translation or fills gaps without overwriting existing top-level values. To replace a field, use **Copy field** and confirm. Review links, images and alt text. The path and shared values stay unchanged. Save and publish manually.
+Open **Compare translations** in Publication details. Pick another saved language of the same entry. The panel loads its saved fields on demand. **Copy to empty fields** starts a translation or fills gaps without overwriting existing top-level values. The panel skips incompatible values, such as a removed choice or a list that exceeds the new row limit. It identifies which fields need a new value. To replace a field, use **Copy field** and confirm. Review links, images and alt text. The path and shared values stay unchanged. Save and publish manually.
 
 The count measures populated fields against nonempty source fields. It cannot verify the language or quality of the translation. A warning compares the saved source with its last publication at the time the target went live. If no such source publication exists, the current source is new. Reopen the panel to refresh it.

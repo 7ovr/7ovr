@@ -1,12 +1,12 @@
 ﻿"use client";
 import { useSessionSignal } from "@7ovr/ui/session-boundary";
-import { Checkbox } from "@7ovr/ui/checkbox";
+import { RecoveryControl } from "@/admin/recovery-control";
 import { recoveryFields } from "@/admin/recovery";
 import type { SavedDraft } from "@/admin/collection-index";
 import { useDraftRecovery } from "@/admin/use-draft-recovery";
 import { responses } from "@/admin/responses";
 import { useAdminLanguage } from "@/admin/i18n";
-import { Alert, AlertAction, AlertTitle, WarningAlert } from "@7ovr/ui/alert";
+import { WarningAlert } from "@7ovr/ui/alert";
 import { StatePanel } from "@7ovr/ui/state-panel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -18,8 +18,6 @@ import {
 } from "@/admin/merge-draft";
 import { cn } from "cn";
 import {
-  TriangleAlertIcon,
-  XIcon,
   ExternalLinkIcon,
   EyeIcon,
   EyeOffIcon,
@@ -141,13 +139,6 @@ type Pending =
   | "unpublish"
   | null;
 type TabMark = "error" | "dirty" | null;
-
-const recoveryFailures: Partial<Record<ReturnType<typeof useDraftRecovery>["status"], string>> = {
-  unverified: "The recovery copy could not be verified. Unsaved changes could not be restored.",
-  revoked: "Your previous sign-in ended. The recovery copy was discarded.",
-  rejected: "The recovery copy expired or no longer matches this draft or sign-in.",
-  unavailable: "Recovery unavailable. Save your changes before refreshing.",
-};
 
 const emptyDraft: Draft = { revision: 0, path: null, content: {} };
 
@@ -470,7 +461,6 @@ function ScopeEditor(props: ScopeEditorProps) {
   useEffect(() => props.setDirty(dirty), [dirty]);
   useEffect(() => () => props.setDirty(false), []);
 
-  const recoveryFailure = recoveryFailures[recovery.status];
   const rowFor = (scope: string) => props.scopes.get(scope);
   const localState = state(rowFor(locale));
   const sharedState = state(rowFor(sharedScope));
@@ -1151,52 +1141,12 @@ function ScopeEditor(props: ScopeEditorProps) {
       </div>
       <div className="flex min-w-0 flex-col gap-4 xl:min-h-0 xl:flex-1">
         {props.recoveryEnabled && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-2 text-sm">
-            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2">
-              <Checkbox
-                checked={recovery.active}
-                disabled={loading || props.busy || recovery.pending || recovery.enabling}
-                onCheckedChange={(checked) => (checked ? recovery.enable() : recovery.discard())}
-              />
-              {t("Recover edits after a refresh")}
-            </label>
-            <span className="inline-flex items-center gap-1.5 text-muted-foreground" role="status">
-              {recovery.enabling || recovery.checking ? (
-                <>
-                  <Spinner />
-                  {recovery.enabling ? t("Turning on recovery…") : t("Checking recovery…")}
-                </>
-              ) : recovery.active && differences.length ? (
-                t("Resolve conflicts to resume recovery.")
-              ) : recovery.active ? (
-                t("Recovery on for this tab and sign-in, up to 15 minutes.")
-              ) : recovery.status === "reauthenticated" ? (
-                t("Recovery is off for this sign-in. Select it again to protect your edits.")
-              ) : (
-                t("This tab and sign-in only, for up to 15 minutes.")
-              )}
-            </span>
-            {recoveryFailure && (
-              <Alert
-                variant="warning"
-                className="min-h-12 items-center has-data-[slot=alert-action]:pr-14"
-              >
-                <TriangleAlertIcon aria-hidden="true" />
-                <AlertTitle>{t(recoveryFailure)}</AlertTitle>
-                <AlertAction className="top-1/2 right-1 -translate-y-1/2">
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="size-11"
-                    aria-label={t("Dismiss recovery notice")}
-                    onClick={recovery.discard}
-                  >
-                    <XIcon />
-                  </Button>
-                </AlertAction>
-              </Alert>
-            )}
-          </div>
+          <RecoveryControl
+            recovery={recovery}
+            disabled={loading || props.busy}
+            dirty={dirty}
+            conflicts={differences.length > 0}
+          />
         )}
         {conflict && (
           <WarningAlert

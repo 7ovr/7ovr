@@ -25,6 +25,7 @@ import { type Listing, type Detail, type Mutation } from "@/contract";
 import {
   entries,
   EnquirySequence,
+  restoreListing,
   defaultStatus,
   firstPage,
   initial,
@@ -229,36 +230,14 @@ function Inbox({
       return;
     }
     try {
-      if (
-        opened &&
-        (next.status === "unread" ||
-          (next.status === "flagged" && !opened.flagged) ||
-          (next.status === "awaiting" && opened.lastContactAt) ||
-          (next.sort.column === "status" && next.sort.direction === "asc"))
-      )
-        Object.assign(next, firstPage);
       await load(next, true, opened);
     } catch (reason) {
       if (!(reason instanceof RequestError && reason.status === 400 && next.form)) throw reason;
       await load({ ...next, ...firstPage, form: "" }, true, opened);
     }
   }
-  async function load(next: Page, replace = true, opened?: Detail, locate?: string) {
-    let result = await entries(next, sessionSignal, undefined, locate);
-    if (locate) next = { ...next, ...firstPage, number: result.locatedPage ?? 1 };
-    else if (
-      opened &&
-      next.number > 1 &&
-      (next.status === "flagged" || next.status === "awaiting") &&
-      !result.items.some((row) => row.id === opened.id)
-    ) {
-      result = await entries(next, sessionSignal, undefined, opened.id);
-      next = { ...next, ...firstPage, number: result.locatedPage ?? 1 };
-    }
-    if (!result.items.length && next.number > 1) {
-      await load({ ...next, ...firstPage }, replace, opened);
-      return;
-    }
+  async function load(requested: Page, replace = true, opened?: Detail, locate?: string) {
+    const { page: next, result } = await restoreListing(requested, opened, sessionSignal, locate);
     if (sessionSignal?.aborted || restorePending.current) return;
     sequence.reset();
     if (opened) {

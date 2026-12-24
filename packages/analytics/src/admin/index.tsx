@@ -441,15 +441,7 @@ function Dashboard({
             <PathsTable
               pageLabels={pageLabels}
               editPageHref={editPageHref}
-              onExport={() =>
-                void run((signal) =>
-                  downloadReport(
-                    { ...view, range: "custom", from: data.range.from, to: data.range.to },
-                    signal,
-                    mode,
-                  ),
-                )
-              }
+              onExport={() => void run((signal) => downloadReport(view, signal, data))}
               data={data}
               view={view}
               busy={busy}

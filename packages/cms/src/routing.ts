@@ -158,3 +158,26 @@ export function createRouteIndex(
     },
   };
 }
+
+export interface StoredRoute extends PublishedRoute {
+  kind: "pages" | "posts";
+  model: string;
+  previous: string | null;
+}
+export function reconciledRoutes(config: SiteConfig, rows: readonly StoredRoute[]) {
+  const published: StoredRoute[] = [];
+  for (const row of rows) {
+    const active =
+      config.locales.includes(row.locale) &&
+      Object.hasOwn(config[row.kind] ?? {}, row.model) &&
+      !(row.kind === "pages" && config.hostPages?.includes(row.model));
+    const next = active ? publicationPath(config, row) : null;
+    if (next !== null) published.push(row);
+    if (next !== row.previous)
+      throw new Error(
+        "Published paths differ from this site configuration. Inspect with cms-routes <config-file> before applying any changes.",
+      );
+  }
+
+  return published;
+}

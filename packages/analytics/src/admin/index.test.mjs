@@ -374,3 +374,21 @@ test("dashboard links sanitize page filters", () => {
   assert.equal(readLocation(new URL("https://e.test/?filter=a%09b")).filter, undefined);
   assert.equal(readLocation(new URL("https://e.test/?filter=%20offer%20")).filter, "offer");
 });
+
+test("export requests preserve custom bounds and resolve presets against the displayed day", async () => {
+  const { exportParams, initial } = await import("../../dist/admin/client.js");
+  const preset = exportParams(
+    { ...initial, range: "365d", page: 3, filter: "/info" },
+    "2026-12-24",
+  );
+  assert.equal(preset.get("from"), "2025-12-25");
+  assert.equal(preset.get("to"), "2026-12-24");
+  assert.equal(preset.get("page"), "1");
+  assert.equal(preset.get("filter"), "/info");
+  const custom = exportParams(
+    { ...initial, range: "custom", from: "2026-01-01", to: "2026-03-01" },
+    "2026-12-24",
+  );
+  assert.equal(custom.get("from"), "2026-01-01");
+  assert.equal(custom.get("to"), "2026-03-01");
+});

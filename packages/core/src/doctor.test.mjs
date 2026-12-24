@@ -121,3 +121,20 @@ test(
     }
   },
 );
+
+test("doctor checks Analytics startup limits without echoing values", () => {
+  for (const [name, max] of Object.entries({
+    ANALYTICS_RETENTION_DAYS: 3650,
+    ANALYTICS_CONSENT_DAYS: 400,
+    ANALYTICS_CONSENT_VERSION: 2147483647,
+    ANALYTICS_STORAGE_BUDGET_MB: 1048576,
+  })) {
+    for (const value of [undefined, "", "1", String(max)])
+      assert.deepEqual(configuration(products, false, { ...env, [name]: value }), []);
+    for (const value of ["0", "-1", "1.5", "private-setting", String(max + 1)]) {
+      const errors = configuration(products, false, { ...env, [name]: value });
+      assert.deepEqual(errors, ["Expected " + name + " between 1 and " + max]);
+      assert.deepEqual(configuration(["cms"], false, { ...env, [name]: value }), []);
+    }
+  }
+});

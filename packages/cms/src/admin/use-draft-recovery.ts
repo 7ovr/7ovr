@@ -76,7 +76,17 @@ export function useDraftRecovery(
   report: (error: unknown) => void,
 ) {
   const [state, setState] = useState<State>({ kind: enabled ? "starting" : "off" });
-  const [ready, setReady] = useState(false);
+  const [staged, setStaged] = useState<{
+    edits: typeof edits;
+    baseline: typeof baseline;
+    state: State;
+  }>();
+  const ready =
+    !!staged &&
+    enabled &&
+    staged.edits === edits &&
+    staged.baseline === baseline &&
+    staged.state === state;
 
   useEffect(() => {
     if (!enabled) {
@@ -175,7 +185,7 @@ export function useDraftRecovery(
   }, [enabled, marker]);
 
   useEffect(() => {
-    setReady(false);
+    setStaged(undefined);
     if (!enabled || state.kind !== "active") return;
     let active = true;
     const { session, copy: offer } = state;
@@ -183,7 +193,7 @@ export function useDraftRecovery(
     let timer: number | undefined;
     function expire() {
       copy = null;
-      setReady(false);
+      setStaged(undefined);
       setState({
         kind: offer
           ? "rejected"
@@ -196,7 +206,7 @@ export function useDraftRecovery(
       if (!active) return;
       copy = next;
       timer = window.setTimeout(expire, Math.max(0, next.expiresAt - Date.now()));
-      setReady(true);
+      setStaged({ edits, baseline, state });
     }
     if (copy) stage(copy);
     else if (edits) {

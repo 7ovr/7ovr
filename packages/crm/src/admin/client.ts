@@ -268,6 +268,50 @@ export function signOut(auth: "crm" | "cms") {
   return request("/api/" + auth + "/auth/sign-out", {});
 }
 
+export function leftFilter(status: Page["status"], entry: Detail) {
+  switch (status) {
+    case "all":
+      return false;
+    case "archived":
+      return !entry.archived;
+    case "read":
+      return entry.archived || !entry.read;
+    case "unread":
+      return entry.archived || entry.read;
+    case "flagged":
+      return entry.archived || !entry.flagged;
+    case "awaiting":
+      return entry.archived || !!entry.lastContactAt;
+    default:
+      return entry.archived;
+  }
+}
+
+export async function restoreListing(
+  page: Page,
+  opened?: Detail,
+  signal?: AbortSignal,
+  locate?: string,
+) {
+  let next = opened && leftFilter(page.status, opened) ? { ...page, ...firstPage } : page;
+  let result = await entries(next, signal, undefined, locate);
+  if (
+    !locate &&
+    opened &&
+    !leftFilter(next.status, opened) &&
+    !result.items.some((row) => row.id === opened.id)
+  ) {
+    result = await entries(next, signal, undefined, opened.id);
+    locate = opened.id;
+  }
+  if (locate) next = { ...next, ...firstPage, number: result.locatedPage ?? 1 };
+  if (!result.items.length && next.number > 1) {
+    next = { ...next, ...firstPage };
+    result = await entries(next, signal);
+  }
+  return { page: next, result };
+}
+
 export class EnquirySequence {
   private pages = new Map<
     number,

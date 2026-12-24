@@ -1,5 +1,5 @@
 "use client";
-import { SessionBoundary, useSessionSignal } from "@7ovr/ui/session-boundary";
+import { SessionBoundary, useSessionSignal, useSessionExpiry } from "@7ovr/ui/session-boundary";
 import { clearRecovery, notifySignOut, recoverySlot } from "@7ovr/ui/cms-session";
 import { responses } from "@/admin/responses";
 import { TableToolbarActions } from "@7ovr/ui/table-toolbar";
@@ -155,6 +155,15 @@ function Workspace({
   const lostRecovery = useRef(false);
   const [dirty, setDirty] = useState(false),
     [leaving, setLeaving] = useState<(() => void) | null>(null);
+
+  useSessionExpiry(
+    dirty && !login
+      ? () => {
+          setLeaving(null);
+          report(new RequestError("Session expired", 401));
+        }
+      : undefined,
+  );
 
   const [view, setView] = useState<DocumentView>("content");
   const [list, setList] = useState(defaultList);

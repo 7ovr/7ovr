@@ -35,10 +35,13 @@ export function lengthVerdict(text: string, guide: LengthGuide): LengthVerdict {
 
 export function truncateSnippet(text: string, max: number) {
   const clean = text.trim().replace(/\s+/g, " ");
-  if (clean.length <= max) return clean;
-  const cut = clean.slice(0, max - 1);
+  const points = Array.from(clean);
+  if (points.length <= max) return clean;
+  const cut = points.slice(0, max - 1);
   const boundary = cut.lastIndexOf(" ");
-  return (boundary > max / 2 ? cut.slice(0, boundary) : cut).replace(/[\s,.;:]+$/, "") + "…";
+  return (
+    (boundary > max / 2 ? cut.slice(0, boundary) : cut).join("").replace(/[\s,.;:]+$/, "") + "…"
+  );
 }
 
 export function publicUrl(

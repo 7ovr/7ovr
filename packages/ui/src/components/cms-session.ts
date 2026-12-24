@@ -59,11 +59,23 @@ export function onSignOut(
     if (event.key === name) receive(event.newValue);
   };
   const local = (event: Event) => receive((event as CustomEvent).detail);
-  const check = () => {
-    if (document.visibilityState === "hidden") return;
+  let lastEvent = "";
+  let lastTime = 0;
+  const away = () => {
+    lastEvent = "";
+  };
+  const check = (event: Event) => {
+    if (document.visibilityState === "hidden") {
+      away();
+      return;
+    }
     const latest = stamp(name);
+    const now = performance.now();
+    const paired = lastEvent && lastEvent !== event.type && now - lastTime < 500;
+    lastTime = now;
+    lastEvent = event.type;
     if (latest && latest !== seen) receive(latest);
-    else if (latest === undefined || latest !== seen) {
+    else if (!paired || latest !== seen) {
       const prior = seen;
       void verify?.().then((valid) => {
         if (valid && latest === null && seen === prior) seen = null;
@@ -73,6 +85,7 @@ export function onSignOut(
   if (typeof window !== "undefined") {
     window.addEventListener("storage", storage);
     window.addEventListener(name, local);
+    window.addEventListener("blur", away);
     window.addEventListener("focus", check);
     document.addEventListener("visibilitychange", check);
   }
@@ -81,6 +94,7 @@ export function onSignOut(
     if (typeof window === "undefined") return;
     window.removeEventListener("storage", storage);
     window.removeEventListener(name, local);
+    window.removeEventListener("blur", away);
     window.removeEventListener("focus", check);
     document.removeEventListener("visibilitychange", check);
   };

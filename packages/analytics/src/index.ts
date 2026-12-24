@@ -1,3 +1,4 @@
+import { analyticsSetting } from "@7ovr/core/limits";
 import { z } from "zod";
 import { createAdminAuth, type AuthorizeAdmin } from "@7ovr/core/auth";
 import { openDatabase, type Pool } from "@7ovr/core/postgres";
@@ -97,19 +98,6 @@ export function isLikelyBot(userAgent: string) {
   return !userAgent.trim() || botPattern.test(userAgent);
 }
 
-function integerSetting(
-  value: number | undefined,
-  variable: string,
-  fallback: number,
-  min: number,
-  max: number,
-) {
-  const raw = value ?? (process.env[variable] ? Number(process.env[variable]) : fallback);
-  if (!Number.isSafeInteger(raw) || raw < min || raw > max)
-    throw new RangeError(`Expected ${variable} between ${min} and ${max}`);
-  return raw;
-}
-
 function boundedSetting(value: number | undefined, name: string, fallback: number, max: number) {
   const raw = value ?? fallback;
   if (!Number.isSafeInteger(raw) || raw < 100 || raw > max)
@@ -169,24 +157,19 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
   if (!options.authorizeAdmin && options.authNamespace !== undefined)
     throw new Error("authNamespace requires authorizeAdmin");
   const timeZone = validateTimeZone(options.timeZone ?? process.env.ANALYTICS_TIME_ZONE ?? "UTC");
-  const retentionDays = integerSetting(
-    options.retentionDays,
+  const retentionDays = analyticsSetting(
     "ANALYTICS_RETENTION_DAYS",
-    365,
-    1,
-    3650,
+    process.env,
+    options.retentionDays,
   );
-  const consentDays = integerSetting(options.consentDays, "ANALYTICS_CONSENT_DAYS", 365, 1, 400);
-  const consentVersion = integerSetting(
-    options.consentVersion,
+  const consentDays = analyticsSetting("ANALYTICS_CONSENT_DAYS", process.env, options.consentDays);
+  const consentVersion = analyticsSetting(
     "ANALYTICS_CONSENT_VERSION",
-    1,
-    1,
-    2147483647,
+    process.env,
+    options.consentVersion,
   );
   const budgetBytes =
-    integerSetting(options.storageBudgetMb, "ANALYTICS_STORAGE_BUDGET_MB", 250, 1, 1048576) *
-    1048576;
+    analyticsSetting("ANALYTICS_STORAGE_BUDGET_MB", process.env, options.storageBudgetMb) * 1048576;
   const collectionMs = boundedSetting(
     options.timeouts?.collectionMs,
     "timeouts.collectionMs",

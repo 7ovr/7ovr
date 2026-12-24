@@ -17,11 +17,20 @@ export function reportCsv(report: Report) {
         .join(","),
     );
   }
-  const state = (day?: string) =>
-    [
-      ...new Set(gaps.filter((g) => !day || g.day === day).map((g) => g.reason)),
-      ...((day ?? range.to) === report.today ? ["in_progress"] : []),
-    ].join("|");
+  const byDay = new Map<string, Set<string>>();
+  const current = new Set<string>();
+  for (const { day, reason } of gaps) {
+    current.add(reason);
+    const reasons = byDay.get(day) ?? new Set<string>();
+    reasons.add(reason);
+    byDay.set(day, reasons);
+  }
+  if (range.clamped) current.add("retention");
+  if (range.to === report.today) current.add("in_progress");
+  const coverage = [...current].join("|");
+  const previousCoverage = prior
+    ? [...new Set(prior.gaps.map((gap) => gap.reason))].join("|")
+    : comparison?.status;
   row(
     "scope",
     "page",
@@ -59,12 +68,16 @@ export function reportCsv(report: Report) {
       prior?.to,
       previous?.visitors,
       previous?.views,
-      prior ? [...new Set(prior.gaps.map((g) => g.reason))].join("|") : comparison?.status,
+      previousCoverage,
     );
   }
-  add("site", "", range.from, range.to, totals, state(), prior?.totals);
-  for (const day of days) add("day", "", day.day, day.day, day, state(day.day));
+  add("site", "", range.from, range.to, totals, coverage, prior?.totals);
+  for (const day of days) {
+    const reasons = [...(byDay.get(day.day) ?? [])];
+    if (day.day === report.today) reasons.push("in_progress");
+    add("day", "", day.day, day.day, day, reasons.join("|"));
+  }
   for (const item of paths.items)
-    add("page", item.path, range.from, range.to, item, state(), prior ? item.previous : undefined);
+    add("page", item.path, range.from, range.to, item, coverage, prior ? item.previous : undefined);
   return "\uFEFF" + rows.join("\r\n") + "\r\n";
 }

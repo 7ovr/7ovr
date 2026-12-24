@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { translationFields, translatedValue } from "../../dist/admin/translation.js";
 test("translation copies skip shared, absent and blank fields, preserving zero and false", () => {
   const fields = {
-    title: { localized: true },
+    title: { type: "text", localized: true },
     body: { localized: true },
-    total: { localized: true },
-    ok: { localized: true },
+    total: { type: "number", localized: true },
+    ok: { type: "checkbox", localized: true },
     credit: {},
   };
   const rows = translationFields(
@@ -47,4 +47,40 @@ test("translation omits retired fields from rows and nested groups", () => {
   assert.deepEqual(copy.extra, { label: "kept" });
   assert.equal(Object.hasOwn(copy, "old"), false);
   assert.notEqual(copy.id, "old");
+});
+
+test("translation candidates must satisfy the current draft schema, including nested fields", () => {
+  const option = { type: "select", options: [{ label: "Local", value: "local" }] };
+  const row = { id: crypto.randomUUID(), category: "local", retired: "drop" };
+  const fields = {
+    category: { ...option, localized: true },
+    details: { localized: true, type: "group", fields: { category: option } },
+    items: { localized: true, type: "array", maxRows: 1, fields: { category: option } },
+    total: { type: "number", localized: true },
+    published: { type: "checkbox", localized: true },
+    title: { type: "text", localized: true, maxLength: 2 },
+  };
+  const bad = translationFields(
+    fields,
+    {
+      category: "news",
+      details: { category: "news" },
+      items: [row, { ...row, id: crypto.randomUUID() }],
+      total: "3",
+      published: false,
+      title: "long draft",
+    },
+    {},
+  );
+  assert.deepEqual(
+    bad.filter((r) => r.compatible).map((r) => r.key),
+    ["published", "title"],
+  );
+  const compatible = translationFields(fields, { items: [row], total: 0, category: "local" }, {});
+  assert.ok(compatible.every((r) => r.compatible));
+  assert.deepEqual(compatible.find((r) => r.key === "items").value, [
+    { id: row.id, category: "local" },
+  ]);
+  const nested = translationFields(fields, { items: [{ ...row, category: "news" }] }, {});
+  assert.equal(nested[0].compatible, false);
 });

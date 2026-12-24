@@ -11,7 +11,7 @@ import {
   type Report,
   type SortColumn,
 } from "@/contract";
-import { addDays, daySpan, isDay, maxRangeDays, type RangePreset } from "@/day";
+import { addDays, daySpan, isDay, maxRangeDays, presetRange, type RangePreset } from "@/day";
 
 export interface View {
   filter?: string | undefined;
@@ -185,9 +185,21 @@ async function request(
   return result;
 }
 
-export async function downloadReport(view: View, signal: AbortSignal, auth: AuthMode) {
-  const params = reportParams({ ...view, page: 1 });
+export function exportParams(view: View, today: string) {
+  const requested = view.range === "custom" ? view : presetRange(view.range, today);
+  const params = reportParams({
+    ...view,
+    range: "custom",
+    from: requested.from,
+    to: requested.to,
+    page: 1,
+  });
   params.set("format", "csv");
+  return params;
+}
+
+export async function downloadReport(view: View, signal: AbortSignal, data: Report) {
+  const params = exportParams(view, data.today);
   const response = await fetch(endpoint + "?" + params, {
     signal,
     cache: "no-store",
@@ -195,12 +207,12 @@ export async function downloadReport(view: View, signal: AbortSignal, auth: Auth
     referrerPolicy: "no-referrer",
   });
   if (!response.ok || !response.headers.get("content-type")?.startsWith("text/csv"))
-    throw new RequestError(response.status, auth);
+    throw new RequestError(response.status, data.auth);
   const blob = await response.blob();
   signal.throwIfAborted();
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = "analytics-" + view.from + "-" + view.to + ".csv";
+  link.download = "analytics-" + data.range.from + "-" + data.range.to + ".csv";
   try {
     link.click();
   } finally {

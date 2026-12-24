@@ -130,12 +130,12 @@ function Source({
     );
   if (!data) return <p role="status">{t("Loading")}</p>;
   const rows = translationFields(fields, data.content, target);
-  const missing = rows.filter((r) => !r.present);
+  const missing = rows.filter((r) => r.compatible && !r.present);
   return (
     <>
       <p role="status" className="text-xs text-muted-foreground">
         {t("Source fields filled: {{filled}} of {{total}}", {
-          filled: rows.length - missing.length,
+          filled: rows.filter((row) => row.present).length,
           total: rows.length,
         })}
       </p>
@@ -158,30 +158,38 @@ function Source({
       >
         {t("Copy to empty fields")}
       </Button>
-      {rows.map(({ key, field, value, present }) => {
+      {rows.map(({ key, field, value, present, compatible }) => {
         const name = field.label ?? t(fieldLabel(key));
         return (
           <div key={key} className="grid min-w-0 gap-1 border-t pt-2 wrap-anywhere">
             <strong>{name}</strong>
-            <div className="max-h-52 overflow-auto whitespace-pre-wrap text-muted-foreground">
-              <HistoryValue linkTargets={linkTargets} field={field} value={value} />
-            </div>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="justify-self-start"
-              disabled={disabled}
-              aria-label={t("Copy {{field}}", { field: name })}
-              onClick={() => {
-                if (
-                  !present ||
-                  window.confirm(t("Replace the current value of {{field}}?", { field: name }))
-                )
-                  onCopy({ [key]: translatedValue(field, value) });
-              }}
-            >
-              {t("Copy field")}
-            </Button>
+            {!compatible ? (
+              <p className="text-warning">
+                {t("This value no longer fits the field. Enter a new value instead.")}
+              </p>
+            ) : (
+              <>
+                <div className="max-h-52 overflow-auto whitespace-pre-wrap text-muted-foreground">
+                  <HistoryValue linkTargets={linkTargets} field={field} value={value} />
+                </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="justify-self-start"
+                  disabled={disabled}
+                  aria-label={t("Copy {{field}}", { field: name })}
+                  onClick={() => {
+                    if (
+                      !present ||
+                      window.confirm(t("Replace the current value of {{field}}?", { field: name }))
+                    )
+                      onCopy({ [key]: translatedValue(field, value) });
+                  }}
+                >
+                  {t("Copy field")}
+                </Button>
+              </>
+            )}
           </div>
         );
       })}

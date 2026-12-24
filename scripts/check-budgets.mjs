@@ -49,13 +49,34 @@ const report = {
   paths: { complete: true, total: items.length, items },
   comparison: { status: "available", from: "2025-12-02", to: "2025-12-31", gaps: [], totals },
 };
-const samples = [];
-for (let i = 0; i < 5; i++) {
-  const start = performance.now();
-  const csv = reportCsv(report);
-  samples.push(performance.now() - start);
-  assert.equal(csv.trimEnd().split("\r\n").length, 5002);
+const days = Array.from({ length: 3650 }, (_, i) => ({
+  day: new Date(Date.UTC(2026, 0, 30 - i)).toISOString().slice(0, 10),
+  ...totals,
+})).reverse();
+const gaps = days.map(({ day }) => ({ day, reason: "unavailable" }));
+for (const [name, input] of [
+  ["standard", report],
+  [
+    "gap-heavy",
+    {
+      ...report,
+      days,
+      gaps,
+      range: { from: days[0].day, to: range.to },
+      comparison: { status: "retention" },
+    },
+  ],
+]) {
+  const samples = [];
+  for (let i = 0; i < 5; i++) {
+    const start = performance.now();
+    const csv = reportCsv(input);
+    samples.push(performance.now() - start);
+    assert.equal(csv.trimEnd().split("\r\n").length, 5002 + input.days.length);
+    if (input.gaps.length)
+      assert.equal(csv.match(/"unavailable"/g)?.length, 5001 + input.days.length);
+  }
+  const median = samples.sort((a, b) => a - b)[2];
+  console.log(name, "5,000-page CSV median", Math.round(median), "ms");
+  assert.ok(median < 1000, "CSV export exceeded one second");
 }
-const median = samples.sort((a, b) => a - b)[2];
-console.log("5,000-page CSV median", Math.round(median), "ms");
-assert.ok(median < 1000, "CSV export exceeded one second");

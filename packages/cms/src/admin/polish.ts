@@ -74,6 +74,12 @@ export const polish = {
   "Missing translation": "Brak tłumaczenia",
   "Try a different status or clear the filters.": "Wybierz inny status lub wyczyść filtry.",
   "Clear filters": "Wyczyść filtry",
+  "This value no longer fits the field. Enter a new value instead.":
+    "Ta wartość nie pasuje już do pola. Wprowadź nową wartość.",
+  "Preparing a recovery copy. Wait before refreshing.":
+    "Przygotowywanie kopii. Zaczekaj z odświeżeniem.",
+  "Latest edits ready for recovery in this tab for up to 15 minutes.":
+    "Ostatnie zmiany można odzyskać w tej karcie przez maksymalnie 15 minut.",
   "Turning on recovery…": "Włączanie odzyskiwania…",
   "Checking recovery…": "Sprawdzanie kopii…",
   "Resolve conflicts to resume recovery.": "Rozwiąż konflikty, aby wznowić odzyskiwanie.",

@@ -106,7 +106,7 @@ async function main() {
     } catch (error) {
       const detail =
         error instanceof Error &&
-        /^(Public path collision|Reserved locale prefix|Unknown route locale|Duplicate published translation|Path collides with locale prefix|Invalid |Expected |Configure |Default locale)/.test(
+        /^(Published paths differ|Update the CMS|Public path collision|Reserved locale prefix|Unknown route locale|Duplicate published translation|Path collides with locale prefix|Invalid |Expected |Configure |Default locale)/.test(
           error.message,
         )
           ? error.message.replace(/\p{Cc}/gu, " ").slice(0, 180)

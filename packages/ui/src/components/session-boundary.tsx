@@ -16,6 +16,18 @@ import {
 import { clearRecovery, hasSignOutStorage, onSignOut } from "@/components/cms-session";
 import { SessionMask, useAdminUI, type AdminNamespace } from "@/components/provider";
 
+const SessionExpiry = createContext<{ current: (() => void) | undefined } | null>(null);
+export function useSessionExpiry(handler: (() => void) | undefined) {
+  const expiry = useContext(SessionExpiry);
+  useLayoutEffect(() => {
+    if (!expiry) return;
+    expiry.current = handler;
+    return () => {
+      expiry.current = undefined;
+    };
+  }, [expiry, handler]);
+}
+
 const SessionSignal = createContext<AbortSignal | undefined>(undefined);
 const SessionActive = createContext<((active: boolean) => void) | undefined>(undefined);
 export const useSessionSignal = () => useContext(SessionSignal);
@@ -37,6 +49,7 @@ export function SessionBoundary({
 }) {
   const { lang } = useAdminUI();
   const [session, setSession] = useState(() => ({ id: 0, controller: new AbortController() }));
+  const expiry = useRef<(() => void) | undefined>(undefined);
   const [signedIn, setSignedIn] = useState(false);
   const [check, setCheck] = useState<"idle" | "pending" | "failed">("idle");
   const checkDialog = useRef<HTMLDivElement>(null);
@@ -56,10 +69,12 @@ export function SessionBoundary({
   useLayoutEffect(() => {
     let active = true;
     let checking = false;
+    const controller = new AbortController();
     let previous: string | undefined;
     const reset = () => {
       if (!active || session.controller.signal.aborted) return;
       session.controller.abort();
+      controller.abort();
       setCheck("idle");
       setSignedIn(false);
       setSession({ id: session.id + 1, controller: new AbortController() });
@@ -78,14 +93,17 @@ export function SessionBoundary({
           cache: "no-store",
           redirect: "error",
           referrerPolicy: "no-referrer",
-          signal: AbortSignal.timeout(8000),
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
         });
         if (response.status !== 401 && !response.ok) throw new Error("Session check unavailable");
         const id = response.ok ? (await response.json())?.session?.id : null;
         if (!active || session.controller.signal.aborted) return false;
         if (!id || (previous && previous !== id)) {
           if (owner === "cms") clearRecovery();
-          reset();
+          if (!id && owner === "cms" && expiry.current && hasSignOutStorage(owner)) {
+            setCheck("idle");
+            expiry.current();
+          } else reset();
           return false;
         }
         previous = id;
@@ -100,9 +118,10 @@ export function SessionBoundary({
     };
     handlers.current = { owner, reset, verify };
     if (!signedIn) setCheck("idle");
-    else if (owner && !hasSignOutStorage(owner)) void verify();
+    else if (owner) void verify();
     return () => {
       active = false;
+      controller.abort();
       handlers.current = null;
     };
   }, [session, owner, signedIn]);
@@ -136,7 +155,7 @@ export function SessionBoundary({
       <SessionActive.Provider value={setSignedIn}>
         <SessionMask.Provider value={check !== "idle"}>
           <SessionSignal.Provider key={session.id} value={session.controller.signal}>
-            {children}
+            <SessionExpiry.Provider value={expiry}>{children}</SessionExpiry.Provider>
           </SessionSignal.Provider>
         </SessionMask.Provider>
       </SessionActive.Provider>

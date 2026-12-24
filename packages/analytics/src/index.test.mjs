@@ -728,6 +728,26 @@ test(
     assert.equal(partly.range.clamped, true);
     assert.equal(partly.comparison.status, "retention");
     assert.equal(partly.totals.views, 10);
+    for (const [query, end] of [
+      ["preset=365d", today],
+      ["from=" + addDays(today, -50) + "&to=" + addDays(today, -20), addDays(today, -20)],
+    ]) {
+      const res = await analytics.adminHandler(
+        request("/api/analytics/stats?format=csv&" + query, { method: "GET" }),
+      );
+      assert.equal(res.status, 200);
+      const csv = await res.text();
+      for (const row of csv
+        .trim()
+        .split("\r\n")
+        .filter((line) => /^"(site|page)"/.test(line))) {
+        const cells = row.split('","');
+        assert.equal(cells[2], addDays(today, -29));
+        assert.equal(cells[3], end);
+        assert.ok(cells[7].split("|").includes("retention"));
+        assert.equal(cells[12], 'retention"');
+      }
+    }
     for (const query of [
       `?from=${addDays(today, -50)}&to=${addDays(today, -40)}`,
       `?from=${today}&to=${addDays(today, 1)}`,
