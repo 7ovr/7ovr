@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { resumeTab } from "./return-flow.mjs";
 import { chromium } from "playwright";
 
 export async function checkSignOut(origin, password, entryId) {
@@ -210,7 +211,7 @@ export async function checkSignOut(origin, password, entryId) {
         });
       });
     });
-    const resume = () => fallback.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const resume = () => resumeTab(fallback);
     const record = fallback.getByRole("button", { name: address, exact: true });
     await record.waitFor();
     await fallback.route("**/api/cms/auth/get-session", (route) => route.abort(), { times: 1 });

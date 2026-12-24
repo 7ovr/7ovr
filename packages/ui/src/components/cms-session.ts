@@ -59,23 +59,25 @@ export function onSignOut(
     if (event.key === name) receive(event.newValue);
   };
   const local = (event: Event) => receive((event as CustomEvent).detail);
-  let lastEvent = "";
-  let lastTime = 0;
-  const away = () => {
-    lastEvent = "";
+  let away = false;
+  let blurTimer: ReturnType<typeof setTimeout> | undefined;
+  const blur = () => {
+    clearTimeout(blurTimer);
+    blurTimer = setTimeout(() => {
+      if (!document.hasFocus()) away = true;
+    }, 0);
   };
-  const check = (event: Event) => {
+  const check = () => {
+    clearTimeout(blurTimer);
     if (document.visibilityState === "hidden") {
-      away();
+      away = true;
       return;
     }
+    const returned = away;
+    away = false;
     const latest = stamp(name);
-    const now = performance.now();
-    const paired = lastEvent && lastEvent !== event.type && now - lastTime < 500;
-    lastTime = now;
-    lastEvent = event.type;
     if (latest && latest !== seen) receive(latest);
-    else if (!paired || latest !== seen) {
+    else if (returned || latest !== seen) {
       const prior = seen;
       void verify?.().then((valid) => {
         if (valid && latest === null && seen === prior) seen = null;
@@ -85,16 +87,17 @@ export function onSignOut(
   if (typeof window !== "undefined") {
     window.addEventListener("storage", storage);
     window.addEventListener(name, local);
-    window.addEventListener("blur", away);
+    window.addEventListener("blur", blur);
     window.addEventListener("focus", check);
     document.addEventListener("visibilitychange", check);
   }
   return () => {
+    clearTimeout(blurTimer);
     channel?.close();
     if (typeof window === "undefined") return;
     window.removeEventListener("storage", storage);
     window.removeEventListener(name, local);
-    window.removeEventListener("blur", away);
+    window.removeEventListener("blur", blur);
     window.removeEventListener("focus", check);
     document.removeEventListener("visibilitychange", check);
   };

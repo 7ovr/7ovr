@@ -68,21 +68,21 @@ export function SessionBoundary({
   } | null>(null);
   useLayoutEffect(() => {
     let active = true;
-    let checking = false;
-    const controller = new AbortController();
+    let pending: AbortController | undefined;
     let previous: string | undefined;
     const reset = () => {
       if (!active || session.controller.signal.aborted) return;
       session.controller.abort();
-      controller.abort();
+      pending?.abort();
       setCheck("idle");
       setSignedIn(false);
       setSession({ id: session.id + 1, controller: new AbortController() });
     };
     const verify = async () => {
-      if (!owner || !signedIn || checking || !active || session.controller.signal.aborted)
-        return false;
-      checking = true;
+      if (!owner || !signedIn || !active || session.controller.signal.aborted) return false;
+      pending?.abort();
+      const controller = new AbortController();
+      pending = controller;
       const focused = document.activeElement;
       if (focused instanceof HTMLElement && focused.closest(".ovr-workspace, .ovr-portal")) {
         previousFocus.current ??= focused;
@@ -97,10 +97,10 @@ export function SessionBoundary({
         });
         if (response.status !== 401 && !response.ok) throw new Error("Session check unavailable");
         const id = response.ok ? (await response.json())?.session?.id : null;
-        if (!active || session.controller.signal.aborted) return false;
+        if (!active || controller.signal.aborted || session.controller.signal.aborted) return false;
         if (!id || (previous && previous !== id)) {
           if (owner === "cms") clearRecovery();
-          if (!id && owner === "cms" && expiry.current && hasSignOutStorage(owner)) {
+          if (owner === "cms" && expiry.current && hasSignOutStorage(owner)) {
             setCheck("idle");
             expiry.current();
           } else reset();
@@ -110,10 +110,11 @@ export function SessionBoundary({
         setCheck("idle");
         return true;
       } catch {
-        if (active && !session.controller.signal.aborted) setCheck("failed");
+        if (active && !controller.signal.aborted && !session.controller.signal.aborted)
+          setCheck("failed");
         return false;
       } finally {
-        checking = false;
+        if (pending === controller) pending = undefined;
       }
     };
     handlers.current = { owner, reset, verify };
@@ -121,7 +122,7 @@ export function SessionBoundary({
     else if (owner) void verify();
     return () => {
       active = false;
-      controller.abort();
+      pending?.abort();
       handlers.current = null;
     };
   }, [session, owner, signedIn]);

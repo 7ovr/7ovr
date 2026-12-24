@@ -82,6 +82,17 @@ export async function checkPublication(origin, password) {
     await capture("preview");
     const enable = button("Select field");
     const heading = preview.locator("h1");
+    let sessionReads = 0;
+    const delayedSession = async (route) => {
+      sessionReads++;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await route.continue();
+    };
+    await page.route("**/api/cms/auth/get-session", delayedSession);
+    await heading.click();
+    await button("Mobile").click();
+    assert.equal(await button("Mobile").getAttribute("aria-pressed"), "true");
+    await button("Fit to width").click();
     assert.equal(await heading.getAttribute("tabindex"), null);
     await enable.click();
     const editable = preview.getByRole("button", { name: "Edit Title", exact: true });
@@ -107,6 +118,8 @@ export async function checkPublication(origin, password) {
     await enable.click();
     await editable.press("Enter");
     await page.waitForFunction(() => document.activeElement?.id === "cms-field-title");
+    await page.unroute("**/api/cms/auth/get-session", delayedSession);
+    assert.equal(sessionReads, 0);
     const title = page.getByRole("textbox", { name: "Title", exact: true });
     await title.fill("   ");
     await page.getByRole("button", { name: /Title.*Required to publish/ }).click();

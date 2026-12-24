@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
+export function resumeTab(page) {
+  return page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete document.visibilityState;
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  });
+}
+
 export async function checkReturns(origin, password, entryId) {
   const browser = await chromium.launch();
   try {
@@ -14,12 +24,7 @@ export async function checkReturns(origin, password, entryId) {
       assert.ok(result.ok());
     };
     const signIn = () => request("password", { password });
-    const resume = () =>
-      page.evaluate(() => {
-        window.dispatchEvent(new Event("blur"));
-        document.dispatchEvent(new Event("visibilitychange"));
-        window.dispatchEvent(new Event("focus"));
-      });
+    const resume = () => resumeTab(page);
     const workspace = page.locator(".ovr-workspace");
     const passwordInput = page.getByLabel("Password", { exact: true });
     await signIn();
@@ -48,23 +53,39 @@ export async function checkReturns(origin, password, entryId) {
     await title.waitFor();
     const saved = await title.inputValue();
     await title.fill("Pending after expiry");
-    await request("sign-out");
-    await resume();
-    await passwordInput.fill(password);
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await title.waitFor();
-    assert.equal(await title.inputValue(), "Pending after expiry");
-    await request("sign-out");
-    await signIn();
-    await resume();
-    await page.waitForFunction(
-      (value) => document.querySelector("#cms-field-title:enabled")?.value === value,
-      saved,
-    );
+    async function expireWithDialog(dialog, replace = false) {
+      await dialog.waitFor();
+      await request("sign-out");
+      if (replace) await signIn();
+      await resume();
+      await page.locator("#cms-password").waitFor();
+      assert.equal(await dialog.count(), 0);
+      assert.equal(await page.locator("#cms-field-title").count(), 0);
+      await passwordInput.fill(password);
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      if (!(await title.isVisible()))
+        await page
+          .getByRole("navigation", { name: "Content sections" })
+          .getByRole("button", { name: /^General/ })
+          .click();
+      await title.waitFor();
+      assert.equal(await title.inputValue(), "Pending after expiry");
+    }
+    await page.getByRole("button", { name: "Find field" }).click();
+    await expireWithDialog(page.getByRole("dialog", { name: "Find field" }));
+    await page.getByRole("button", { name: "Publish", exact: true }).click();
+    await expireWithDialog(page.getByRole("alertdialog"), true);
+    const section = (name) =>
+      page
+        .getByRole("navigation", { name: "Content sections" })
+        .getByRole("button", { name, exact: true });
+    await section("Story").click();
+    await page.getByRole("button", { name: "Image library", exact: true }).click();
+    await expireWithDialog(page.getByRole("dialog", { name: "Image library" }));
 
     const toggle = page.getByRole("checkbox", { name: "Recover edits after a refresh" });
     await toggle.click();
-    await page.getByText(/Recovery on for this tab/).waitFor();
+    await page.getByText(/Latest edits ready for recovery/).waitFor();
     const ready = page.getByText(/Latest edits ready for recovery/);
     await title.fill("Previously protected");
     await ready.waitFor();

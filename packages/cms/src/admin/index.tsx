@@ -157,12 +157,7 @@ function Workspace({
     [leaving, setLeaving] = useState<(() => void) | null>(null);
 
   useSessionExpiry(
-    dirty && !login
-      ? () => {
-          setLeaving(null);
-          report(new RequestError("Session expired", 401));
-        }
-      : undefined,
+    dirty && !login ? () => report(new RequestError("Session expired", 401)) : undefined,
   );
 
   const [view, setView] = useState<DocumentView>("content");
@@ -317,6 +312,7 @@ function Workspace({
         }
       }
       clearRecovery();
+      setLeaving(null);
       setLogin(true);
       setError("");
       return;
@@ -522,7 +518,7 @@ function Workspace({
       }
     />
   );
-  if (login && !catalog) return signIn;
+  if (login && (!catalog || !entry)) return signIn;
   if (!catalog || !listing)
     return (
       <WorkspaceStatus
@@ -544,24 +540,26 @@ function Workspace({
         hidden={login}
         className="cms-root cms-workspace"
         sidebar={
-          <>
-            <WorkspaceBrand brand={brand} />
-            <WorkspaceNavigation
-              label={t("Collections")}
-              current={kind}
-              busy={busy}
-              onSelect={openCollection}
-              groups={kinds
-                .filter((k) => Object.keys(site[k] ?? {}).length)
-                .map((k) => ({
-                  key: k,
-                  label: t(label(k)),
-                  icon: kindIcons[k],
-                  href: routeUrl(k, null, locale).href,
-                }))}
-            />
-            {navigation}
-          </>
+          !login && (
+            <>
+              <WorkspaceBrand brand={brand} />
+              <WorkspaceNavigation
+                label={t("Collections")}
+                current={kind}
+                busy={busy}
+                onSelect={openCollection}
+                groups={kinds
+                  .filter((k) => Object.keys(site[k] ?? {}).length)
+                  .map((k) => ({
+                    key: k,
+                    label: t(label(k)),
+                    icon: kindIcons[k],
+                    href: routeUrl(k, null, locale).href,
+                  }))}
+              />
+              {navigation}
+            </>
+          )
         }
       >
         <WorkspacePane ref={content} aria-label={t(label(kind))}>
@@ -574,25 +572,27 @@ function Workspace({
                 current={listing.selected!.text}
               />
             )}
-            <AccountMenu
-              cmsSession
-              changeInterfaceLanguage={changeInterfaceLanguage}
-              busy={busy}
-              onSignOut={() =>
-                guard(
-                  () =>
-                    void run(async () => {
-                      await post(responses.signedOut, {}, "/api/cms/auth/sign-out");
-                      changeList(defaultList, true);
-                      setCatalog(null);
-                      setLogin(true);
-                      navigate(kind, null, locale, "content", true);
-                      setDirty(false);
-                      notifySignOut("cms");
-                    }),
-                )
-              }
-            />
+            {!login && (
+              <AccountMenu
+                cmsSession
+                changeInterfaceLanguage={changeInterfaceLanguage}
+                busy={busy}
+                onSignOut={() =>
+                  guard(
+                    () =>
+                      void run(async () => {
+                        await post(responses.signedOut, {}, "/api/cms/auth/sign-out");
+                        changeList(defaultList, true);
+                        setCatalog(null);
+                        setLogin(true);
+                        navigate(kind, null, locale, "content", true);
+                        setDirty(false);
+                        notifySignOut("cms");
+                      }),
+                  )
+                }
+              />
+            )}
           </WorkspaceHeader>
           {catalog.pendingRefreshes?.length > 0 && (
             <WarningAlert
@@ -638,6 +638,7 @@ function Workspace({
               setView={(tab) => navigate(kind, entry.id, locale, tab)}
               pageName={listing.selected?.pageName}
               key={entry.id}
+              suspended={login}
               recoveryEnabled={catalog.draftRecovery === true && !login}
               session={session}
               previewPath={preview}

@@ -103,6 +103,7 @@ export interface DocumentEditorProps {
   setView: (view: DocumentView) => void;
   pageName: string | undefined;
   session: number;
+  suspended: boolean;
   recoveryEnabled: boolean;
   row: Row;
   site: SiteConfig;
@@ -308,6 +309,13 @@ function ScopeEditor(props: ScopeEditorProps) {
   const [pending, setPending] = useState<Pending>(null);
   const running = useRef(false);
   const [uploading, setUploading] = useState("");
+  useEffect(() => {
+    if (props.suspended) {
+      setPublishScope(null);
+      setPathDialogOpen(false);
+      setFocusTarget(null);
+    }
+  }, [props.suspended]);
 
   useEffect(() => {
     let active = true;
@@ -505,6 +513,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     (sharedDirty || sharedState === "Draft" || sharedState === "Changed");
 
   useEffect(() => {
+    if (props.suspended) return;
     function onKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
@@ -923,6 +932,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       </Button>
     </StatePanel>
   );
+  if (props.suspended) return null;
   if (draftError)
     return (
       <StatePanel role="alert" title={t("Could not load this draft")} description={t(draftError)}>
