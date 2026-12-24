@@ -469,6 +469,24 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       ).rows.map(withSources);
     },
     deletePage: (entryId: string) => deleteEntry("pages", entryId),
+    async translationSource(scope: Scope, source: string) {
+      if (!scope.locale || source === scope.locale || !config.locales.includes(source))
+        throw new Error("Invalid source language");
+      const { rows } = await pool.query<{ content: Content; changed: boolean }>(
+        `
+        SELECT s.content, t.published_at IS NOT NULL AND s.content IS DISTINCT FROM (
+          SELECT h.content FROM cms_history h
+          WHERE h.entry_id=s.entry_id AND h.scope=s.scope AND h.published_at<=t.published_at
+          ORDER BY h.revision DESC LIMIT 1
+        ) AS changed
+        FROM cms_entries e JOIN cms_drafts s ON e.id=s.entry_id
+        LEFT JOIN cms_drafts d ON d.entry_id=e.id AND d.scope=$5
+        LEFT JOIN cms_history t ON (t.entry_id,t.scope,t.revision)=(d.entry_id,d.scope,d.live_revision)
+        WHERE e.id=$1 AND s.scope=$6 AND e.deleted_at IS NULL AND ${configuredModel}`,
+        [scope.entryId, ...models, scopeKey(scope)[1], source],
+      );
+      return rows[0] ?? null;
+    },
     async readDraft(scope: Scope): Promise<Draft | null> {
       const { rows } = await pool.query<Draft>(
         "SELECT revision, content, path FROM cms_drafts JOIN cms_entries ON id=entry_id WHERE entry_id=$1 AND scope=$2 AND deleted_at IS NULL",

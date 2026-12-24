@@ -1,4 +1,15 @@
 export const polish = {
+  "Compare translations": "Porównaj tłumaczenia",
+  "Source language": "Język źródłowy",
+  "Translation unavailable.": "Tłumaczenie niedostępne.",
+  "Source fields filled: {{filled}} of {{total}}": "Wypełnione pola: {{filled}} z {{total}}",
+  "The source differs from when this translation went live.":
+    "Treść źródłowa zmieniła się od publikacji tego tłumaczenia.",
+  "Copy to empty fields": "Skopiuj do pustych pól",
+  "Copy {{field}}": "Kopiuj: {{field}}",
+  "Copy field": "Kopiuj pole",
+  "Replace the current value of {{field}}?": "Zastąpić bieżącą wartość pola „{{field}}”?",
+  "Copied to draft. Review before saving.": "Skopiowano do szkicu. Sprawdź przed zapisaniem.",
   "Find field": "Znajdź pole",
   "No matching fields": "Brak pasujących pól",
   Duplicate: "Duplikuj",

@@ -53,6 +53,7 @@ const trashed = z.object({ id: z.string(), title: z.string() });
 
 export const responses = {
   catalog,
+  translation: z.object({ content, changed: z.boolean() }),
   revision,
   saved: z.union([
     revision,

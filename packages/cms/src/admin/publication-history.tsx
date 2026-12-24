@@ -72,12 +72,21 @@ export function HistoryValue({
     ) : (
       <>{t("Not set")}</>
     );
-  if (field?.type !== "image") {
+  if (
+    field?.type !== "image" &&
+    !(
+      !field &&
+      "alt" in value &&
+      typeof value.alt === "string" &&
+      "id" in value &&
+      typeof value.id === "string"
+    )
+  ) {
     const children = field?.type === "array" || field?.type === "group" ? field.fields : {};
     return (
       <dl className="grid gap-2">
         {Object.entries(value)
-          .filter(([key]) => key !== "id" || field?.type !== "array")
+          .filter(([key]) => key !== "id" || (!!field && field.type !== "array"))
           .map(([key, v]) => (
             <div key={key}>
               <dt className="text-xs text-muted-foreground">

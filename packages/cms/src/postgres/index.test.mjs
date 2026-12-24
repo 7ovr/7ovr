@@ -54,6 +54,16 @@ test("Postgres publishes and restores one scope atomically", { skip: !databaseUr
   await store.saveDraft(en, 0, { content: { title: "English draft" }, path });
   const initialRefresh = randomUUID();
   await store.publish(pl, 1, initialRefresh);
+  assert.deepEqual(await store.translationSource(en, "pl"), {
+    content: { title: "A" },
+    changed: false,
+  });
+  assert.deepEqual(await store.translationSource(pl, "en"), {
+    content: { title: "English draft" },
+    changed: true,
+  });
+  await assert.rejects(store.translationSource(pl, "pl"), /source language/);
+  await assert.rejects(store.translationSource(pl, "fr"), /source language/);
   assert.deepEqual(await store.listPendingRefreshes(), [{ ...pl, title: "A" }]);
   const typed = { store, model: "pages.services", origin: "https://example.com" };
   assert.deepEqual((await read(path, typed)).content, { title: "A", price: 70 });

@@ -28,3 +28,9 @@ Search and sorting work within the filtered results. Opening an entry takes you 
 ## Missing Translations
 
 Save and publish each language independently. A translation stays private until you publish it. Its public URL returns 404, and it appears in the sitemap and language alternates only after publication.
+
+## Compare Translations
+
+Open **Compare translations** in Publication details. Pick another saved language of the same entry. The panel loads its saved fields on demand. **Copy to empty fields** starts a translation or fills gaps without overwriting existing top-level values. To replace a field, use **Copy field** and confirm. Review links, images and alt text. The path and shared values stay unchanged. Save and publish manually.
+
+The count measures populated fields against nonempty source fields. It cannot verify the language or quality of the translation. A warning compares the saved source with its last publication at the time the target went live. If no such source publication exists, the current source is new. Reopen the panel to refresh it.

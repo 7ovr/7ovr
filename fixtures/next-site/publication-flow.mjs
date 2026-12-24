@@ -53,6 +53,12 @@ export async function checkPublication(origin, password) {
       "/new-story",
     );
     await page.goto(url);
+    await page.getByText("Compare translations", { exact: true }).click();
+    await page.getByText("Artykuł", { exact: true }).first().waitFor();
+    await page.getByText(/Source fields filled: 1 of 1/).waitFor();
+    assert.ok(await button("Copy to empty fields").isDisabled());
+    await capture("translation");
+    await page.getByText("Compare translations", { exact: true }).click();
     const publicLink = page.getByRole("link", { name: "View live page" });
     await publicLink.waitFor();
     assert.equal(await publicLink.getAttribute("href"), origin + "/en/live-story");
@@ -140,6 +146,19 @@ export async function checkPublication(origin, password) {
       .waitFor();
     for (const path of ["/en/new-story", "/artykul"])
       assert.ok((await (await fetch(origin + path)).text()).includes("Editorial team"));
+    await page.goto(origin + "/admin/posts?locale=pl&entry=" + entryId);
+    await page.getByText("Porównaj tłumaczenia", { exact: true }).click();
+    await page.getByText(/Treść źródłowa zmieniła się/).waitFor();
+    await button("Skopiuj do pustych pól").click();
+    assert.equal(await page.locator("#cms-field-title").inputValue(), "Artykuł");
+    assert.equal(await page.locator("#cms-field-path").inputValue(), "/artykul");
+    assert.equal(await page.locator("#cms-field-credit").inputValue(), "Editorial team");
+    await page.getByText(/Wypełnione pola: 3 z 3/).waitFor();
+    await capture("translation-pl");
+    const result = await page.request.get(
+      endpoint + "?view=draft&entryId=" + entryId + "&locale=pl",
+    );
+    assert.equal((await result.json()).content.body, undefined);
   } finally {
     await browser.close();
   }

@@ -173,6 +173,10 @@ export function createAdminHandler(
           entryId: query.get("entryId"),
           locale: query.get("locale") || null,
         });
+        if (view === "translation") {
+          const result = await store.translationSource(target, query.get("source") ?? "");
+          return result ? json(result) : json({ error: "Translation unavailable." }, 404);
+        }
         if (view === "draft") return json(await store.readDraft(target));
         if (view === "publication")
           return json(await store.publicationReview(target, query.get("links") === "1"));

@@ -68,6 +68,7 @@ import {
 import { PublicationHistory } from "@/admin/publication-history";
 import { PreviewPanel } from "@/admin/preview-panel";
 import { previewSource } from "@/admin/preview";
+import { TranslationPanel } from "@/admin/translation-panel";
 import { FieldFinder } from "@/admin/field-finder";
 import type { Removal } from "@/admin/field-tools";
 import { StructuredField } from "@/admin/structured-field";
@@ -397,19 +398,42 @@ function ScopeEditor(props: ScopeEditorProps) {
 
   useEffect(() => {
     if (!focusTarget || view !== tabOf(focusTarget)) return;
-    const frame = requestAnimationFrame(() => {
-      const input = document.getElementById(fieldId(focusTarget));
-      const target = input?.hidden
-        ? (document.querySelector<HTMLElement>(
-            "#" + CSS.escape(fieldId(focusTarget) + "-alt") + ":enabled",
-          ) ?? input.closest('[data-slot="field"]')?.querySelector("button"))
+    const id = fieldId(focusTarget);
+    const cancel = () => setFocusTarget(null);
+    const focus = () => {
+      const input = document.getElementById(id);
+      if (!input) return;
+      const target = input.hidden
+        ? (document.querySelector<HTMLElement>("#" + CSS.escape(id + "-alt") + ":enabled") ??
+          input.closest('[data-slot="field"]')?.querySelector("button"))
         : input;
       for (let node = target?.parentElement; node; node = node.parentElement)
         if (node instanceof HTMLDetailsElement) node.open = true;
       target?.focus();
-      setFocusTarget(null);
+      cancel();
+    };
+    const observer = new MutationObserver(focus);
+    const frame = requestAnimationFrame(() => {
+      if (!document.getElementById(id)) {
+        observer.observe(document.body, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["id"],
+        });
+        document.addEventListener("pointerdown", cancel);
+        document.addEventListener("keydown", cancel);
+      }
+      focus();
     });
-    return () => cancelAnimationFrame(frame);
+    const timer = setTimeout(cancel, 15000);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      observer.disconnect();
+      document.removeEventListener("pointerdown", cancel);
+      document.removeEventListener("keydown", cancel);
+    };
   }, [focusTarget, view, drafts !== null]);
 
   const localChanges = useMemo(
@@ -1275,6 +1299,34 @@ function ScopeEditor(props: ScopeEditorProps) {
               )}
               {!hostPage && (
                 <div className="px-4 lg:px-3">{renderPath(local.path ?? "", editPath)}</div>
+              )}
+              {!loading && localizedNames.length > 0 && (
+                <TranslationPanel
+                  linkTargets={props.linkTargets}
+                  key={props.session + ":" + saved}
+                  entryId={row.id}
+                  locale={locale}
+                  sources={site.locales.filter((code) => code !== locale && rowFor(code)?.revision)}
+                  fields={fields}
+                  target={local.content}
+                  disabled={editLocked}
+                  onExpired={props.report}
+                  onCopy={(values) => {
+                    for (const [name, value] of Object.entries(values)) edit("local", name, value);
+                    setRemovals(
+                      (current) =>
+                        new Map(
+                          [...current].filter(
+                            ([path]) =>
+                              !Object.keys(values).some(
+                                (key) => key === path || path.startsWith(key + "."),
+                              ),
+                          ),
+                        ),
+                    );
+                    setNotice(t("Copied to draft. Review before saving."));
+                  }}
+                />
               )}
               {!loading && readiness.length > 0 && (
                 <section className="mt-4 grid min-w-0 gap-1 border-t px-4 py-3 lg:px-3">
