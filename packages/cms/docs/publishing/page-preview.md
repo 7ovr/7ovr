@@ -64,7 +64,7 @@ function Article({ content, preview = false }) {
 }
 ```
 
-Set `preview` only in the server component that renders the saved preview. Use simple, visible elements present when the frame loads. Use the row ID for a repeatable field. Keep markers outside user-supplied HTML. A group or array container does not identify a single input.
+Set `preview` only in the server component that renders the saved preview. Use simple, visible elements present when the frame loads. Skip empty text elements unless you render a visible placeholder in the preview. Use the row ID for a repeatable field. Keep markers outside user-supplied HTML. A group or array container does not identify a single input.
 
 Choose **Select field**, then click a highlighted element or focus it and press Enter or Space. Escape inside the preview exits selection. The CMS opens the corresponding tab and section and focuses the field. Edits and publication still use the normal form. The preview continues to show saved localized content and published shared content.
 

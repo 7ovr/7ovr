@@ -192,11 +192,31 @@ export async function checkPublication(origin, password) {
       .frameLocator('iframe[title="Podgląd strony"]')
       .locator('h1[role="button"]');
     await polishHeading.waitFor();
+    assert.equal(
+      await page
+        .frameLocator('iframe[title="Podgląd strony"]')
+        .locator('[data-7ovr-field="body"]')
+        .count(),
+      0,
+    );
     assert.ok(
       await button("Wybierz pole").evaluate(
         (el) => el.parentElement.scrollWidth <= el.parentElement.clientWidth + 1,
       ),
     );
+    const layout = await button("Wybierz pole").evaluate((el) => {
+      const toolbar = el.parentElement;
+      toolbar.scrollIntoView({ block: "start", behavior: "instant" });
+      const buttons = [...toolbar.querySelectorAll("button")].map((b) => b.getBoundingClientRect());
+      return {
+        gap: buttons.slice(1).map((b, i) => Math.round(b.left - buttons[i].right)),
+        sameRow: buttons.every((b) => b.top === buttons[0].top),
+        equalSize: [...buttons, toolbar.querySelector("a").getBoundingClientRect()].every(
+          (b) => b.height === 44,
+        ),
+      };
+    });
+    assert.deepEqual(layout, { gap: [8, 8, 8], sameRow: true, equalSize: true });
     await capture("preview-fields-pl");
     await polishHeading.press("Space");
     await page.waitForFunction(() => document.activeElement?.id === "cms-field-title");

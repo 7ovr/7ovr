@@ -160,18 +160,34 @@ function PageFrame({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-muted/30">
       <div className="flex flex-wrap items-center gap-2 border-b bg-background px-4 py-2">
-        <div className="flex min-w-0 basis-full items-center gap-2 rounded-md bg-muted px-2.5 py-1 text-xs text-muted-foreground sm:flex-1">
-          <LockIcon aria-hidden="true" className="size-3 shrink-0" />
-          <span className="min-w-0 wrap-anywhere" title={publicUrl}>
-            {publicUrl}
-          </span>
-          <StatusBadge status="Draft" className="ml-auto" />
+        <div className="flex min-w-0 items-center gap-2 max-sm:w-full sm:flex-1">
+          <div className="flex min-h-7 min-w-0 flex-1 items-center gap-2 rounded-md bg-muted px-2.5 py-1 text-xs text-muted-foreground max-sm:min-h-11 pointer-coarse:min-h-11">
+            <LockIcon aria-hidden="true" className="size-3 shrink-0" />
+            <span className="min-w-0 wrap-anywhere" title={publicUrl}>
+              {publicUrl}
+            </span>
+            <StatusBadge status="Draft" className="ml-auto" />
+          </div>
+          <a
+            href={source ?? undefined}
+            target="_blank"
+            rel="noopener"
+            aria-label={t("Open preview in a new tab")}
+            title={t("Open in a new tab")}
+            className={buttonVariants({
+              size: "icon-sm",
+              variant: "ghost",
+              className: "max-sm:size-11 pointer-coarse:size-11",
+            })}
+          >
+            <ExternalLinkIcon />
+          </a>
         </div>
         {!!targets?.size && (
           <Button
             ref={toggle}
             size="sm"
-            className="bg-clip-border pointer-coarse:h-11"
+            className="bg-clip-border max-sm:h-11 max-sm:flex-1 pointer-coarse:h-11"
             variant="secondary"
             aria-pressed={active}
             onClick={() => setActive(!active)}
@@ -189,7 +205,7 @@ function PageFrame({
         >
           {devices.map(({ value, name, Icon }) => (
             <ToggleGroupItem
-              className="bg-clip-border pointer-coarse:size-11"
+              className="bg-clip-border max-sm:size-11 pointer-coarse:size-11"
               key={value}
               value={value}
               aria-label={t(name)}
@@ -202,27 +218,13 @@ function PageFrame({
         <Button
           size="icon-sm"
           variant="ghost"
-          className="pointer-coarse:size-11"
+          className="max-sm:size-11 pointer-coarse:size-11"
           aria-label={t("Refresh preview")}
           aria-busy={loading}
           onClick={() => setReloads((value) => value + 1)}
         >
           <RefreshCwIcon aria-hidden="true" />
         </Button>
-        <a
-          href={source ?? undefined}
-          target="_blank"
-          rel="noopener"
-          aria-label={t("Open preview in a new tab")}
-          title={t("Open in a new tab")}
-          className={buttonVariants({
-            size: "icon-sm",
-            variant: "ghost",
-            className: "pointer-coarse:size-11",
-          })}
-        >
-          <ExternalLinkIcon />
-        </a>
       </div>
       {active && !!targets?.size && (
         <p role="status" className="border-b bg-background px-4 py-2 text-sm text-muted-foreground">
