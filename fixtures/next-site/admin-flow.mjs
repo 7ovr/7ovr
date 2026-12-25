@@ -1361,20 +1361,14 @@ async function checkRecovery(page, origin, password) {
     await failed.getByRole("button", { name: "Discard" }).click();
     await failed.waitFor({ state: "hidden" });
     await savedOnly();
-    const hidden = await page.context().browser().newPage();
-    await hidden.clock.install();
-    const login = await hidden.request.post(origin + "/api/cms/auth/password", {
-      headers: { origin },
-      data: { password },
-    });
-    assert.ok(login.ok());
+    const hidden = await page.context().newPage();
     try {
       await hidden.route(
         keyEndpoint,
         async (route) => {
           const response = await route.fetch();
           const json = await response.json();
-          await route.fulfill({ response, json: { ...json, expiresAt: Date.now() + 120000 } });
+          await route.fulfill({ response, json: { ...json, expiresAt: Date.now() + 15000 } });
         },
         { times: 1 },
       );
@@ -1401,7 +1395,6 @@ async function checkRecovery(page, origin, password) {
       ]);
       await hidden.getByText("Could not load this draft").waitFor();
       assert.ok(await hidden.evaluate((name) => sessionStorage.getItem(name), slot));
-      await hidden.clock.fastForward(120001);
       await hidden.waitForFunction((name) => sessionStorage.getItem(name) === null, slot, {
         timeout: 30000,
       });
