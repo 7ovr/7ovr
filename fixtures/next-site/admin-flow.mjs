@@ -153,19 +153,37 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await inbox.click();
     await page.getByRole("heading", { name: "Inbox" }).waitFor();
     async function checkToolbar(tab = page) {
-      const { controls, gap } = await tab.locator(".ovr-table-toolbar").evaluate((toolbar) => {
-        const items = toolbar.querySelectorAll(
-          '[data-slot="input-group"], [data-slot="list-filters"] button, [data-slot="list-action-group"] button, [data-slot="list-sort"] button',
-        );
-        return {
-          controls: Array.from(items, (el) => el.getBoundingClientRect().toJSON())
-            .filter((box) => box.width)
-            .sort((a, b) => a.top - b.top || a.left - b.left),
-          gap: parseFloat(getComputedStyle(toolbar).gap),
-        };
-      });
+      const { controls, gap } = await tab
+        .locator(".ovr-table-toolbar")
+        .evaluate(async (toolbar) => {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          await document.fonts.ready;
+          await Promise.allSettled(
+            toolbar
+              .getAnimations({ subtree: true })
+              .filter((animation) => animation instanceof CSSTransition)
+              .map((animation) => animation.finished),
+          );
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          const items = toolbar.querySelectorAll(
+            '[data-slot="input-group"], [data-slot="list-filters"] button, [data-slot="list-action-group"] button, [data-slot="list-sort"] button',
+          );
+          return {
+            controls: Array.from(items, (el) => el.getBoundingClientRect().toJSON())
+              .filter((box) => box.width)
+              .sort((a, b) => a.top - b.top || a.left - b.left),
+            gap: parseFloat(getComputedStyle(toolbar).gap),
+          };
+        });
       assert.ok(controls.length >= 5);
-      assert.equal(new Set(controls.map((box) => box.height)).size, 1);
+      assert.equal(
+        new Set(controls.map((box) => box.height)).size,
+        1,
+        "Toolbar at " +
+          tab.viewportSize().width +
+          "px: " +
+          controls.map((box) => box.height).join(", "),
+      );
       for (let i = 1; i < controls.length; i++) {
         const a = controls[i - 1],
           b = controls[i];
