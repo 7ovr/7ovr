@@ -4,15 +4,18 @@ import {
   pageSizes,
   preset,
   report,
+  reportQuery,
   sortColumns,
   type Direction,
   type PageSize,
   type Report,
   type SortColumn,
 } from "@/contract";
-import { daySpan, isDay, maxRangeDays, type RangePreset } from "@/day";
+import { addDays, daySpan, isDay, maxRangeDays, presetRange, type RangePreset } from "@/day";
 
 export interface View {
+  filter?: string | undefined;
+  comparePages?: boolean | undefined;
   range: RangePreset | "custom";
   from: string;
   to: string;
@@ -38,13 +41,32 @@ export function validCustomRange(from: string, to: string, bounds?: { min: strin
   return span >= 1 && span <= maxRangeDays && (!bounds || (from >= bounds.min && to <= bounds.max));
 }
 
+export function endingYesterday(
+  view: View,
+  data: Pick<Report, "range" | "today" | "retainedFrom">,
+): View | null {
+  const { range, today, retainedFrom } = data;
+  if (range.to !== today || range.from <= retainedFrom) return null;
+  if (range.from === today) return { ...view, range: "yesterday", from: "", to: "", page: 1 };
+  return {
+    ...view,
+    range: "custom",
+    from: addDays(range.from, -1),
+    to: addDays(today, -1),
+    page: 1,
+  };
+}
+
 export function readLocation(url: URL): View {
   const params = url.searchParams;
   const from = params.get("from") ?? "";
   const to = params.get("to") ?? "";
   const custom = validCustomRange(from, to);
   const page = Number(params.get("page"));
+  const filter = reportQuery.shape.filter.safeParse(params.get("filter")).data?.trim();
   return {
+    ...(params.get("comparePages") === "1" && { comparePages: true }),
+    ...(filter && { filter }),
     range: custom ? "custom" : (preset.safeParse(params.get("range")).data ?? initial.range),
     from: custom ? from : "",
     to: custom ? to : "",
@@ -60,6 +82,8 @@ export function viewUrl(current: URL, view: View, basePath?: WorkspaceBase) {
   if (basePath) url.pathname = workspacePath(basePath, "analytics");
   const custom = view.range === "custom";
   const fields = {
+    filter: view.filter ?? "",
+    comparePages: view.comparePages ? "1" : "",
     range: custom || view.range === initial.range ? "" : view.range,
     from: custom ? view.from : "",
     to: custom ? view.to : "",
@@ -82,6 +106,8 @@ export function reportParams(view: View) {
     page: String(view.page),
     pageSize: String(view.pageSize),
   });
+  if (view.filter) params.set("filter", view.filter);
+  if (view.comparePages) params.set("comparePages", "1");
   if (view.range === "custom") {
     params.set("from", view.from);
     params.set("to", view.to);
@@ -90,7 +116,13 @@ export function reportParams(view: View) {
 }
 
 export function sameData(a: View, b: View) {
-  return a.range === b.range && a.from === b.from && a.to === b.to;
+  return (
+    (a.filter ?? "") === (b.filter ?? "") &&
+    Boolean(a.comparePages) === Boolean(b.comparePages) &&
+    a.range === b.range &&
+    a.from === b.from &&
+    a.to === b.to
+  );
 }
 
 export function sortPaths(items: Report["paths"]["items"], sort: SortColumn, order: Direction) {
@@ -151,6 +183,41 @@ async function request(
     throw new RequestError(response.status, auth === "cms" || auth === "crm" ? auth : "analytics");
   }
   return result;
+}
+
+export function exportParams(view: View, today: string) {
+  const requested = view.range === "custom" ? view : presetRange(view.range, today);
+  const params = reportParams({
+    ...view,
+    range: "custom",
+    from: requested.from,
+    to: requested.to,
+    page: 1,
+  });
+  params.set("format", "csv");
+  return params;
+}
+
+export async function downloadReport(view: View, signal: AbortSignal, data: Report) {
+  const params = exportParams(view, data.today);
+  const response = await fetch(endpoint + "?" + params, {
+    signal,
+    cache: "no-store",
+    redirect: "error",
+    referrerPolicy: "no-referrer",
+  });
+  if (!response.ok || !response.headers.get("content-type")?.startsWith("text/csv"))
+    throw new RequestError(response.status, data.auth);
+  const blob = await response.blob();
+  signal.throwIfAborted();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "analytics-" + data.range.from + "-" + data.range.to + ".csv";
+  try {
+    link.click();
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
 }
 
 export async function loadReport(view: View, signal?: AbortSignal) {

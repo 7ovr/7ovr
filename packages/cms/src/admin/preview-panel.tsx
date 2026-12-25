@@ -1,13 +1,15 @@
 import { ToggleGroup, ToggleGroupItem } from "@7ovr/ui/toggle-group";
 import { useAdminLanguage } from "@/admin/i18n";
 import { StatePanel } from "@7ovr/ui/state-panel";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useState, useRef, useEffect, useMemo } from "react";
+import { previewFields, enableEditing, type PreviewEditing } from "@/admin/preview-fields";
 import { cn } from "cn";
 import {
   ExternalLinkIcon,
   InfoIcon,
   LockIcon,
   MonitorIcon,
+  MousePointer2Icon,
   RefreshCwIcon,
   SaveIcon,
   SmartphoneIcon,
@@ -31,6 +33,7 @@ const devices: { value: Device; name: string; Icon: typeof MonitorIcon }[] = [
 ];
 
 interface PreviewPanelProps {
+  editing?: PreviewEditing | undefined;
   language: string;
   publicUrl: string;
   source: string | null;
@@ -40,6 +43,7 @@ interface PreviewPanelProps {
   loading: boolean;
   failure?: ReactNode;
   dirty: boolean;
+  pendingShared: boolean;
   busy: boolean;
   saving: boolean;
   onSave: () => void;
@@ -49,6 +53,17 @@ export function PreviewPanel(props: PreviewPanelProps) {
   const { t } = useAdminLanguage();
   return (
     <div className="flex min-h-full min-w-0 flex-col">
+      {props.pendingShared && (
+        <p
+          className="flex items-start gap-2 border-b px-4 py-3 text-sm text-muted-foreground"
+          role="status"
+        >
+          <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          {t(
+            "Preview uses published shared fields. Publish shared edits separately to show them here.",
+          )}
+        </p>
+      )}
       {props.dirty && (
         <StatePanel
           role="status"
@@ -82,6 +97,7 @@ export function PreviewPanel(props: PreviewPanelProps) {
           key={props.source}
           source={props.loading ? null : props.source}
           publicUrl={props.publicUrl}
+          editing={props.editing}
           version={props.version}
         />
       ) : (
@@ -91,11 +107,19 @@ export function PreviewPanel(props: PreviewPanelProps) {
   );
 }
 
+function matchesPreview(doc: Document, source: string) {
+  const url = new URL(doc.URL);
+  url.hash = "";
+  return url.href === new URL(source, window.location.href).href;
+}
+
 function PageFrame({
+  editing,
   source,
   publicUrl,
   version,
 }: {
+  editing: PreviewEditing | undefined;
   source: string | null;
   publicUrl: string;
   version: number;
@@ -106,16 +130,72 @@ function PageFrame({
   const [loadedKey, setLoadedKey] = useState("");
   const frameKey = version + ":" + reloads;
   const loading = loadedKey !== frameKey;
+  const [doc, setDoc] = useState<Document | null>(null);
+  const [active, setActive] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const targets = useMemo(
+    () => (doc && !loading && source && editing ? previewFields(doc, editing, t) : null),
+    [doc, loading, source, editing, t],
+  );
+  useEffect(() => {
+    if (!active || !doc || !source || !editing || !targets?.size) return;
+    return enableEditing(
+      doc,
+      targets,
+      (title) => t("Edit {{field}}", { field: title }),
+      (name) => {
+        setActive(false);
+        if (!matchesPreview(doc, source)) {
+          setDoc(null);
+          return;
+        }
+        editing.onEdit(name);
+      },
+      () => {
+        setActive(false);
+        toggle.current?.focus();
+      },
+    );
+  }, [active, doc, editing, targets, t, source]);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-muted/30">
       <div className="flex flex-wrap items-center gap-2 border-b bg-background px-4 py-2">
-        <div className="flex min-w-0 basis-full items-center gap-2 rounded-md bg-muted px-2.5 py-1 text-xs text-muted-foreground sm:flex-1">
-          <LockIcon aria-hidden="true" className="size-3 shrink-0" />
-          <span className="min-w-0 wrap-anywhere" title={publicUrl}>
-            {publicUrl}
-          </span>
-          <StatusBadge status="Draft" className="ml-auto" />
+        <div className="flex min-w-0 items-center gap-2 max-sm:w-full sm:flex-1">
+          <div className="flex min-h-7 min-w-0 flex-1 items-center gap-2 rounded-md bg-muted px-2.5 py-1 text-xs text-muted-foreground max-sm:min-h-11 pointer-coarse:min-h-11">
+            <LockIcon aria-hidden="true" className="size-3 shrink-0" />
+            <span className="min-w-0 wrap-anywhere" title={publicUrl}>
+              {publicUrl}
+            </span>
+            <StatusBadge status="Draft" className="ml-auto" />
+          </div>
+          <a
+            href={source ?? undefined}
+            target="_blank"
+            rel="noopener"
+            aria-label={t("Open preview in a new tab")}
+            title={t("Open in a new tab")}
+            className={buttonVariants({
+              size: "icon-sm",
+              variant: "ghost",
+              className: "max-sm:size-11 pointer-coarse:size-11",
+            })}
+          >
+            <ExternalLinkIcon />
+          </a>
         </div>
+        {!!targets?.size && (
+          <Button
+            ref={toggle}
+            size="sm"
+            className="bg-clip-border max-sm:h-11 max-sm:flex-1 pointer-coarse:h-11"
+            variant="secondary"
+            aria-pressed={active}
+            onClick={() => setActive(!active)}
+          >
+            <MousePointer2Icon data-icon="inline-start" />
+            {t("Select field")}
+          </Button>
+        )}
         <ToggleGroup<Device>
           aria-label={t("Preview size")}
           value={[device]}
@@ -124,7 +204,13 @@ function PageFrame({
           }}
         >
           {devices.map(({ value, name, Icon }) => (
-            <ToggleGroupItem key={value} value={value} aria-label={t(name)} title={t(name)}>
+            <ToggleGroupItem
+              className="bg-clip-border max-sm:size-11 pointer-coarse:size-11"
+              key={value}
+              value={value}
+              aria-label={t(name)}
+              title={t(name)}
+            >
               <Icon aria-hidden="true" />
             </ToggleGroupItem>
           ))}
@@ -132,27 +218,19 @@ function PageFrame({
         <Button
           size="icon-sm"
           variant="ghost"
+          className="max-sm:size-11 pointer-coarse:size-11"
           aria-label={t("Refresh preview")}
           aria-busy={loading}
           onClick={() => setReloads((value) => value + 1)}
         >
           <RefreshCwIcon aria-hidden="true" />
         </Button>
-        <a
-          href={source ?? undefined}
-          target="_blank"
-          rel="noopener"
-          aria-label={t("Open preview in a new tab")}
-          title={t("Open in a new tab")}
-          className={buttonVariants({
-            size: "icon-sm",
-            variant: "ghost",
-            className: "pointer-coarse:size-11",
-          })}
-        >
-          <ExternalLinkIcon />
-        </a>
       </div>
+      {active && !!targets?.size && (
+        <p role="status" className="border-b bg-background px-4 py-2 text-sm text-muted-foreground">
+          {t("Select a highlighted field to edit it. Press Escape in the preview to cancel.")}
+        </p>
+      )}
       <div
         className={cn(
           "relative flex min-h-[75dvh] flex-1 justify-center bg-background xl:min-h-64",
@@ -166,7 +244,12 @@ function PageFrame({
             src={source}
             title={t("Page preview")}
             referrerPolicy="same-origin"
-            onLoad={() => setLoadedKey(frameKey)}
+            onLoad={(event) => {
+              setLoadedKey(frameKey);
+              setActive(false);
+              const document = event.currentTarget.contentDocument;
+              setDoc(document && matchesPreview(document, source) ? document : null);
+            }}
             className={cn(
               "block h-[75dvh] min-h-64 w-full bg-background xl:absolute xl:inset-y-0 xl:h-full",
               loading && "invisible",

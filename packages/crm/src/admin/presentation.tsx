@@ -1,5 +1,6 @@
 "use client";
 import {
+  FlagIcon,
   ArchiveIcon,
   CalendarDaysIcon,
   ClipboardListIcon,
@@ -82,6 +83,9 @@ export function SubmissionStatus({ entry }: { entry: Entry }) {
             : "gap-1.5 bg-info/15 text-info"
       }
     >
+      {entry.flagged && (
+        <FlagIcon aria-label={t("Follow-up", "Do kontaktu")} className="text-warning" />
+      )}
       <Icon aria-hidden="true" />
       {label}
     </Badge>

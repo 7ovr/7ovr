@@ -47,17 +47,18 @@ export function FieldSections({
   const id = "cms-" + scope + "-section";
   const sections = new Map<string, string[]>();
   for (const name of names) {
-    const section = fields[name]?.section ?? t("General");
+    const section = fields[name]?.section ?? "General";
     const group = sections.get(section);
     if (group) group.push(name);
     else sections.set(section, [name]);
   }
   const active = selected && sections.has(selected) ? selected : sections.keys().next().value;
   if (!active && !empty && !footer) return null;
+  const sectionName = (key: string) => titles?.[key] ?? (key === "General" ? t("General") : key);
   const items = Array.from(sections, ([value, group]) => ({
     value,
     label:
-      (titles?.[value] ?? value) +
+      sectionName(value) +
       (group.some((k) => Object.keys(errors).some((path) => path === k || path.startsWith(k + ".")))
         ? " - " + t("Needs attention")
         : group.some((k) => changes.includes(k))
@@ -95,12 +96,18 @@ export function FieldSections({
                   aria-label={label}
                   onClick={() => onSelect(value)}
                 >
-                  {titles?.[value] ?? value}
-                  {label !== (titles?.[value] ?? value) && (
+                  {sectionName(value)}
+                  {label !== sectionName(value) && (
                     <span
                       aria-hidden="true"
                       className={
-                        sections.get(value)?.some((name) => errors[name])
+                        sections
+                          .get(value)
+                          ?.some((name) =>
+                            Object.keys(errors).some(
+                              (path) => path === name || path.startsWith(name + "."),
+                            ),
+                          )
                           ? "size-2 rotate-45 bg-destructive"
                           : "size-1.5 bg-warning"
                       }
@@ -150,7 +157,7 @@ export function FieldSections({
             {(items.length > 1 || status) && (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 {items.length > 1 && (
-                  <h2 className="text-lg font-medium">{active && (titles?.[active] ?? active)}</h2>
+                  <h2 className="text-lg font-medium">{active && sectionName(active)}</h2>
                 )}
                 {status}
               </div>

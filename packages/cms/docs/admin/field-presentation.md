@@ -2,7 +2,23 @@
 
 Use `label` for the name editors see and `help` for a short instruction. Keep the field key stable because it identifies the stored value. Put literal values in backticks, as in ``help: "Enter the date as `YYYY-MM-DD`."``.
 
-Localize labels, sections, option labels, and help with `<Admin fieldTranslations={{ pl: { Headline: "Nagłówek" } }} />`. Keys match the configured wording. The admin uses its interface language and falls back to the configured wording.
+Use `fieldTranslations` for model names, field labels, nested fields, sections, option labels and help. Each key matches the displayed wording. For a model, use its generated name, such as `Article` for `article` or `News item` for `newsItem`.
+
+```tsx
+<Admin
+  fieldTranslations={{
+    pl: {
+      Article: "Artykuł",
+      Headline: "Nagłówek",
+      Byline: "Autorstwo",
+      "Author name": "Imię i nazwisko autora",
+      "Use the full name.": "Podaj pełne imię i nazwisko.",
+    },
+  }}
+/>
+```
+
+The interface language determines the displayed labels. Missing translations fall back to the original wording. Switching the interface language preserves the content language, unsaved values, field keys and stored option values. The same model translation appears in the Create Post menu, list, untitled fallback and publication details. Names supplied by `pageNames` still take priority for pages.
 
 | Field      | Editor and site behavior                                                                                                           |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -50,3 +66,9 @@ questions: {
 ## Links to Pages and Posts
 
 Use `{ type: "link" }` to pick a published page or post by title or path in the editing language. The stable reference follows the target's current published URL. Resolve it with `await cms.linkHref(value, locale)` and omit the link if it returns `undefined`. Typed URLs still work. Set `localized: true` to choose different destinations by language.
+
+## Find and Reuse Content
+
+Use **Find field** in the document header to jump to a field by its label, section or row caption. The editor opens the corresponding tab, section and nested rows. **Duplicate** creates new row identities while keeping references to images. **Expand all** and **Collapse all** apply to the current list. **Undo removal** restores removed items in reverse order until the draft is saved, discarded or replaced. It cannot exceed the configured row limit.
+
+For text fields set `recommendedLength: 60` for guidance or `maxLength: 80` for a publication limit. Both count Unicode code points in the source, including Markdown syntax. The limit also applies to nested fields. Longer drafts remain editable and existing published pages stay readable.

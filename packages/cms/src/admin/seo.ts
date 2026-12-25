@@ -1,4 +1,4 @@
-import type { Fields, SiteConfig } from "@/schema";
+import { characterCount, type Fields, type SiteConfig } from "@/schema";
 
 export const seoFieldNames = ["seoTitle", "seoDescription", "seoImage"] as const;
 export type SeoFieldName = (typeof seoFieldNames)[number];
@@ -21,8 +21,13 @@ export function seoFields(fields: Fields): SeoFieldName[] {
   });
 }
 
+export function seoGuide(fields: Fields, name: SeoTextFieldName) {
+  const field = fields[name];
+  const max = field?.type === "text" && (field.recommendedLength ?? field.maxLength);
+  return max ? { min: 1, max } : lengthGuides[name];
+}
 export function lengthVerdict(text: string, guide: LengthGuide): LengthVerdict {
-  const length = text.trim().length;
+  const length = text.trim() ? characterCount(text) : 0;
   if (!length) return "empty";
   if (length < guide.min) return "short";
   return length > guide.max ? "long" : "good";
@@ -30,10 +35,13 @@ export function lengthVerdict(text: string, guide: LengthGuide): LengthVerdict {
 
 export function truncateSnippet(text: string, max: number) {
   const clean = text.trim().replace(/\s+/g, " ");
-  if (clean.length <= max) return clean;
-  const cut = clean.slice(0, max - 1);
+  const points = Array.from(clean);
+  if (points.length <= max) return clean;
+  const cut = points.slice(0, max - 1);
   const boundary = cut.lastIndexOf(" ");
-  return (boundary > max / 2 ? cut.slice(0, boundary) : cut).replace(/[\s,.;:]+$/, "") + "…";
+  return (
+    (boundary > max / 2 ? cut.slice(0, boundary) : cut).join("").replace(/[\s,.;:]+$/, "") + "…"
+  );
 }
 
 export function publicUrl(

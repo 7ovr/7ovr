@@ -17,6 +17,7 @@ const revision = z.number().int().nonnegative();
 const operation = z.discriminatedUnion("operation", [
   z.object({
     operation: z.literal("searchImages"),
+    filter: z.enum(["all", "landscape", "portrait", "square", "duplicates"]).optional(),
     query: z.string().max(255),
     offset: z.int().min(0).max(2147483647),
   }),
@@ -30,11 +31,19 @@ const operation = z.discriminatedUnion("operation", [
   }),
   z.object({
     operation: z.literal("save"),
+    includePublication: z.boolean().optional(),
     scope,
     revision,
     snapshot: z.object({ path: z.string().nullable(), content: z.record(z.string(), z.unknown()) }),
   }),
-  z.object({ operation: z.literal("publish"), scope, revision }),
+  z.object({
+    operation: z.literal("publish"),
+    scope,
+    revision,
+    review: z
+      .object({ sharedRevision: revision.nullable(), locales: z.array(z.string()) })
+      .optional(),
+  }),
   z.object({ operation: z.literal("unpublish"), scope, revision }),
   z.object({ operation: z.literal("refresh"), scope }),
   z.object({ operation: z.literal("restore"), scope, revision, publication: revision }),
@@ -50,7 +59,27 @@ function fieldDefinitions(fields: Fields): Fields {
     Object.entries(fields).map(([key, field]) => {
       const { type, localized, required, section, label, help, multiline } = field;
       const common = { localized, required, section, label, help, multiline };
-      if (type === "text") return [key, { ...common, type, format: field.format }];
+      if (type === "image")
+        return [
+          key,
+          {
+            ...common,
+            type,
+            recommendedWidth: field.recommendedWidth,
+            aspectRatio: field.aspectRatio,
+          },
+        ];
+      if (type === "text")
+        return [
+          key,
+          {
+            ...common,
+            type,
+            format: field.format,
+            maxLength: field.maxLength,
+            recommendedLength: field.recommendedLength,
+          },
+        ];
       if (type === "select") return [key, { ...common, type, options: field.options }];
       if (type === "group" || type === "array") {
         const nested = {
@@ -87,6 +116,8 @@ export function createAdminHandler(
   authorize: AuthorizeAdmin,
   upload: (request: Request) => Promise<unknown>,
   onPublished?: EditorOptions["onPublished"],
+  draftRecovery = false,
+  publicOrigin?: string,
 ) {
   async function refresh(scope: Scope, token?: string) {
     try {
@@ -125,6 +156,7 @@ export function createAdminHandler(
               : await store.listTrashedPosts(query.get("locale") ?? config.defaultLocale, offset);
           return json({ items: items.slice(0, 24), more: items.length > 24 });
         }
+        if (view === "usage") return json(await store.mediaUsage(z.uuid().parse(query.get("id"))));
         if (view === "media") {
           const media = await store.readMedia(z.uuid().parse(query.get("id")));
           return media ? json(media) : json({ error: "Image unavailable." }, 404);
@@ -137,6 +169,8 @@ export function createAdminHandler(
           return json({
             entries,
             pendingRefreshes,
+            ...(publicOrigin && { publicOrigin: new URL(publicOrigin).origin }),
+            ...(draftRecovery && { draftRecovery: true }),
             site: {
               locales: config.locales,
               defaultLocale: config.defaultLocale,
@@ -151,8 +185,14 @@ export function createAdminHandler(
           entryId: query.get("entryId"),
           locale: query.get("locale") || null,
         });
+        if (view === "translation") {
+          const result = await store.translationSource(target, query.get("source") ?? "");
+          return result ? json(result) : json({ error: "Translation unavailable." }, 404);
+        }
         if (view === "draft") return json(await store.readDraft(target));
-        if (view === "preview") return json(await store.readPreview(target));
+        if (view === "publication")
+          return json(await store.publicationReview(target, query.get("links") === "1"));
+        if (view === "preview") return json(await store.readPreview(target, true));
         if (view === "history") return json(await store.history(target));
         return json({ error: "Unknown view" }, 400);
       }
@@ -165,7 +205,7 @@ export function createAdminHandler(
       )
         throw new EditorAccessError(403);
       if (input.operation === "searchImages") {
-        const items = await store.listMedia(input.offset, input.query);
+        const items = await store.listMedia(input.offset, input.query, input.filter);
         return json({ items: items.slice(0, 24), more: items.length > 24 });
       }
       if (input.operation === "deletePost") {
@@ -187,12 +227,17 @@ export function createAdminHandler(
             lockPagePath: true,
           }),
         );
-      if (input.operation === "save")
-        return json(
-          await store.saveDraft(input.scope, input.revision, input.snapshot as Snapshot, {
+      if (input.operation === "save") {
+        const saved = await store.saveDraftWithPublication(
+          input.scope,
+          input.revision,
+          input.snapshot as Snapshot,
+          {
             lockPagePath: true,
-          }),
+          },
         );
+        return json(input.includePublication ? saved : saved.revision);
+      }
       if (input.operation === "refresh") {
         return (await refresh(input.scope, await store.pendingRefreshToken(input.scope)))
           ? json(null)
@@ -202,7 +247,7 @@ export function createAdminHandler(
       const published =
         input.operation === "unpublish"
           ? await unpublishPost(store, input.scope, input.revision, token)
-          : await store.publish(input.scope, input.revision, token);
+          : await store.publish(input.scope, input.revision, token, input.review);
       return (await refresh(input.scope, token))
         ? json(published)
         : json({ revision: published, refreshPending: true });
@@ -226,7 +271,7 @@ export function createAdminHandler(
         return json({ error: "This URL is already published." }, 409);
       if (
         error instanceof Error &&
-        /^(Missing |Unknown |Invalid |Wrong scope|Shared fields|Choose a translation|Published paths differ|Expected |Reserved |Path collides|Public path collision|Image exceeds|Image storage is unavailable|Input buffer)/.test(
+        /^(Missing |Unknown |Invalid |Wrong scope|Shared fields|Choose a translation|Published translations changed|Published paths differ|Expected |Reserved |Path collides|Public path collision|Image exceeds|Image storage is unavailable|Input buffer)/.test(
           error.message,
         )
       )

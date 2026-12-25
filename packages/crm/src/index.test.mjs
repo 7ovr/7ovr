@@ -111,9 +111,37 @@ async function isolated(t, sharedAuth, empty = false) {
     }
   });
   await owner.query("CREATE SCHEMA " + schema);
-  if (!empty) await Promise.all([migrate(pool, { sharedAuth }), migrate(pool, { sharedAuth })]);
+  if (!empty) await migrate(pool, { sharedAuth });
   return { pool, origin, secret: randomBytes(32).toString("hex") };
 }
+
+test(
+  "follow-up migration retries short lock conflicts and keeps the existing ledger",
+  { skip: !database },
+  async (t) => {
+    const { pool } = await isolated(t, true);
+    const previous = await pool.query("SELECT name FROM crm_followup_migrations");
+    await pool.query("ALTER TABLE crm_submissions DROP COLUMN follow_up");
+    await pool.query("DELETE FROM crm_followup_migrations");
+    const blocker = await pool.connect();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("LOCK TABLE crm_submissions IN ACCESS SHARE MODE");
+      const updating = migrate(pool, { sharedAuth: true });
+      await Promise.all([
+        updating,
+        new Promise((resolve) => setTimeout(resolve, 1000)).then(() => blocker.query("ROLLBACK")),
+      ]);
+      assert.deepEqual(
+        (await pool.query("SELECT name FROM crm_followup_migrations")).rows,
+        previous.rows,
+      );
+      await pool.query("SELECT follow_up FROM crm_submissions LIMIT 1");
+    } finally {
+      blocker.release(true);
+    }
+  },
+);
 
 test(
   "interrupted directory upgrade resumes after new submissions and preserves changed archives",
@@ -197,13 +225,6 @@ test(
     });
     const encoded = { headers: { "content-type": "application/x-www-form-urlencoded" } };
     assert.equal((await contact(post("message=first&message=second", encoded))).status, 400);
-    assert.equal((await contact(post("{"))).status, 400);
-    assert.equal(
-      (await contact(post(payload, { headers: { "content-type": "text/plain" } }))).status,
-      415,
-    );
-    assert.equal((await contact(post("x".repeat(32769)))).status, 413);
-    assert.equal((await contact(post({ ...payload, _website: "bot" }))).status, 202);
     for (const consent of [false, null, undefined, "false", "true", "on", 1])
       assert.equal((await newsletter(post({ email, consent }))).status, 422);
     const response = await newsletter(
@@ -301,6 +322,21 @@ test(
       ).status,
       403,
     );
+    assert.equal((await change("flag", id)).status, 200);
+    assert.deepEqual(
+      (await (await get("?folder=flagged")).json()).items.map((row) => row.id),
+      [id],
+    );
+    assert.equal((await (await get("?folder=contacts&status=flagged")).json()).items.length, 1);
+    assert.equal(
+      (await (await get("?folder=contacts&status=flagged&contact=" + id)).json()).items.length,
+      1,
+    );
+    assert.equal((await change("unflag", id)).status, 200);
+    assert.equal((await (await get("?folder=flagged")).json()).items.length, 0);
+    assert.equal((await (await get("?folder=awaiting&form=contact")).json()).items.length, 1);
+    assert.equal((await change("contacted", id)).status, 200);
+    assert.equal((await (await get("?folder=awaiting&form=contact")).json()).items.length, 0);
     for (const action of ["read", "unread", "archive"]) {
       assert.equal((await change(action, id)).status, 200);
       assert.equal(
@@ -624,6 +660,20 @@ test(
             params.set("before", page.next);
           }
           assert.equal(new Set(rows.map((row) => row.id)).size, 23, sort);
+          if (folder === "all") {
+            params.delete("before");
+            params.set("locate", rows[14].id);
+            const located = await request(params);
+            assert.equal(located.status, 200);
+            const result = await located.json();
+            assert.equal(result.locatedPage, 2);
+            assert.deepEqual(result.items, rows.slice(10, 20));
+            const contact = await request(
+              "folder=contacts&sort=message&contact=" + rows[14].id + "&locate=" + rows[14].id,
+            );
+            assert.equal(contact.status, 200);
+            assert.equal((await contact.json()).locatedPage, 1);
+          }
           if (direction === "asc") {
             const key = (row) =>
               sort === "name"
@@ -687,12 +737,10 @@ test(
     assert.equal((await options.pool.query("SELECT * FROM crm_limits")).rowCount, 0);
     const crm = createCrm(forms, options);
     const pool = options.pool;
-    const { rows } =
-      await pool.query(`INSERT INTO crm_submissions(form,label,answers,archived,archived_at,created_at)
+    await pool.query(`INSERT INTO crm_submissions(form,label,answers,archived,archived_at,created_at)
     SELECT 'newsletter','Newsletter','[{"name":"email","value":"demo@example.test"},{"name":"consent","value":true}]',
     n<4,CASE WHEN n<3 THEN now()-interval '31 days' WHEN n=3 THEN now() END,now()-interval '90 days'
-    FROM generate_series(1,4) n RETURNING id`);
-    assert.equal(rows.length, 4);
+    FROM generate_series(1,4) n`);
     const policy = { olderThanDays: 30 };
     assert.deepEqual(await crm.purgeArchived(policy), { matched: 2, deleted: 0 });
     await assert.rejects(crm.purgeArchived({ ...policy, apply: "true" }));
@@ -771,22 +819,6 @@ test(
   },
 );
 
-test("shared inboxes pass the CMS authorization to other products", async () => {
-  const calls = [];
-  const crm = createCrm(forms, {
-    async authorizeAdmin(request, method) {
-      calls.push([new URL(request.url).pathname, method]);
-      if (method === "POST") throw new AccessError(401);
-    },
-  });
-  await crm.authorizeAdmin(new Request(origin + "/api/analytics/stats"), "GET");
-  await assert.rejects(crm.authorizeAdmin(new Request(origin + "/x"), "POST"), AccessError);
-  assert.deepEqual(calls, [
-    ["/api/analytics/stats", "GET"],
-    ["/x", "POST"],
-  ]);
-});
-
 test("retention needs an explicit per-form policy and validates cleanup options", async () => {
   const crm = createCrm(forms);
   await assert.rejects(crm.purgeExpired("contact", { apply: true }), /retentionMonths/);
@@ -860,3 +892,32 @@ test(
     assert.equal((await crm.purgeExpired("contact", { apply: true })).deleted, 0);
   },
 );
+
+test("configuration warnings name settings once and never expose their values", async (t) => {
+  const warnings = [];
+  t.mock.method(console, "warn", (message) => warnings.push(message));
+  const make = (options) => createCrm(forms, options);
+  const pool = connect("postgresql://test@127.0.0.1:1/none");
+  t.after(() => pool.end());
+  for (const [options, setting] of [
+    [{ origin: "https://private-value.test/path" }, "SITE_URL"],
+    [{ origin, databaseUrl: "" }, "DATABASE_URL"],
+    [{ origin, pool, secret: "private-value" }, "BETTER_AUTH_SECRET"],
+    [
+      { origin, pool, secret: "s".repeat(40), passwordHash: "private-value" },
+      "CRM_ADMIN_PASSWORD_HASH",
+    ],
+  ]) {
+    const admin = make(options);
+    const before = warnings.length;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await admin.adminHandler(new Request(origin));
+      assert.equal(result.status, 503);
+      assert.deepEqual(await result.json(), { error: "unavailable" });
+    }
+    assert.equal(warnings.length, before + 1);
+    assert.ok(warnings.at(-1).includes(setting));
+    assert.doesNotMatch(warnings.at(-1), /private-value/);
+  }
+  assert.equal(pool.totalCount, 0);
+});

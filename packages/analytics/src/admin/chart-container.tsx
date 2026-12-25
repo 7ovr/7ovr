@@ -5,7 +5,7 @@
 import * as React from "react";
 import * as RechartsPrimitive from "recharts";
 import { useAdminUI } from "@7ovr/ui/provider";
-import type { Report } from "@/contract";
+import type { TrafficDay } from "@/admin/chart";
 import { formatDay, formatNumber } from "@/admin/presentation";
 
 const INITIAL_DIMENSION = { width: 320, height: 200 } as const;
@@ -65,7 +65,7 @@ export function ChartContainer({
 
 export const ChartTooltip = RechartsPrimitive.Tooltip;
 
-export function ChartTooltipContent({ point }: { point: Report["days"][number] }) {
+export function ChartTooltipContent({ point }: { point: TrafficDay }) {
   const { config } = useChart();
   const { lang } = useAdminUI();
   return (
@@ -73,6 +73,7 @@ export function ChartTooltipContent({ point }: { point: Report["days"][number] }
       <time className="font-medium" dateTime={point.day}>
         {formatDay(point.day, lang, true)}
       </time>
+      {point.gap && <p className="max-w-44 whitespace-normal text-warning">{point.gap}</p>}
       {(["visitors", "views"] as const).map((key) => (
         <p className="flex items-center justify-between gap-3" key={key}>
           <span className="flex items-center gap-1.5 text-muted-foreground">

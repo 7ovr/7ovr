@@ -8,7 +8,8 @@ import {
   type Pool,
   type PoolClient,
 } from "@7ovr/core/postgres";
-import type { Direction, GapReason, SortColumn } from "@/contract";
+import { previousPeriod } from "@/day";
+import type { Comparison, Direction, GapReason, SortColumn } from "@/contract";
 import type { HoldWork } from "@/work";
 
 export const migrations: readonly Migration[] = [
@@ -342,12 +343,15 @@ SELECT allocated, used FROM measured`,
 }
 
 const orders = {
-  visitors: (d: string) => `r.visitors ${d}, r.views ${d}, p.path COLLATE "C"`,
-  views: (d: string) => `r.views ${d}, r.visitors ${d}, p.path COLLATE "C"`,
-  path: (d: string) => `p.path COLLATE "C" ${d}`,
+  visitors: (d: string) => `r.visitors ${d}, r.views ${d}, r.path COLLATE "C"`,
+  views: (d: string) => `r.views ${d}, r.visitors ${d}, r.path COLLATE "C"`,
+  path: (d: string) => `r.path COLLATE "C" ${d}`,
 } satisfies Record<SortColumn, (direction: string) => string>;
 
 export interface ReportRequest {
+  filter?: string | undefined;
+  comparePages?: boolean;
+  retainedFrom: string;
   from: string;
   to: string;
   sort: SortColumn;
@@ -362,8 +366,14 @@ interface ReportRow {
   visitors: number;
   views: number;
   days: { day: string; visitors: number; views: number }[];
+  prior: { visitors: number; views: number; gaps: ReportRow["gaps"] } | null;
   path_total: number;
-  paths: { path: string; visitors: number; views: number }[];
+  paths: {
+    path: string;
+    visitors: number;
+    views: number;
+    previous?: { visitors: number; views: number };
+  }[];
   gaps: { day: string; reason: GapReason }[];
 }
 
@@ -377,12 +387,40 @@ interface ReportResult extends StorageMeasurement {
   data: ReportRow | null;
 }
 
+function pathSearch(filter = "") {
+  const decoded = filter.normalize("NFC").replace(/(?:%[89a-f][\da-f])+/gi, (part) => {
+    try {
+      return decodeURIComponent(part);
+    } catch {
+      return part;
+    }
+  });
+  const encoded = (text: string) => text.replace(/\P{ASCII}+/gu, encodeURIComponent).toLowerCase();
+  const needle = encoded(Array.from(decoded, (letter) => letter.toLowerCase()).join(""));
+  let column = "lower(p.path)";
+  const pairs: string[] = [];
+  if (needle.length <= 512) {
+    for (const letter of new Set(decoded.match(/\P{ASCII}/gu))) {
+      const upper = letter.toUpperCase();
+      const lower = letter.toLowerCase();
+      if (upper === lower || upper.toLowerCase() !== lower) continue;
+      const start = 11 + pairs.length;
+      column = "replace(" + column + ",$" + start + ",$" + (start + 1) + ")";
+      pairs.push(encoded(upper), encoded(lower));
+    }
+  }
+  return { column, values: [needle || null, ...pairs] };
+}
+
 export function createReportReader() {
   // Keep a few recent ranges for comparisons. PostgreSQL still validates every reuse.
   const recent = new Map<string, SavedReport>();
   return async (client: PoolClient, request: ReportRequest) => {
+    const period = previousPeriod(request, request.retainedFrom);
     const key = JSON.stringify(request);
     const previous = recent.get(key);
+    const compare = period && request.comparePages;
+    const search = pathSearch(request.filter);
     const order = orders[request.sort](request.direction === "asc" ? "ASC" : "DESC");
     const { rows } = await client.query<ReportResult>(
       `WITH version AS MATERIALIZED (
@@ -397,16 +435,41 @@ export function createReportReader() {
   GROUP BY GROUPING SETS ((), (day), (path_id))
 ), per_path AS (
   SELECT path_id, visitors, views FROM grouped WHERE level = 2
+), ${
+        compare
+          ? `prior_paths AS (
+  SELECT path_id,count(DISTINCT visitor)::int AS visitors,sum(views)::float8 AS views
+  FROM analytics_daily WHERE day >= $7::date AND day < $1::date
+    AND EXISTS (SELECT 1 FROM analytics_daily WHERE day BETWEEN $8::date AND $7::date)
+  GROUP BY path_id
+), combined AS (
+  SELECT path_id,coalesce(c.visitors,0) AS visitors,coalesce(c.views,0) AS views,
+    json_build_object('visitors',coalesce(b.visitors,0),'views',coalesce(b.views,0)) AS previous
+  FROM per_path c FULL JOIN prior_paths b USING(path_id)
+),`
+          : ""
+      } matched AS (
+  SELECT r.*,p.path FROM ${compare ? "combined" : "per_path"} r JOIN analytics_paths p ON p.id=r.path_id
+  WHERE $10::text IS NULL OR strpos(${search.column},$10)>0
 ), path_count AS (
-  SELECT count(*)::int AS total FROM per_path
+  SELECT count(*)::int AS total FROM matched
 ), ranked AS (
-  SELECT row_number() OVER (ORDER BY ${order}) AS position, p.path, r.visitors, r.views
-  FROM per_path r JOIN analytics_paths p ON p.id = r.path_id
+  SELECT row_number() OVER (ORDER BY ${order}) AS position,r.*
+  FROM matched r
   ORDER BY ${order}
   LIMIT CASE WHEN (SELECT total FROM path_count) <= $5 THEN $5 ELSE $3 END
   OFFSET CASE WHEN (SELECT total <= $5 OR total <= $4 FROM path_count) THEN 0 ELSE $4 END
 ), ${measured("$6")}, metrics AS (
 SELECT
+  CASE WHEN $7::date IS NOT NULL AND EXISTS (
+    SELECT 1 FROM analytics_daily WHERE day BETWEEN $8::date AND $7::date
+  ) THEN (
+    SELECT json_build_object(
+      'visitors', count(DISTINCT visitor)::int, 'views', coalesce(sum(views),0)::float8,
+      'gaps', (SELECT coalesce(json_agg(json_build_object('day', to_char(day, 'YYYY-MM-DD'), 'reason', reason)
+        ORDER BY day, reason), '[]') FROM analytics_gaps WHERE day >= $7::date AND day < $1::date)
+    ) FROM analytics_daily WHERE day >= $7::date AND day < $1::date
+  ) END AS prior,
   coalesce((SELECT visitors FROM grouped WHERE level = 3), 0) AS visitors,
   coalesce((SELECT views FROM grouped WHERE level = 3), 0) AS views,
   (SELECT json_agg(json_build_object('day', to_char(g.day, 'YYYY-MM-DD'),
@@ -414,11 +477,11 @@ SELECT
    FROM (SELECT generate_series($1::date, $2::date, interval '1 day')::date AS day) g
    LEFT JOIN grouped d ON d.level = 1 AND d.day = g.day) AS days,
   (SELECT total FROM path_count) AS path_total,
-  (SELECT coalesce(json_agg(json_build_object('path', path, 'visitors', visitors, 'views', views)
+  (SELECT coalesce(json_agg(json_build_object('path', path, 'visitors', visitors, 'views', views${compare ? ", 'previous', previous" : ""})
      ORDER BY position), '[]') FROM ranked) AS paths,
   (SELECT coalesce(json_agg(json_build_object('day', to_char(day, 'YYYY-MM-DD'), 'reason', reason)
      ORDER BY day, reason), '[]') FROM analytics_gaps WHERE day BETWEEN $1::date AND $2::date) AS gaps
-WHERE (SELECT snapshot IS NULL OR snapshot IS DISTINCT FROM $7::text FROM version)
+WHERE (SELECT snapshot IS NULL OR snapshot IS DISTINCT FROM $9::text FROM version)
 )
 SELECT snapshot, allocated, used, (SELECT row_to_json(m) FROM metrics m) AS data
 FROM measured CROSS JOIN version`,
@@ -429,7 +492,10 @@ FROM measured CROSS JOIN version`,
         request.offset,
         request.localLimit,
         request.budgetBytes,
+        period?.from ?? null,
+        request.retainedFrom,
         previous?.snapshot ?? null,
+        ...search.values,
       ],
     );
     const result = rows[0];
@@ -440,11 +506,25 @@ FROM measured CROSS JOIN version`,
       recent.set(key, { snapshot: result.snapshot, data: row });
       if (recent.size > 4) recent.delete(recent.keys().next().value!);
     }
+    const comparison: Comparison = !period
+      ? { status: "retention" }
+      : row.prior
+        ? {
+            status: "available",
+            ...period,
+            totals: { visitors: row.prior.visitors, views: row.prior.views },
+            gaps: row.prior.gaps,
+          }
+        : { status: "insufficient_history", ...period };
     return {
+      comparison,
       totals: { visitors: row.visitors, views: row.views },
       days: row.days,
       paths: {
-        items: row.paths,
+        items:
+          comparison.status === "available"
+            ? row.paths
+            : row.paths.map(({ path, visitors, views }) => ({ path, visitors, views })),
         total: row.path_total,
         complete: row.path_total <= request.localLimit,
       },

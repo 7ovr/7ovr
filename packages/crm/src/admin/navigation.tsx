@@ -1,4 +1,5 @@
 "use client";
+import { useSessionSignal } from "@7ovr/ui/session-boundary";
 import { useEffect, useState, type ReactNode } from "react";
 import { UsersIcon, InboxIcon } from "lucide-react";
 import { Badge } from "@7ovr/ui/badge";
@@ -9,6 +10,7 @@ import { fetchUnread } from "@/admin/client";
 import { useCopy, Count } from "@/admin/presentation";
 
 function useUnreadCount(enabled = true) {
+  const signal = useSessionSignal();
   const [count, setCount] = useState<number>();
   useEffect(() => {
     if (!enabled) return;
@@ -18,7 +20,7 @@ function useUnreadCount(enabled = true) {
       if (pending || document.hidden) return;
       pending = true;
       try {
-        const unread = await fetchUnread();
+        const unread = await fetchUnread(signal);
         if (active) setCount(unread);
       } catch {
         if (active) setCount(undefined);
@@ -36,7 +38,7 @@ function useUnreadCount(enabled = true) {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [enabled]);
+  }, [enabled, signal]);
   return enabled ? count : undefined;
 }
 

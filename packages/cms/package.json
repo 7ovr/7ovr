@@ -61,7 +61,7 @@
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
-    "@7ovr/core": "0.0.2",
+    "@7ovr/core": "0.0.3",
     "@7ovr/ui": "0.0.3",
     "@tanstack/react-table": "^8.21.3",
     "@vercel/blob": "2.4.0",
@@ -107,5 +107,20 @@
     "react": {
       "optional": true
     }
+  },
+  "sevenOvrMigrations": {
+    "cms": [
+      "001-initial.sql",
+      "002-trash-media.sql",
+      "003-pending-refreshes.sql"
+    ],
+    "cms_media": [
+      "001-live-images.sql",
+      "002-private-transfers.sql",
+      "003-responsive-images.sql"
+    ],
+    "cms_library": [
+      "001-fingerprints.sql"
+    ]
   }
 }

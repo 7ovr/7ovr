@@ -4,15 +4,24 @@ import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { Client } from "pg";
 import { hashEditorPassword, openEditor } from "@7ovr/cms/editor";
 import { migrate, openStore } from "@7ovr/cms/postgres";
-import { migrate as migrateCrm } from "@7ovr/crm";
-import { migrate as migrateAnalytics } from "@7ovr/analytics";
+import { createCrm, migrate as migrateCrm } from "@7ovr/crm";
+import { createAnalytics, migrate as migrateAnalytics } from "@7ovr/analytics";
+import { connect } from "@7ovr/core/postgres";
+import { hashAdminPassword } from "@7ovr/core/auth";
 import { site } from "./site.mjs";
 import { checkAdmin } from "./admin-flow.mjs";
+import { checkSignOut } from "./session-flow.mjs";
+import { checkReturns } from "./return-flow.mjs";
+import { checkPublication } from "./publication-flow.mjs";
+import { checkFollowUp } from "./follow-up-flow.mjs";
 import { checkAnalytics } from "./analytics-flow.mjs";
 
 async function availablePort() {
@@ -24,7 +33,7 @@ async function availablePort() {
   return port;
 }
 
-test("publishes a Polish draft and refreshes the public page independently of English", async (t) => {
+async function isolatedDatabase(t) {
   const database = new URL(process.env.CMS_TEST_DATABASE_URL);
   const schema = "cms_next_" + randomBytes(12).toString("hex");
   const client = new Client({ connectionString: database.href });
@@ -38,6 +47,65 @@ test("publishes a Polish draft and refreshes the public page independently of En
     }
   });
   database.searchParams.set("options", "-c search_path=" + schema);
+  return { database, schema, client };
+}
+
+test("CRM owns the Analytics session without a CMS installation", async (t) => {
+  const { database } = await isolatedDatabase(t);
+  const pool = connect(database.href);
+  const origin = "https://site.test";
+  const password = randomUUID();
+  const secret = randomBytes(32).toString("hex");
+  try {
+    await migrateCrm(pool);
+    await migrateAnalytics(pool, { sharedAuth: true });
+    const crm = createCrm(
+      { contact: { label: "Contact", fields: { email: { type: "email", label: "Email" } } } },
+      { pool, origin, secret, passwordHash: await hashAdminPassword(password) },
+    );
+    const analytics = createAnalytics({
+      pool,
+      origin,
+      secret,
+      authNamespace: "crm",
+      authorizeAdmin: crm.authorizeAdmin,
+    });
+    function auth(path, body, cookie = "") {
+      return crm.authHandler(
+        new Request(origin + "/api/crm/auth/" + path, {
+          method: "POST",
+          headers: { origin, "content-type": "application/json", cookie },
+          body: JSON.stringify(body),
+        }),
+      );
+    }
+    async function check(cookie, status) {
+      const headers = { cookie };
+      const inbox = await crm.adminHandler(new Request(origin + "/api/crm/inbox", { headers }));
+      const stats = await analytics.adminHandler(
+        new Request(origin + "/api/analytics/stats", { headers }),
+      );
+      assert.equal(inbox.status, status);
+      assert.equal(stats.status, status);
+      assert.equal((await stats.json()).auth, "crm");
+    }
+    await check("", 401);
+    const login = await auth("password", { password });
+    assert.equal(login.status, 200);
+    const cookie = login.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    await check(cookie, 200);
+    assert.equal((await auth("sign-out", {}, cookie)).status, 200);
+    await check(cookie, 401);
+  } finally {
+    await pool.end();
+  }
+});
+
+test("publishes a Polish draft and refreshes the public page independently of English", async (t) => {
+  const { database, schema, client } = await isolatedDatabase(t);
   await migrate(database.href);
   await migrateCrm(database.href, { sharedAuth: true });
   await migrateAnalytics(database.href, { sharedAuth: true });
@@ -78,8 +146,35 @@ test("publishes a Polish draft and refreshes the public page independently of En
     BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
     NEXT_TELEMETRY_DISABLED: "1",
   };
+  const directory = mkdtempSync(join(tmpdir(), "7ovr-site-"));
+  try {
+    const file = join(directory, "site.json");
+    const doctor = () =>
+      execFileSync(
+        process.execPath,
+        ["node_modules/@7ovr/core/dist/doctor-cli.js", "doctor", "--site", file, "--database"],
+        { env, encoding: "utf8", stdio: "pipe" },
+      );
+    writeFileSync(file, JSON.stringify(site));
+    assert.match(doctor(), /All requested checks passed/);
+    for (const config of [
+      { ...site, prefixDefaultLocale: true },
+      { ...site, posts: {} },
+      { ...site, hostPages: ["home"] },
+    ]) {
+      writeFileSync(file, JSON.stringify(config));
+      assert.throws(doctor, (error) => error.status === 1 && error.stderr.includes("cms-routes"));
+    }
+    writeFileSync(file, JSON.stringify({ ...site, reservedPaths: [...site.reservedPaths, "/en"] }));
+    assert.throws(
+      doctor,
+      (error) => error.status === 1 && error.stderr.includes("Reserved locale prefix"),
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
   const next = createRequire(import.meta.url).resolve("next/dist/bin/next");
-  execFileSync(process.execPath, [next, "build"], { env, stdio: "inherit", timeout: 180000 });
+  execFileSync(process.execPath, [next, "build"], { env, stdio: "inherit", timeout: 300000 });
   const server = spawn(process.execPath, [next, "start", "-H", "127.0.0.1", "-p", String(port)], {
     env,
     stdio: "inherit",
@@ -101,6 +196,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
       assert.equal(response.status, 200);
       const html = await response.text();
       assert.ok(html.includes('<html lang="' + locale + '">'));
+      assert.ok(!html.includes("data-7ovr-field"));
       assert.ok(html.includes("<h1>" + title + "</h1>"));
     }
     function post(path, body, cookie = "") {
@@ -111,6 +207,24 @@ test("publishes a Polish draft and refreshes the public page independently of En
       });
     }
     assert.equal((await fetch(origin + "/cms-preview?locale=pl&entryId=" + entryId)).status, 404);
+    for (const path of [
+      "/admin",
+      "/admin/inbox",
+      "/admin/analytics",
+      "/cms-preview",
+      "/cms-preview/pl",
+    ]) {
+      const response = await fetch(origin + path, { redirect: "manual" });
+      const preview = path.startsWith("/cms-preview");
+      assert.equal(
+        response.headers.get("content-security-policy"),
+        preview ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
+      );
+      assert.equal(response.headers.get("x-frame-options"), preview ? "SAMEORIGIN" : "DENY");
+      assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+      assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    }
+    assert.equal((await fetch(origin + "/privacy/unknown")).status, 404);
     await heading("/", "pl", "Witamy");
     await heading("/en", "en", "Welcome");
     assert.equal((await fetch(origin + "/unknown")).status, 404);
@@ -129,7 +243,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
       operation: "save",
       scope,
       revision: 2,
-      snapshot: { path: "/", content: { title: "Nowa oferta" } },
+      snapshot: { path: "/", content: { title: "Nowa oferta", seoTitle: "   " } },
     };
     assert.equal((await post("/api/cms/edit", save)).status, 401);
     const login = await post("/api/cms/auth/password", { password });
@@ -151,6 +265,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
     );
     assert.equal(published.status, 200);
     await heading("/", "pl", "Nowa oferta");
+    assert.ok((await markup("/")).includes("<title>Nowa oferta</title>"));
     assert.ok((await markup("/blog")).includes('<a href="/">Nowa oferta</a>'));
     await heading("/en", "en", "Welcome");
     async function markup(path) {
@@ -224,7 +339,22 @@ test("publishes a Polish draft and refreshes the public page independently of En
     const sitemap = await markup("/sitemap.xml");
     assert.ok(sitemap.includes("<loc>" + origin + "/en/news</loc>"));
     assert.ok(!sitemap.includes(origin + "/en/article"));
-    await checkAnalytics(origin, password, process.env.ANALYTICS_SCREENSHOTS);
+    await checkAnalytics(origin, password, process.env.ANALYTICS_SCREENSHOTS, {
+      seed: (today) =>
+        client.query(
+          `INSERT INTO ${schema}.analytics_daily(day,views,path_id,visitor)
+        SELECT $1::date - last_day - (i % 7), CASE WHEN visitors=100 OR i<=60 THEN 3 ELSE 2 END,
+          (SELECT id FROM ${schema}.analytics_paths WHERE path='/en'), gen_random_uuid()
+        FROM (VALUES (100,8),(120,1)) periods(visitors,last_day),
+          generate_series(1,visitors) AS i`,
+          [today],
+        ),
+      gap: (today) =>
+        client.query(
+          `INSERT INTO ${schema}.analytics_gaps(day,reason) VALUES ($1::date-14,'storage')`,
+          [today],
+        ),
+    });
     const failingEditor = openEditor(site, {
       databaseUrl: database.href,
       origin,
@@ -236,6 +366,10 @@ test("publishes a Polish draft and refreshes the public page independently of En
     });
     try {
       await checkAdmin(origin, password, failingEditor.adminHandler);
+      await checkSignOut(origin, password, articleId);
+      await checkPublication(origin, password);
+      await checkFollowUp(origin, password, client, schema);
+      await checkReturns(origin, password, articleId);
     } finally {
       await failingEditor.close();
     }

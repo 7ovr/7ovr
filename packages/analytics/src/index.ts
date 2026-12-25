@@ -1,3 +1,4 @@
+import { analyticsSetting } from "@7ovr/core/limits";
 import { z } from "zod";
 import { createAdminAuth, type AuthorizeAdmin } from "@7ovr/core/auth";
 import { openDatabase, type Pool } from "@7ovr/core/postgres";
@@ -13,6 +14,7 @@ import {
   type TrafficPolicy,
 } from "@7ovr/core/security";
 import type { AnalyticsPage } from "@/client";
+import { reportCsv, exportLimit } from "@/report-csv";
 import { localPathLimit, reportQuery, type Report } from "@/contract";
 import { createCollector, storageState } from "@/collector";
 import { defaultPreset, localDay, resolveRange, retentionCutoff, validateTimeZone } from "@/day";
@@ -96,24 +98,6 @@ export function isLikelyBot(userAgent: string) {
   return !userAgent.trim() || botPattern.test(userAgent);
 }
 
-function required(value: string | undefined, name: string) {
-  if (!value) throw new Error("Missing " + name);
-  return value;
-}
-
-function integerSetting(
-  value: number | undefined,
-  variable: string,
-  fallback: number,
-  min: number,
-  max: number,
-) {
-  const raw = value ?? (process.env[variable] ? Number(process.env[variable]) : fallback);
-  if (!Number.isSafeInteger(raw) || raw < min || raw > max)
-    throw new RangeError(`Expected ${variable} between ${min} and ${max}`);
-  return raw;
-}
-
 function boundedSetting(value: number | undefined, name: string, fallback: number, max: number) {
   const raw = value ?? fallback;
   if (!Number.isSafeInteger(raw) || raw < 100 || raw > max)
@@ -173,24 +157,19 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
   if (!options.authorizeAdmin && options.authNamespace !== undefined)
     throw new Error("authNamespace requires authorizeAdmin");
   const timeZone = validateTimeZone(options.timeZone ?? process.env.ANALYTICS_TIME_ZONE ?? "UTC");
-  const retentionDays = integerSetting(
-    options.retentionDays,
+  const retentionDays = analyticsSetting(
     "ANALYTICS_RETENTION_DAYS",
-    365,
-    1,
-    3650,
+    process.env,
+    options.retentionDays,
   );
-  const consentDays = integerSetting(options.consentDays, "ANALYTICS_CONSENT_DAYS", 365, 1, 400);
-  const consentVersion = integerSetting(
-    options.consentVersion,
+  const consentDays = analyticsSetting("ANALYTICS_CONSENT_DAYS", process.env, options.consentDays);
+  const consentVersion = analyticsSetting(
     "ANALYTICS_CONSENT_VERSION",
-    1,
-    1,
-    2147483647,
+    process.env,
+    options.consentVersion,
   );
   const budgetBytes =
-    integerSetting(options.storageBudgetMb, "ANALYTICS_STORAGE_BUDGET_MB", 250, 1, 1048576) *
-    1048576;
+    analyticsSetting("ANALYTICS_STORAGE_BUDGET_MB", process.env, options.storageBudgetMb) * 1048576;
   const collectionMs = boundedSetting(
     options.timeouts?.collectionMs,
     "timeouts.collectionMs",
@@ -230,6 +209,13 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     warn(message);
   }
 
+  function required(value: string | undefined, name: string) {
+    if (!value) {
+      warnOnce("7Ovr Analytics: configure " + name + " on the server.");
+      throw new Error("Missing " + name);
+    }
+    return value;
+  }
   let database: ReturnType<typeof openDatabase> | undefined;
   function pool() {
     database ??= openDatabase(
@@ -244,7 +230,12 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     return required(options.origin ?? process.env.SITE_URL ?? fallback, "SITE_URL");
   }
   function secret() {
-    return required(options.secret ?? process.env.BETTER_AUTH_SECRET, "BETTER_AUTH_SECRET");
+    const value = required(options.secret ?? process.env.BETTER_AUTH_SECRET, "BETTER_AUTH_SECRET");
+    if (value.length < 32) {
+      warnOnce("7Ovr Analytics: set BETTER_AUTH_SECRET to at least 32 characters.");
+      throw new Error("Expected a secret of at least 32 characters");
+    }
+    return value;
   }
   let cached: { secret: string; previous: string | undefined; keys: SigningKeys } | undefined;
   function keys() {
@@ -257,7 +248,14 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
   let guard: { origin: string; check: (request: Request) => void } | undefined;
   function checkOrigin(request: Request) {
     const site = origin();
-    if (guard?.origin !== site) guard = { origin: site, check: createOriginGuard(site) };
+    if (guard?.origin !== site) {
+      try {
+        guard = { origin: site, check: createOriginGuard(site) };
+      } catch (error) {
+        warnOnce("7Ovr Analytics: set SITE_URL to the canonical origin without a path.");
+        throw error;
+      }
+    }
     guard.check(request);
     return site;
   }
@@ -266,7 +264,9 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
   }
   let standalone: ReturnType<typeof createAdminAuth> | undefined;
   function auth() {
-    return (standalone ??= createAdminAuth(pool(), {
+    if (standalone) return standalone;
+    const connection = pool();
+    const settings = {
       namespace: "analytics",
       ...(options.loginTraffic && { traffic: options.loginTraffic }),
       ...(options.clientAddress && { clientAddress: options.clientAddress }),
@@ -276,7 +276,14 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
         options.passwordHash ?? process.env.ANALYTICS_ADMIN_PASSWORD_HASH,
         "ANALYTICS_ADMIN_PASSWORD_HASH",
       ),
-    }));
+    };
+    try {
+      standalone = createAdminAuth(connection, settings);
+    } catch (error) {
+      warnOnce("7Ovr Analytics: check SITE_URL, ANALYTICS_ADMIN_PASSWORD_HASH and login limits.");
+      throw error;
+    }
+    return standalone;
   }
   const authorizeAdmin: AuthorizeAdmin = (request, method) =>
     options.authorizeAdmin
@@ -520,13 +527,16 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
       deadline,
       (client) =>
         readReport(client, {
+          retainedFrom,
           from: range.from,
           to: range.to,
           sort: query.sort,
           direction: query.direction,
           pageSize: query.pageSize,
           offset: (query.page - 1) * query.pageSize,
-          localLimit: localPathLimit,
+          filter: query.filter?.trim(),
+          comparePages: query.comparePages === "1" || query.format === "csv",
+          localLimit: query.format === "csv" ? exportLimit : localPathLimit,
           budgetBytes,
         }),
       { readOnly: true, hold },
@@ -541,6 +551,7 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
       retainedFrom,
       range,
       totals: data.totals,
+      comparison: data.comparison,
       days: data.days,
       paths: data.paths,
       gaps: data.gaps,
@@ -551,6 +562,23 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
         state: storageState(data.storage.used, budgetBytes),
       },
     };
+    if (query.format === "csv") {
+      if (!data.paths.complete) return json({ error: "too_many_paths" }, 413);
+      if (request.signal.aborted) return empty(204);
+      const recheck = Promise.resolve().then(() => authorizeAdmin(request, "GET"));
+      hold(recheck);
+      if ((await within(recheck, deadline)) !== undefined) throw new AccessError(403);
+      if (request.signal.aborted) return empty(204);
+      return new Response(reportCsv(result), {
+        headers: {
+          "cache-control": "private, no-store",
+          "content-type": "text/csv; charset=utf-8",
+          "content-disposition":
+            'attachment; filename="analytics-' + range.from + "-" + range.to + '.csv"',
+          "x-content-type-options": "nosniff",
+        },
+      });
+    }
     return json(result);
   }
 

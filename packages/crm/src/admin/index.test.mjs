@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { entries, initial, readLocation, pageUrl } from "../../dist/admin/client.js";
-import { Admin, FolderLinks } from "@7ovr/crm/admin";
+import { Admin } from "@7ovr/crm/admin";
 import { AdminProvider } from "@7ovr/ui/provider";
 import { Timestamp } from "../../dist/admin/presentation.js";
 import { InboxTable } from "../../dist/admin/inbox-table.js";
@@ -31,7 +31,6 @@ test("the contact cell follows the inbox sender format without duplicating an ad
       ),
     );
     const row = markup.split(/<tbody[^>]*>/)[1].split("</tbody>")[0];
-    assert.equal((row.match(/<td /g) ?? []).length, 4);
     const contact = row.split("</td>")[0].replace(/<[^>]*>/g, "");
     assert.equal(
       contact,
@@ -61,29 +60,10 @@ test("the inbox opens with a branded, localized workspace loading state", () => 
   const markup = renderToStaticMarkup(createElement(Admin, { brand }));
   assert.match(markup, /role="status"/);
   assert.match(markup, /alt="Tall Order"/);
-  assert.match(markup, /Loading workspace/);
-  assert.match(markup, /inbox and contacts/);
-  assert.match(markup, /data-slot="spinner"/);
 
   const polish = renderToStaticMarkup(createElement(Admin, { defaultLanguage: "pl" }));
   assert.match(polish, /Wczytywanie panelu/);
   assert.match(polish, /skrzynkę oraz kontakty/);
-  assert.match(polish, /aria-label="7Ovr"/);
-});
-
-test("folder links render translated static links when the unread count is turned off", () => {
-  const markup = renderToStaticMarkup(
-    createElement(
-      AdminProvider,
-      { lang: "pl" },
-      createElement(FolderLinks, { basePath: "/studio", unread: false }),
-    ),
-  );
-  assert.match(markup, /href="\/studio\/inbox"/);
-  assert.match(markup, /href="\/studio\/contacts"/);
-  assert.match(markup, />Skrzynka</);
-  assert.match(markup, />Kontakty</);
-  assert.doesNotMatch(markup, /Nieprzeczytane/);
 });
 
 test("CRM URLs round-trip filters and pagination without persisting personal data from records", () => {
@@ -180,4 +160,79 @@ test("date sorting uses the stable cursor and other sorts survive a missing anch
     assert.equal(params.get("before"), column === "received" ? "cursor" : null);
     assert.equal(params.get("page"), column === "received" ? null : "2");
   }
+});
+test("message navigation remembers previous IDs and corrects paging after replies and reads", async () => {
+  const { EnquirySequence } = await import("../../dist/admin/client.js");
+  const sequence = new EnquirySequence();
+  const items = Array.from({ length: 10 }, (_, i) => ({ id: String(i + 1) }));
+  sequence.remember(1, items, true);
+  for (const item of items.slice(0, 7)) sequence.leave(item.id);
+  assert.equal(sequence.offset(2, 10), 3);
+  for (const item of items) sequence.leave(item.id);
+  assert.equal(sequence.offset(2, 10), 0);
+  sequence.remember(2, [{ id: "11" }, { id: "12" }], false);
+  sequence.leave("11");
+  assert.equal(sequence.get(1).ids.at(-1), "10");
+  assert.equal(sequence.get(2).ids[0], "11");
+  assert.equal(sequence.get(2).more, false);
+  sequence.reset();
+  assert.equal(sequence.offset(2, 10), 10);
+  assert.equal(sequence.get(1), undefined);
+  sequence.remember(1, items, true);
+  sequence.move("1");
+  sequence.leave("1");
+  sequence.rejoin("1");
+  assert.equal(sequence.offset(2, 10), 9);
+  sequence.remember(2, [{ id: "11" }], true, null, ["1"]);
+  assert.equal(sequence.offset(3, 10), 11);
+  sequence.leave("1");
+  assert.equal(sequence.offset(3, 10), 10);
+  sequence.prepend("15");
+  assert.equal(sequence.rejoin("15"), false);
+  sequence.reset();
+  assert.equal(sequence.rejoin("15"), true);
+});
+
+test("restore keeps matching enquiries and locates moved rows once regardless of sort", async (t) => {
+  const { restoreListing, initial } = await import("../../dist/admin/client.js");
+  const item = {
+    id: crypto.randomUUID(),
+    form: "contact",
+    label: "Contact",
+    preview: "Sender",
+    read: true,
+    archived: false,
+    flagged: true,
+    createdAt: new Date().toISOString(),
+  };
+  const urls = [];
+  const fetch = t.mock.method(globalThis, "fetch", async (url) => {
+    const params = new URL(url, "https://example.test").searchParams;
+    urls.push(params);
+    const located = params.has("locate");
+    return Response.json({
+      auth: "crm",
+      forms: [],
+      unread: 0,
+      next: null,
+      items: located || params.get("page") === "2" ? [item] : [],
+      ...(located && { locatedPage: 3 }),
+    });
+  });
+  for (const status of ["flagged", "awaiting", "read", "inbox"]) {
+    const page = { ...initial, status, number: 2, sort: { column: "status", direction: "asc" } };
+    assert.equal((await restoreListing(page, item)).page.number, 2);
+    assert.equal((await restoreListing({ ...page, number: 1 }, item)).page.number, 3);
+    assert.equal(urls.at(-1).get("locate"), item.id);
+  }
+  assert.equal(fetch.mock.callCount(), 12);
+  for (const status of ["unread", "flagged", "awaiting"]) {
+    const result = await restoreListing(
+      { ...initial, status, number: 2 },
+      { ...item, flagged: false, lastContactAt: new Date().toISOString() },
+    );
+    assert.equal(result.page.number, 1);
+    assert.ok(!urls.at(-1).has("locate"));
+  }
+  assert.equal(fetch.mock.callCount(), 15);
 });

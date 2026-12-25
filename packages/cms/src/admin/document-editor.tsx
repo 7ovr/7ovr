@@ -1,4 +1,9 @@
 ﻿"use client";
+import { useSessionSignal } from "@7ovr/ui/session-boundary";
+import { RecoveryControl } from "@/admin/recovery-control";
+import { recoveryFields } from "@/admin/recovery";
+import type { SavedDraft } from "@/admin/collection-index";
+import { useDraftRecovery } from "@/admin/use-draft-recovery";
 import { responses } from "@/admin/responses";
 import { useAdminLanguage } from "@/admin/i18n";
 import { WarningAlert } from "@7ovr/ui/alert";
@@ -13,6 +18,7 @@ import {
 } from "@/admin/merge-draft";
 import { cn } from "cn";
 import {
+  ExternalLinkIcon,
   EyeIcon,
   EyeOffIcon,
   HistoryIcon,
@@ -50,9 +56,19 @@ import { Spinner } from "@7ovr/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@7ovr/ui/tabs";
 import { FieldShell, fieldId } from "@/admin/content-field";
 import { LanguageSelect } from "@/admin/language-select";
+import { PublicationDialog, type PublicationCheck } from "@/admin/publication-dialog";
+import {
+  checkedPath,
+  clearFieldErrors,
+  livePagePath,
+  publicationFields,
+} from "@/admin/publication";
 import { PublicationHistory } from "@/admin/publication-history";
 import { PreviewPanel } from "@/admin/preview-panel";
 import { previewSource } from "@/admin/preview";
+import { TranslationPanel } from "@/admin/translation-panel";
+import { FieldFinder } from "@/admin/field-finder";
+import type { Removal } from "@/admin/field-tools";
 import { StructuredField } from "@/admin/structured-field";
 import type { LinkTarget } from "@/admin/link-input";
 import { SeoSection } from "@/admin/seo-section";
@@ -60,9 +76,11 @@ import { StatusBadge } from "@/admin/status-badge";
 import { Badge } from "@7ovr/ui/badge";
 import {
   api,
+  draftReadTimeout,
   endpoint,
   label,
   languageName,
+  modelLabel,
   message,
   post,
   RequestError,
@@ -78,12 +96,15 @@ import type { Fields, SiteConfig } from "@/schema";
 export type DocumentView = "content" | "seo" | "preview" | "history";
 
 export interface DocumentEditorProps {
+  publicOrigin?: string | undefined;
   linkTargets: readonly LinkTarget[];
   fieldTranslations: Readonly<Record<string, string>> | undefined;
   view: DocumentView;
   setView: (view: DocumentView) => void;
   pageName: string | undefined;
   session: number;
+  suspended: boolean;
+  recoveryEnabled: boolean;
   row: Row;
   site: SiteConfig;
   scopes: ReadonlyMap<string, Row>;
@@ -98,6 +119,7 @@ export interface DocumentEditorProps {
   report: (error: unknown) => void;
   clearError: () => void;
   refresh: () => Promise<unknown>;
+  onDraftSaved: (scope: string, draft: SavedDraft) => void;
 }
 
 interface ScopeEditorProps extends DocumentEditorProps {
@@ -132,16 +154,10 @@ function text(value: unknown) {
   return typeof value === "string" ? value : "";
 }
 
-function missingFields(fields: Fields, names: string[], content: Draft["content"]) {
-  return names.filter((name) => {
-    if (!fields[name]?.required) return false;
-    const value = content[name];
-    return value === undefined || (typeof value === "string" && !value.trim());
-  });
-}
-
 function fieldErrorFor(error: unknown): [string, string] | null {
   if (!(error instanceof RequestError)) return null;
+  const length = /^Invalid text length: (.+)$/.exec(error.message);
+  if (length?.[1]) return [length[1], "Shorten this text before publishing."];
   const url = /^Invalid URL: (.+)$/.exec(error.message);
   if (url?.[1]) return [url[1], "Enter a web address, a site path, or a fragment."];
   const required = /^Missing required field: (.+)$/.exec(error.message);
@@ -150,6 +166,8 @@ function fieldErrorFor(error: unknown): [string, string] | null {
   if (required?.[1]) return [required[1], "Required to publish."];
   const alt = /^Missing image alt text: (.+)$/.exec(error.message);
   if (alt?.[1]) return [alt[1], "Add alt text or mark the image as decorative."];
+  if (/^(Expected absolute pathname|Invalid path segment)/.test(error.message))
+    return ["path", "Start the path with / and use valid segments without spaces."];
   if (error.message === "Missing publication path") return ["path", "Add a path to publish."];
   if (/URL is already published|Reserved|Path collides|Public path collision/.test(error.message))
     return ["path", error.message];
@@ -238,9 +256,11 @@ export function DocumentEditor(props: DocumentEditorProps) {
 }
 
 function ScopeEditor(props: ScopeEditorProps) {
+  const lifetime = useSessionSignal();
   const { t, uiLanguage } = useAdminLanguage();
   const { row, site, fields, locale, view, setView } = props;
   const language = languageName(locale, uiLanguage);
+  const model = modelLabel(row.model, props.fieldTranslations);
   const entries = Object.entries(fields);
   const localizedNames = entries.filter(([, field]) => field.localized).map(([name]) => name);
   const hostPage = row.kind === "pages" && site.hostPages?.includes(row.model);
@@ -258,6 +278,17 @@ function ScopeEditor(props: ScopeEditorProps) {
     new URLSearchParams({ entryId: row.id, locale: key === "local" ? locale : "" }).toString();
   const [drafts, setDrafts] = useState<Drafts | null>(null);
   const [baseline, setBaseline] = useState<Drafts>({ local: null, shared: null });
+  const [removals, setRemovals] = useState(() => new Map<string, Removal[]>());
+  function forgetRemoved(key: ScopeKey) {
+    setRemovals(
+      (current) =>
+        new Map(
+          [...current].filter(
+            ([name]) => Boolean(fields[name.split(".")[0]!]?.localized) !== (key === "local"),
+          ),
+        ),
+    );
+  }
   const [draftAttempt, setDraftAttempt] = useState(0);
   const [draftError, setDraftError] = useState("");
   const [historyScope, setHistoryScope] = useState<ScopeKey>("local");
@@ -272,19 +303,31 @@ function ScopeEditor(props: ScopeEditorProps) {
   const [pendingPath, setPendingPath] = useState("");
   const [publishScope, setPublishScope] = useState<ScopeKey | null>(null);
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState("");
   const [notice, setNotice] = useState("");
   const [conflict, setConflict] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
   const running = useRef(false);
   const [uploading, setUploading] = useState("");
+  useEffect(() => {
+    if (props.suspended) {
+      setPublishScope(null);
+      setPathDialogOpen(false);
+      setFocusTarget(null);
+    }
+  }, [props.suspended]);
 
   useEffect(() => {
     let active = true;
     setDraftError("");
     Promise.all([
-      api(responses.draft, endpoint + "?view=draft&" + queryFor("local")),
+      api(responses.draft, endpoint + "?view=draft&" + queryFor("local"), {
+        signal: lifetime ?? null,
+      }),
       hasShared
-        ? api(responses.draft, endpoint + "?view=draft&" + queryFor("shared"))
+        ? api(responses.draft, endpoint + "?view=draft&" + queryFor("shared"), {
+            signal: lifetime ?? null,
+          })
         : Promise.resolve(null),
     ])
       .then(([local, shared]) => {
@@ -319,7 +362,9 @@ function ScopeEditor(props: ScopeEditorProps) {
     let active = true;
     setTabError("");
     setHistory(null);
-    api(responses.history, endpoint + "?view=history&" + queryFor(historyScope))
+    api(responses.history, endpoint + "?view=history&" + queryFor(historyScope), {
+      signal: lifetime ?? null,
+    })
       .then((items) => active && setHistory(items))
       .catch((error) => {
         if (!active) return;
@@ -336,7 +381,9 @@ function ScopeEditor(props: ScopeEditorProps) {
     let active = true;
     setTabError("");
     setSnapshot(undefined);
-    api(responses.preview, endpoint + "?view=preview&" + queryFor("local"))
+    api(responses.preview, endpoint + "?view=preview&" + queryFor("local"), {
+      signal: lifetime ?? null,
+    })
       .then((value) => active && setSnapshot(value))
       .catch((error) => {
         if (!active) return;
@@ -350,14 +397,42 @@ function ScopeEditor(props: ScopeEditorProps) {
 
   useEffect(() => {
     if (!focusTarget || view !== tabOf(focusTarget)) return;
-    const frame = requestAnimationFrame(() => {
-      const target = document.getElementById(fieldId(focusTarget));
+    const id = fieldId(focusTarget);
+    const cancel = () => setFocusTarget(null);
+    const focus = () => {
+      const input = document.getElementById(id);
+      if (!input) return;
+      const target = input.hidden
+        ? (document.querySelector<HTMLElement>("#" + CSS.escape(id + "-alt") + ":enabled") ??
+          input.closest('[data-slot="field"]')?.querySelector("button"))
+        : input;
       for (let node = target?.parentElement; node; node = node.parentElement)
         if (node instanceof HTMLDetailsElement) node.open = true;
       target?.focus();
-      setFocusTarget(null);
+      cancel();
+    };
+    const observer = new MutationObserver(focus);
+    const frame = requestAnimationFrame(() => {
+      if (!document.getElementById(id)) {
+        observer.observe(document.body, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["id"],
+        });
+        document.addEventListener("pointerdown", cancel);
+        document.addEventListener("keydown", cancel);
+      }
+      focus();
     });
-    return () => cancelAnimationFrame(frame);
+    const timer = setTimeout(cancel, 15000);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      observer.disconnect();
+      document.removeEventListener("pointerdown", cancel);
+      document.removeEventListener("keydown", cancel);
+    };
   }, [focusTarget, view, drafts !== null]);
 
   const localChanges = useMemo(
@@ -371,12 +446,61 @@ function ScopeEditor(props: ScopeEditorProps) {
   const localDirty = localChanges.length > 0;
   const sharedDirty = sharedChanges.length > 0;
   const dirty = localDirty || sharedDirty;
+  const recoveryScope = useMemo(
+    () =>
+      props.recoveryEnabled
+        ? JSON.stringify([
+            row.kind,
+            row.model,
+            row.id,
+            locale,
+            recoveryFields(site[row.kind]?.[row.model] ?? {}),
+          ])
+        : "",
+    [props.recoveryEnabled, row.kind, row.model, row.id, locale, site],
+  );
+  const recovery = useDraftRecovery(
+    props.recoveryEnabled,
+    recoveryScope,
+    baseline,
+    dirty && !differences.length ? drafts : null,
+    props.report,
+  );
   useEffect(() => props.setDirty(dirty), [dirty]);
   useEffect(() => () => props.setDirty(false), []);
 
   const rowFor = (scope: string) => props.scopes.get(scope);
   const localState = state(rowFor(locale));
   const sharedState = state(rowFor(sharedScope));
+  const livePath = livePagePath(rowFor(locale));
+  const pendingShared = sharedDirty || sharedState === "Changed" || sharedState === "Draft";
+  const checks = useMemo(() => {
+    const local = publicationFields(fields, drafts?.local ?? emptyDraft, false, t);
+    const shared = publicationFields(fields, drafts?.shared ?? emptyDraft, true, t);
+    if (!hostPage && !checkedPath(drafts?.local?.path)) {
+      local.labels.set("path", t("Path"));
+      local.errors.set(
+        "path",
+        drafts?.local?.path?.trim()
+          ? "Start the path with / and use valid segments without spaces."
+          : "Add a path to publish.",
+      );
+    }
+    return { local, shared };
+  }, [drafts, fields, hostPage, t]);
+  const readiness = useMemo(() => {
+    const issues = (["local", "shared"] as const).flatMap((key) =>
+      Array.from(checks[key].errors, ([name, reason]) => ({ key, name, reason })),
+    );
+    if (checks.local.links.size || checks.shared.links.size) {
+      const available = new Set(props.linkTargets.map((target) => target.id));
+      for (const key of ["local", "shared"] as const)
+        for (const [name, id] of checks[key].links)
+          if (!available.has(id))
+            issues.push({ key, name, reason: "Unavailable in this language" });
+    }
+    return issues;
+  }, [checks, props.linkTargets]);
   const canPublish =
     Boolean(drafts) &&
     ((hostPage && localState === "Not started") ||
@@ -389,6 +513,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     (sharedDirty || sharedState === "Draft" || sharedState === "Changed");
 
   useEffect(() => {
+    if (props.suspended) return;
     function onKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
@@ -412,7 +537,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     const [first = ""] = name.split(".", 1);
     const field = fields[Object.hasOwn(fields, name) ? name : first];
     if (name !== "path" && field && tabOf(name) === "content")
-      props.selectSection(field.localized ? "local" : "shared", field.section ?? t("General"));
+      props.selectSection(field.localized ? "local" : "shared", field.section ?? "General");
     if (name === "path" && view === "seo" && row.kind === "posts") {
       setPendingPath(drafts?.local?.path ?? "");
       setPathDialogOpen(true);
@@ -433,7 +558,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       if (!current || !draft) return current;
       return { ...current, [key]: setValue(draft, name, value === "" ? undefined : value, fields) };
     });
-    setErrors(({ [name]: _cleared, ...rest }) => rest);
+    setErrors((current) => clearFieldErrors(current, name));
     setNotice("");
   }
 
@@ -455,6 +580,8 @@ function ScopeEditor(props: ScopeEditorProps) {
     try {
       await action();
     } catch (error) {
+      if (recovery.pending && !(error instanceof RequestError && error.status === 401))
+        setRestoreError(message(error));
       const fieldError = fieldErrorFor(error);
       if (fieldError) {
         setErrors((current) => ({ ...current, [fieldError[0]]: fieldError[1] }));
@@ -472,20 +599,29 @@ function ScopeEditor(props: ScopeEditorProps) {
   async function persist(current: Drafts, pendingEmptyLocal = false) {
     let next = current;
     for (const key of ["shared", "local"] as const) {
+      lifetime?.throwIfAborted();
       const draft = next[key];
       if (!draft) continue;
       const firstHostPublication =
         pendingEmptyLocal && hostPage && key === "local" && !draft.revision;
       const changed = key === "local" ? localDirty : sharedDirty;
       if (!firstHostPublication && (!changed || draft === baseline[key])) continue;
-      const revision = await post(responses.revision, {
+      const result = await post(responses.saved, {
         operation: "save",
+        includePublication: true,
         scope: scopeFor(key),
         revision: draft.revision,
         snapshot: { content: draft.content, path: key === "local" ? draft.path : null },
       });
+      lifetime?.throwIfAborted();
+      const revision = typeof result === "number" ? result : result.revision;
       const stored = { ...draft, revision };
+      props.onDraftSaved(
+        key === "local" ? locale : sharedScope,
+        typeof result === "number" ? stored : { ...stored, publication: result },
+      );
       next = { ...next, [key]: stored };
+      forgetRemoved(key);
       setBaseline((value) => ({ ...value, [key]: stored }));
       setDrafts((value) =>
         value?.[key] ? { ...value, [key]: { ...value[key]!, revision } } : value,
@@ -497,18 +633,20 @@ function ScopeEditor(props: ScopeEditorProps) {
   function validate(key: ScopeKey) {
     const draft = drafts?.[key];
     if (!draft) return false;
-    const found: Record<string, string> = {};
-    for (const name of missingFields(
-      fields,
-      key === "local" ? localizedNames : sharedNames,
-      draft.content,
-    ))
-      found[name] = t("Required to publish.");
-    if (!hostPage && key === "local" && !draft.path) found.path = t("Add a path to publish.");
+    const found = Object.fromEntries(checks[key].errors);
     const invalid = Object.keys(found);
     const [first] = invalid;
+    setErrors((current) => ({
+      ...Object.fromEntries(
+        Object.entries(current).filter(([name]) => {
+          if (name === "path") return key === "shared";
+          const field = fields[Object.hasOwn(fields, name) ? name : name.split(".")[0]!];
+          return field && Boolean(field.localized) === (key === "shared");
+        }),
+      ),
+      ...found,
+    }));
     if (first === undefined) return true;
-    setErrors(found);
     setNotice(t("Fill in the highlighted fields to publish."));
     focusField(invalid.find((name) => tabOf(name) === view) ?? first);
     return false;
@@ -520,16 +658,16 @@ function ScopeEditor(props: ScopeEditorProps) {
       await persist(drafts);
       setSaved((value) => value + 1);
       setNotice(t("Draft saved"));
-      await props.refresh();
     });
   }
 
-  function publish() {
+  function publish(review: PublicationCheck) {
     if (!drafts || !validate("local")) return;
     void run("publish", async () => {
       const next = await persist(drafts, true);
       const result = await post(responses.published, {
         operation: "publish",
+        review,
         scope: scopeFor("local"),
         revision: next.local!.revision,
       });
@@ -544,12 +682,13 @@ function ScopeEditor(props: ScopeEditorProps) {
     });
   }
 
-  function publishShared() {
+  function publishShared(review: PublicationCheck) {
     if (!drafts?.shared || !validate("shared")) return;
     void run("publish-shared", async () => {
       const next = await persist({ local: baseline.local, shared: drafts.shared });
       const result = await post(responses.published, {
         operation: "publish",
+        review,
         scope: scopeFor("shared"),
         revision: next.shared!.revision,
       });
@@ -559,7 +698,11 @@ function ScopeEditor(props: ScopeEditorProps) {
         value?.shared ? { ...value, shared: { ...value.shared, revision } } : value,
       );
       setSaved((value) => value + 1);
-      setNotice(t("Shared fields published to every language"));
+      setNotice(
+        review.locales.length
+          ? t("Shared fields published to all live translations")
+          : t("Shared fields published"),
+      );
       await props.refresh();
     });
   }
@@ -575,6 +718,8 @@ function ScopeEditor(props: ScopeEditorProps) {
           headers: { "x-cms-filename": encodeURIComponent(file.name) },
           body: file,
         });
+        if (result.duplicate)
+          setNotice(t("An identical image exists. This upload is a separate copy."));
         setDrafts((current) => {
           const draft = current?.[key];
           if (!current || !draft) return current;
@@ -599,7 +744,7 @@ function ScopeEditor(props: ScopeEditorProps) {
             ),
           };
         });
-        setErrors(({ [name]: _cleared, ...rest }) => rest);
+        setErrors((current) => clearFieldErrors(current, name));
       } finally {
         setUploading("");
       }
@@ -608,30 +753,53 @@ function ScopeEditor(props: ScopeEditorProps) {
 
   function discard() {
     props.guard(() => {
+      setRemovals(new Map());
       setDrafts(baseline);
       setErrors({});
       setNotice(t("Changes discarded"));
     });
   }
 
-  function reconcile(keep: boolean) {
+  function reconcile(keep: boolean, restoring = false) {
     if (!drafts) return;
     const action = () =>
       void run("refresh", async () => {
-        const latest = { ...baseline },
-          merged = { ...drafts };
+        setRestoreError("");
+        const deadline = AbortSignal.timeout(draftReadTimeout);
+        const signal = lifetime ? AbortSignal.any([lifetime, deadline]) : deadline;
+        const loadScope = async (scope: ScopeKey) => {
+          if (!baseline[scope]) return null;
+          const remote = await api(responses.draft, endpoint + "?view=draft&" + queryFor(scope), {
+            signal,
+          });
+          return normalized(remote ?? emptyDraft);
+        };
+        const [local, shared] = await Promise.all([loadScope("local"), loadScope("shared")]);
+        const latest = { local, shared };
+        const recovered = restoring ? await recovery.restore() : null;
+        if (restoring && !recovered) return;
+        const base = recovered?.baseline ?? baseline;
+        const mine = recovered?.drafts ?? drafts;
+        const merged = { ...drafts };
         const overlaps: (Difference & { scope: ScopeKey })[] = [];
         for (const scope of ["local", "shared"] as const) {
-          if (!drafts[scope] || !baseline[scope]) continue;
-          const remote = normalized(
-            (await api(responses.draft, endpoint + "?view=draft&" + queryFor(scope))) ?? emptyDraft,
-          );
-          latest[scope] = remote;
-          const result = mergeDraft(baseline[scope]!, drafts[scope]!, remote, fields);
+          const remote = latest[scope];
+          if (!remote) continue;
+          if (
+            !base[scope] ||
+            !mine[scope] ||
+            (recovered && base[scope].revision > remote.revision)
+          ) {
+            recovery.discard();
+            throw new RequestError("The saved draft no longer matches this recovery copy.", 400);
+          }
+          const result = mergeDraft(base[scope], mine[scope], remote, fields);
           merged[scope] = keep ? result.merged : remote;
           if (keep) overlaps.push(...result.differences.map((d) => ({ ...d, scope })));
         }
+        if (restoring) recovery.accepted();
         setBaseline(latest);
+        setRemovals(new Map());
         setDrafts(merged);
         setDifferences(overlaps);
         setConflict(false);
@@ -690,6 +858,7 @@ function ScopeEditor(props: ScopeEditorProps) {
             revision,
           });
           setDrafts((value) => (value ? { ...value, [historyScope]: restored } : value));
+          forgetRemoved(historyScope);
           setBaseline((value) => ({ ...value, [historyScope]: restored }));
           setSaved((value) => value + 1);
           setView("content");
@@ -699,7 +868,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     );
   }
 
-  const loading = !drafts;
+  const loading = !drafts || recovery.checking;
   const local = drafts?.local ?? {
     ...emptyDraft,
     revision: rowFor(locale)?.revision ?? 0,
@@ -710,9 +879,11 @@ function ScopeEditor(props: ScopeEditorProps) {
     text(local?.content.title) ||
     text(drafts?.shared?.content.title) ||
     rowFor(locale)?.title ||
-    t("Untitled {{model}}", { model: label(row.model).toLowerCase() });
+    t("Untitled {{model}}", { model: model.toLocaleLowerCase(uiLanguage) });
   const prefixed = site.prefixDefaultLocale || locale !== site.defaultLocale;
-  const origin = typeof window === "undefined" ? "https://example.com" : window.location.origin;
+  const origin =
+    props.publicOrigin ??
+    (typeof window === "undefined" ? "https://example.com" : window.location.origin);
   const statusText = loading
     ? t("Loading document")
     : pending === "save"
@@ -723,24 +894,28 @@ function ScopeEditor(props: ScopeEditorProps) {
           (dirty
             ? t("Unsaved changes")
             : local?.revision
-              ? t("All changes saved")
+              ? props.recoveryEnabled
+                ? t("Saved version")
+                : t("All changes saved")
               : t("Not saved yet"));
   const statusTone =
     Object.keys(errors).length > 0 ? "bg-destructive" : dirty ? "bg-warning" : "bg-success";
-  const blocked = loading || conflict || differences.length > 0;
+  const blocked = loading || recovery.pending || conflict || differences.length > 0;
   const documentActions = [
     ...(dirty ? [{ label: t("Discard changes"), icon: Undo2Icon, run: discard }] : []),
     ...(row.kind === "posts" && rowFor(locale)?.liveRevision
       ? [{ label: t("Unpublish {{language}}", { language }), icon: EyeOffIcon, run: unpublish }]
       : []),
   ];
-  const editLocked = loading || (props.busy && pending !== "upload") || differences.length > 0;
+  const editLocked =
+    loading || recovery.pending || (props.busy && pending !== "upload") || differences.length > 0;
   const saveStatus = (
     <Badge
       role="status"
       data-loading={loading || undefined}
+      data-recovery-ready={recovery.ready || undefined}
       variant="secondary"
-      className="cms-save-status gap-1.5 font-normal"
+      className="cms-save-status h-auto min-h-5 max-w-full gap-1.5 font-normal whitespace-normal wrap-anywhere"
     >
       {loading || pending ? (
         <Spinner />
@@ -757,6 +932,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       </Button>
     </StatePanel>
   );
+  if (props.suspended) return null;
   if (draftError)
     return (
       <StatePanel role="alert" title={t("Could not load this draft")} description={t(draftError)}>
@@ -778,11 +954,13 @@ function ScopeEditor(props: ScopeEditorProps) {
       required
       error={value === (local.path ?? "") ? errors.path : undefined}
       description={
-        value.trim() ? (
+        checkedPath(value) ? (
           <>
             {t("After publishing, open this page at")}{" "}
-            <InlineCode>{publicUrl(site, locale, value, origin)}</InlineCode>.
+            <InlineCode>{publicUrl(site, locale, checkedPath(value), origin)}</InlineCode>.
           </>
+        ) : value.trim() ? (
+          t("Start the path with / and use valid segments without spaces.")
         ) : (
           t("Enter a path to see the public address.")
         )
@@ -819,6 +997,8 @@ function ScopeEditor(props: ScopeEditorProps) {
     if (!field) return null;
     return (
       <StructuredField
+        removals={removals}
+        onRemoval={(key, stack) => setRemovals((current) => new Map(current).set(key, stack))}
         linkTargets={props.linkTargets}
         key={name}
         name={name}
@@ -837,14 +1017,14 @@ function ScopeEditor(props: ScopeEditorProps) {
   const sharedFields = hasShared && (
     <Card>
       <CardHeader>
-        <CardTitle>
+        <CardTitle className="col-span-full flex flex-wrap items-center gap-2 @[28rem]/card-header:col-span-1">
           <h2>{t("Shared fields")}</h2>
+          <StatusBadge status={sharedState} />
         </CardTitle>
-        <CardDescription>
+        <CardDescription className="col-span-full">
           {t("One value for every language. Publishing them updates all live translations.")}
         </CardDescription>
-        <CardAction className="col-span-full col-start-1 row-start-auto flex flex-wrap items-center justify-self-start gap-2 sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:justify-self-end">
-          {row.kind === "posts" && <StatusBadge status={sharedState} />}
+        <CardAction className="col-span-full row-span-1 row-start-auto mt-1 justify-self-start @[28rem]/card-header:col-span-1 @[28rem]/card-header:col-start-2 @[28rem]/card-header:row-start-1 @[28rem]/card-header:mt-0">
           <Button
             size="sm"
             disabled={props.busy || blocked || !canPublishShared}
@@ -884,6 +1064,7 @@ function ScopeEditor(props: ScopeEditorProps) {
           <div className="flex min-w-0 flex-wrap items-center gap-3 max-md:contents">
             <LanguageSelect
               locales={site.locales}
+              scopes={props.scopes}
               value={locale}
               disabled={props.busy}
               onChange={props.changeLocale}
@@ -892,7 +1073,16 @@ function ScopeEditor(props: ScopeEditorProps) {
               {title}
             </h1>
           </div>
-          {row.kind === "posts" && <StatusBadge status={localState} />}
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge status={localState} />
+            <FieldFinder
+              fields={fields}
+              content={{ ...local.content, ...drafts?.shared?.content }}
+              sections={props.fieldTranslations}
+              disabled={editLocked}
+              onSelect={focusField}
+            />
+          </div>
         </header>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-4 py-2 max-md:gap-y-2 max-md:py-3">
           <div className="min-w-0 max-w-full overflow-x-auto overflow-y-hidden max-md:w-full">
@@ -960,6 +1150,14 @@ function ScopeEditor(props: ScopeEditorProps) {
         </div>
       </div>
       <div className="flex min-w-0 flex-col gap-4 xl:min-h-0 xl:flex-1">
+        {props.recoveryEnabled && (
+          <RecoveryControl
+            recovery={recovery}
+            disabled={loading || props.busy}
+            dirty={dirty}
+            conflicts={differences.length > 0}
+          />
+        )}
         {conflict && (
           <WarningAlert
             title={t("Another editor changed this draft.")}
@@ -1037,23 +1235,78 @@ function ScopeEditor(props: ScopeEditorProps) {
               aria-label={t("Publication details")}
               className="flex min-w-0 flex-col border-t lg:border-t-0 lg:border-l"
             >
-              <h2 className="border-b px-4 py-3 font-semibold lg:px-3">
-                {t("Publication details")}
-              </h2>
+              <div className="flex items-center justify-between gap-2 border-b px-4 py-2 lg:px-3">
+                <h2 className="font-semibold">{t("Publication details")}</h2>
+              </div>
               <dl className="mb-3 divide-y border-b text-sm">
                 <div className="flex items-baseline justify-between gap-3 px-4 py-2 lg:px-3">
                   <dt className="text-xs text-muted-foreground">{t("Model")}</dt>
-                  <dd className="min-w-0 text-right wrap-anywhere">
-                    {props.fieldTranslations?.[label(row.model)] ?? label(row.model)}
-                  </dd>
+                  <dd className="min-w-0 text-right wrap-anywhere">{model}</dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-3 px-4 py-2 lg:px-3">
                   <dt className="text-xs text-muted-foreground">{t("Revision")}</dt>
                   <dd className="tabular-nums">{local.revision}</dd>
                 </div>
               </dl>
+              {livePath && (
+                <a
+                  href={origin + livePath}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mx-4 mb-3 inline-flex min-h-11 items-center gap-1.5 self-start text-sm font-medium underline underline-offset-4 lg:mx-3 lg:min-h-8"
+                >
+                  {t("View live page")}
+                  <ExternalLinkIcon aria-hidden="true" className="size-4" />
+                </a>
+              )}
               {!hostPage && (
                 <div className="px-4 lg:px-3">{renderPath(local.path ?? "", editPath)}</div>
+              )}
+              {!loading && localizedNames.length > 0 && (
+                <TranslationPanel
+                  linkTargets={props.linkTargets}
+                  key={props.session}
+                  saved={saved}
+                  entryId={row.id}
+                  locale={locale}
+                  sources={site.locales.filter((code) => code !== locale && rowFor(code)?.revision)}
+                  fields={fields}
+                  target={local.content}
+                  disabled={editLocked || props.busy}
+                  onExpired={props.report}
+                  onCopy={(values) => {
+                    for (const [name, value] of Object.entries(values)) edit("local", name, value);
+                    setRemovals(
+                      (current) =>
+                        new Map(
+                          [...current].filter(
+                            ([path]) =>
+                              !Object.keys(values).some(
+                                (key) => key === path || path.startsWith(key + "."),
+                              ),
+                          ),
+                        ),
+                    );
+                    setNotice(t("Copied to draft. Review before saving."));
+                  }}
+                />
+              )}
+              {!loading && readiness.length > 0 && (
+                <section className="mt-4 grid min-w-0 gap-1 border-t px-4 py-3 lg:px-3">
+                  <h3 className="mb-1 text-sm font-medium">{t("Before publishing")}</h3>
+                  {readiness.map(({ key, name, reason }) => (
+                    <Button
+                      key={key + name}
+                      variant="link"
+                      disabled={editLocked}
+                      className="h-auto min-w-0 justify-start px-0 py-1 text-left text-xs wrap-anywhere whitespace-normal text-muted-foreground"
+                      onClick={() => focusField(name)}
+                    >
+                      {key === "shared" && t("Shared fields") + " / "}
+                      {checks[key].labels.get(name)} · {t(reason)}
+                    </Button>
+                  ))}
+                </section>
               )}
             </aside>
           </div>
@@ -1071,7 +1324,7 @@ function ScopeEditor(props: ScopeEditorProps) {
               site={site}
               origin={origin}
               locale={locale}
-              path={local.path}
+              path={checkedPath(local.path)}
               title={text(local.content.title) || text(drafts?.shared?.content.title)}
               seoTitle={text(local.content.seoTitle)}
               seoDescription={text(local.content.seoDescription)}
@@ -1083,19 +1336,27 @@ function ScopeEditor(props: ScopeEditorProps) {
         )}
         <TabsContent value="preview" className="min-w-0 xl:min-h-0 xl:overflow-y-auto">
           <PreviewPanel
+            editing={
+              view === "preview" && !editLocked
+                ? {
+                    fields,
+                    content: { ...local.content, ...drafts?.shared?.content },
+                    onEdit: focusField,
+                  }
+                : undefined
+            }
             loading={loading}
             failure={props.previewPath ? null : tabFailure}
             language={language}
             publicUrl={
-              hostPage
-                ? label(row.model)
-                : publicUrl(site, locale, baseline.local?.path ?? null, origin)
+              hostPage ? model : publicUrl(site, locale, checkedPath(baseline.local?.path), origin)
             }
             source={props.previewPath ? previewSource(props.previewPath, row.id, locale) : null}
             snapshot={snapshot}
             version={saved}
             hasDraft={Boolean(baseline.local?.revision)}
-            dirty={dirty}
+            dirty={localDirty}
+            pendingShared={pendingShared}
             busy={props.busy}
             saving={pending === "save"}
             onSave={save}
@@ -1103,6 +1364,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         </TabsContent>
         <TabsContent value="history" className="min-w-0 xl:min-h-0 xl:overflow-hidden">
           <PublicationHistory
+            linkTargets={props.linkTargets}
             key={historyScope}
             versions={history}
             pathLocked={row.kind === "pages"}
@@ -1137,6 +1399,46 @@ function ScopeEditor(props: ScopeEditorProps) {
           />
         </TabsContent>
       </div>
+      <AlertDialog
+        key={recovery.status === "retry" ? "retry" : "restore"}
+        open={props.recoveryEnabled && recovery.pending && !!drafts}
+      >
+        <AlertDialogContent initialFocus={() => document.getElementById("cms-restore-edits")}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {recovery.status === "retry"
+                ? t("Could not check the recovery copy")
+                : t("Restore unsaved changes?")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {recovery.status === "retry"
+                ? t(
+                    "Your encrypted copy is still in this tab. Retry before it expires or discard it to continue with the saved draft.",
+                  )
+                : t(
+                    "This tab has unsaved edits from before the refresh. Restore them to review alongside the latest draft. Nothing will be saved or published automatically.",
+                  )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {recovery.pending && restoreError && (
+            <p role="alert" className="text-sm text-destructive">
+              {t(restoreError)}
+            </p>
+          )}
+          <AlertDialogFooter className="max-md:[&_button]:min-h-11!">
+            <AlertDialogAction variant="secondary" disabled={props.busy} onClick={recovery.discard}>
+              {t("Discard")}
+            </AlertDialogAction>
+            <AlertDialogAction
+              id="cms-restore-edits"
+              disabled={props.busy}
+              onClick={recovery.status === "retry" ? recovery.retry : () => reconcile(true, true)}
+            >
+              {recovery.status === "retry" ? t("Retry") : t("Restore")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={pathDialogOpen} onOpenChange={setPathDialogOpen}>
         <AlertDialogContent
           role="dialog"
@@ -1168,38 +1470,33 @@ function ScopeEditor(props: ScopeEditorProps) {
           </form>
         </AlertDialogContent>
       </AlertDialog>
-      <AlertDialog
-        open={publishScope !== null}
-        onOpenChange={(open) => {
-          if (!open) setPublishScope(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t("Are you sure you want to publish “{{title}}”?", { title })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {publishScope === "shared"
-                ? t("The shared fields will go live across all published translations.")
-                : t("The {{language}} draft will go live on your site.", { language })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={props.busy || blocked}
-              onClick={() => {
-                setPublishScope(null);
-                if (publishScope === "shared") publishShared();
-                if (publishScope === "local") publish();
-              }}
-            >
-              {t("Publish")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {publishScope && drafts?.[publishScope] && (
+        <PublicationDialog
+          query={queryFor(publishScope)}
+          site={site}
+          current={checks[publishScope]}
+          draft={drafts[publishScope]}
+          fields={fields}
+          title={title}
+          locale={publishScope === "shared" ? null : locale}
+          pendingShared={pendingShared}
+          disabled={props.busy || blocked}
+          onClose={() => setPublishScope(null)}
+          onExpired={(error) => {
+            setPublishScope(null);
+            props.report(error);
+          }}
+          onEdit={(name) => {
+            setPublishScope(null);
+            focusField(name);
+          }}
+          onConfirm={(review) => {
+            setPublishScope(null);
+            if (publishScope === "shared") publishShared(review);
+            else publish(review);
+          }}
+        />
+      )}
     </Tabs>
   );
 }

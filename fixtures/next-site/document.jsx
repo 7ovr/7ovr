@@ -1,17 +1,24 @@
 import { editor as cms } from "./editor";
 
-export async function Document({ page }) {
+export async function Document({ page, editing = false }) {
   const { content, model } = page;
-  const heading = <h1>{content.title}</h1>;
+  const mark = (name) => {
+    const value = content[name];
+    return editing && (typeof value === "string" ? value.trim() : value)
+      ? { "data-7ovr-field": name }
+      : {};
+  };
+  const heading = <h1 {...mark("title")}>{content.title}</h1>;
   if (model === "home") return <main>{heading}</main>;
   const [image] = content.cover ? await cms.media([content.cover.id]) : [];
   return (
     <article>
       {heading}
-      <p>{content.body}</p>
-      <p>{content.credit}</p>
+      <p {...mark("body")}>{content.body}</p>
+      <p {...mark("credit")}>{content.credit}</p>
       {image && (
         <img
+          {...mark("cover")}
           src={image.url}
           srcSet={image.srcSet}
           sizes="100vw"

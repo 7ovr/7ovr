@@ -5,6 +5,7 @@ import {
   modelFields,
   validateContent,
   validatePublishedFields,
+  validateLiveShared,
   type SiteConfig,
   type Fields,
   type ContentValues,
@@ -132,10 +133,14 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
     });
   }
 
-  async function document<Live extends boolean>(scope: Scope, published: Live) {
+  async function document<Live extends boolean>(
+    scope: Scope,
+    published: Live,
+    liveShared: boolean = published,
+  ) {
     const source = published ? "cms_history" : "cms_drafts";
     const revision = published ? "AND h.revision=d.live_revision" : "";
-    const sharedRevision = published ? "AND s.revision=sd.live_revision" : "";
+    const sharedRevision = liveShared ? "AND s.revision=sd.live_revision" : "";
     const dates = published
       ? `, h.published_at AS "publishedAt",
          (SELECT first.published_at FROM cms_history first
@@ -149,7 +154,7 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
        FROM cms_entries e JOIN cms_drafts d ON d.entry_id=e.id
        JOIN ${source} h ON (h.entry_id,h.scope)=(d.entry_id,d.scope) ${revision}
        LEFT JOIN cms_drafts sd ON sd.entry_id=d.entry_id AND sd.scope=''
-       LEFT JOIN ${source} s ON (s.entry_id,s.scope)=(sd.entry_id,sd.scope) ${sharedRevision}
+       LEFT JOIN ${liveShared ? "cms_history" : "cms_drafts"} s ON (s.entry_id,s.scope)=(sd.entry_id,sd.scope) ${sharedRevision}
        WHERE d.entry_id=$1 AND d.scope=$5 AND e.deleted_at IS NULL AND ${configuredModel}`,
       [scope.entryId, ...models, scopeKey(scope)[1]],
     );
@@ -224,6 +229,50 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       [config.locales, ...models, kind ?? null],
     );
     return rows;
+  }
+  function saveDraftWithPublication(
+    scope: Scope,
+    expected: number,
+    snapshot: Snapshot,
+    options?: { lockPagePath: boolean },
+  ) {
+    return withLockedDraft(scope, expected, async (client, key, fields, draft, hostPage, kind) => {
+      if (options?.lockPagePath && kind === "pages" && snapshot.path !== (draft?.path ?? null))
+        throw new Error("Invalid path change for a developer-managed page");
+      if (hostPage && snapshot.path !== null)
+        throw new Error("Invalid path for a host-rendered page");
+      const images = new Set<string>();
+      validateContent(
+        fields,
+        scope.locale === null ? "shared" : "localized",
+        snapshot.content,
+        "draft",
+        (id) => images.add(id.toLowerCase()),
+      );
+      if (images.size) {
+        const media = await client.query<{ url: string | null }>(
+          "SELECT url FROM cms_media WHERE id=ANY($1::uuid[]) AND url='/api/cms/media/'||id::text ORDER BY id FOR SHARE",
+          [[...images]],
+        );
+        if (media.rows.length !== images.size || media.rows.some((row) => row.url === null))
+          throw new Error("Unknown or incomplete image upload");
+      }
+      if (scope.locale === null && snapshot.path !== null)
+        throw new Error("Shared fields cannot have a path");
+      if (snapshot.path !== null && typeof snapshot.path !== "string")
+        throw new Error("Invalid draft path");
+      const { rows } = await client.query<{
+        revision: number;
+        liveRevision: number | null;
+        publicPath: string | null;
+      }>(
+        `INSERT INTO cms_drafts(entry_id,scope,revision,content,path) VALUES ($1,$2,$3,$4,$5)
+          ON CONFLICT(entry_id,scope) DO UPDATE SET revision=excluded.revision, content=excluded.content, path=excluded.path
+          RETURNING revision, live_revision AS "liveRevision", public_path AS "publicPath"`,
+        [...key, expected + 1, snapshot.content, snapshot.path],
+      );
+      return rows[0]!;
+    });
   }
   return {
     site,
@@ -407,19 +456,75 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
         [entryId, models[1]],
       );
     },
-    async listMedia(offset: number, search = ""): Promise<(Media & { filename: string | null })[]> {
+    async mediaUsage(id: string) {
+      const { rows } = await pool.query<{
+        entryId: string;
+        title: string;
+        scope: string;
+        status: "draft" | "live" | "trash";
+      }>(
+        `WITH uses AS (
+          SELECT entry_id,scope,content,path,'draft' AS status FROM cms_drafts
+          UNION ALL
+          SELECT h.entry_id,h.scope,h.content,h.path,'live' FROM cms_history h
+          JOIN cms_drafts d ON (d.entry_id,d.scope,d.live_revision)=(h.entry_id,h.scope,h.revision)
+          WHERE lower(jsonb_path_query_array(h.content,'lax $.**.id')::text)::jsonb @> jsonb_build_array($1::text)
+        )
+        SELECT e.id AS "entryId",coalesce(nullif(u.content->>'title',''),nullif(u.content->>'name',''),nullif(u.path,''),
+          (SELECT coalesce(nullif(d.content->>'title',''),nullif(d.path,'')) FROM cms_drafts d
+          WHERE d.entry_id=e.id AND d.scope=ANY($5::text[]) AND coalesce(nullif(d.content->>'title',''),nullif(d.path,'')) IS NOT NULL
+          ORDER BY (d.scope=$6) DESC,d.scope LIMIT 1), e.model) AS title,
+          u.scope,CASE WHEN e.deleted_at IS NOT NULL THEN 'trash' ELSE u.status END AS status
+        FROM uses u JOIN cms_entries e ON e.id=u.entry_id
+        WHERE ${configuredModel} AND (u.scope='' OR u.scope=ANY($5::text[]))
+          AND lower(jsonb_path_query_array(u.content,'lax $.** ? (exists (@.alt)).id')::text)::jsonb @> jsonb_build_array($1::text)
+        ORDER BY status,title,e.id,u.scope LIMIT 51`,
+        [id.toLowerCase(), ...models, config.locales, config.defaultLocale],
+      );
+      return { items: rows.slice(0, 50), more: rows.length > 50 };
+    },
+    async listMedia(
+      offset: number,
+      search = "",
+      filter: "all" | "landscape" | "portrait" | "square" | "duplicates" = "all",
+    ) {
       return (
-        await pool.query<Media & { filename: string | null; variant_widths: number[] }>(
-          `SELECT id,url,width,height,bytes,variant_widths,filename FROM (
-             SELECT id,url,width,height,bytes,variant_widths,created_at,coalesce(filename, CASE WHEN pathname LIKE '/%' THEN regexp_replace(pathname,'^.*/','') END) AS filename
-             FROM cms_media WHERE url='/api/cms/media/'||id::text
-           ) images WHERE strpos(lower(coalesce(filename,'')),lower($2)) > 0
-           ORDER BY created_at DESC,id LIMIT 25 OFFSET $1`,
-          [offset, search.trim()],
+        await pool.query<
+          Media & { filename: string | null; variant_widths: number[]; duplicate: boolean }
+        >(
+          `SELECT * FROM (
+          SELECT m.id,m.url,m.width,m.height,m.bytes,m.variant_widths,m.created_at,
+           coalesce(m.filename, CASE WHEN m.pathname LIKE '/%' THEN regexp_replace(m.pathname,'^.*/','') END) AS filename,
+           EXISTS(SELECT 1 FROM cms_image_fingerprints other JOIN cms_media ready ON ready.id=other.id
+             WHERE other.digest=f.digest AND other.id<>m.id AND ready.url IS NOT NULL) AS duplicate
+          FROM cms_media m LEFT JOIN cms_image_fingerprints f ON f.id=m.id
+          WHERE m.url='/api/cms/media/'||m.id::text
+        ) images WHERE strpos(lower(coalesce(filename,'')),lower($2)) > 0
+         AND CASE $3::text WHEN 'landscape' THEN width>height WHEN 'portrait' THEN height>width WHEN 'square' THEN width=height WHEN 'duplicates' THEN duplicate ELSE true END
+        ORDER BY created_at DESC,id LIMIT 25 OFFSET $1`,
+          [offset, search.trim(), filter],
         )
       ).rows.map(withSources);
     },
     deletePage: (entryId: string) => deleteEntry("pages", entryId),
+    async translationSource(scope: Scope, source: string) {
+      if (!scope.locale || source === scope.locale || !config.locales.includes(source))
+        throw new Error("Invalid source language");
+      const { rows } = await pool.query<{ content: Content; changed: boolean }>(
+        `
+        SELECT s.content, t.published_at IS NOT NULL AND s.content IS DISTINCT FROM (
+          SELECT h.content FROM cms_history h
+          WHERE h.entry_id=s.entry_id AND h.scope=s.scope AND h.published_at<=t.published_at
+          ORDER BY h.revision DESC LIMIT 1
+        ) AS changed
+        FROM cms_entries e JOIN cms_drafts s ON e.id=s.entry_id
+        LEFT JOIN cms_drafts d ON d.entry_id=e.id AND d.scope=$5
+        LEFT JOIN cms_history t ON (t.entry_id,t.scope,t.revision)=(d.entry_id,d.scope,d.live_revision)
+        WHERE e.id=$1 AND s.scope=$6 AND e.deleted_at IS NULL AND ${configuredModel}`,
+        [scope.entryId, ...models, scopeKey(scope)[1], source],
+      );
+      return rows[0] ?? null;
+    },
     async readDraft(scope: Scope): Promise<Draft | null> {
       const { rows } = await pool.query<Draft>(
         "SELECT revision, content, path FROM cms_drafts JOIN cms_entries ON id=entry_id WHERE entry_id=$1 AND scope=$2 AND deleted_at IS NULL",
@@ -427,54 +532,59 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       );
       return rows[0] ?? null;
     },
-    async readPreview(scope: Scope): Promise<Snapshot | null> {
-      const row = await document(scope, false);
+    async readPreview(scope: Scope, liveShared = false): Promise<Snapshot | null> {
+      const row = await document(scope, false, liveShared);
       return row ? { content: row.content, path: row.path } : null;
     },
-    saveDraft(
+    saveDraftWithPublication,
+    async saveDraft(
       scope: Scope,
       expected: number,
       snapshot: Snapshot,
       options?: { lockPagePath: boolean },
     ) {
-      return withLockedDraft(
-        scope,
-        expected,
-        async (client, key, fields, draft, hostPage, kind) => {
-          if (options?.lockPagePath && kind === "pages" && snapshot.path !== (draft?.path ?? null))
-            throw new Error("Invalid path change for a developer-managed page");
-          if (hostPage && snapshot.path !== null)
-            throw new Error("Invalid path for a host-rendered page");
-          const images = new Set<string>();
-          validateContent(
-            fields,
-            scope.locale === null ? "shared" : "localized",
-            snapshot.content,
-            "draft",
-            (id) => images.add(id.toLowerCase()),
-          );
-          if (images.size) {
-            const media = await client.query<{ url: string | null }>(
-              "SELECT url FROM cms_media WHERE id=ANY($1::uuid[]) AND url='/api/cms/media/'||id::text ORDER BY id FOR SHARE",
-              [[...images]],
-            );
-            if (media.rows.length !== images.size || media.rows.some((row) => row.url === null))
-              throw new Error("Unknown or incomplete image upload");
-          }
-          if (scope.locale === null && snapshot.path !== null)
-            throw new Error("Shared fields cannot have a path");
-          if (snapshot.path !== null && typeof snapshot.path !== "string")
-            throw new Error("Invalid draft path");
-          await client.query(
-            `INSERT INTO cms_drafts(entry_id,scope,revision,content,path) VALUES ($1,$2,$3,$4,$5)
-          ON CONFLICT(entry_id,scope) DO UPDATE SET revision=excluded.revision, content=excluded.content, path=excluded.path`,
-            [...key, expected + 1, snapshot.content, snapshot.path],
-          );
-          return expected + 1;
-        },
-      );
+      return (await saveDraftWithPublication(scope, expected, snapshot, options)).revision;
     },
-    publish(scope: Scope, expected: number, refreshToken?: string) {
+    async publicationReview(scope: Scope, includeLinks = false) {
+      const [, selected] = scopeKey(scope);
+      const { rows } = await pool.query<{
+        scope: string;
+        revision: number;
+        content: Content | null;
+        path: string | null;
+      }>(
+        `SELECT d.scope,d.live_revision AS revision,h.content,h.path
+        FROM cms_entries e JOIN cms_drafts d ON d.entry_id=e.id
+        LEFT JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision)
+          AND d.scope IN ('',$5)
+        WHERE e.id=$1 AND e.deleted_at IS NULL AND ${configuredModel}
+          AND d.live_revision IS NOT NULL AND (d.scope='' OR d.scope=ANY($6::text[]))`,
+        [scope.entryId, ...models, selected, config.locales],
+      );
+      function live(key: string) {
+        const row = rows.find((item) => item.scope === key);
+        return row?.content
+          ? { revision: row.revision, content: row.content, path: row.path }
+          : null;
+      }
+      const locales = config.locales.filter((code) => rows.some((item) => item.scope === code));
+      const targets = includeLinks
+        ? (
+            await pool.query<{ id: string; locale: string }>(
+              `SELECT e.id,d.scope AS locale FROM cms_entries e JOIN cms_drafts d ON d.entry_id=e.id
+        WHERE d.public_path IS NOT NULL AND d.scope=ANY($1::text[]) AND e.deleted_at IS NULL AND ${configuredModel}`,
+              [scope.locale ? [scope.locale] : locales, ...models],
+            )
+          ).rows
+        : [];
+      return { translation: selected ? live(selected) : null, shared: live(""), locales, targets };
+    },
+    publish(
+      scope: Scope,
+      expected: number,
+      refreshToken?: string,
+      review?: { sharedRevision: number | null; locales: string[] },
+    ) {
       return withLockedDraft(scope, expected, async (client, key, fields, draft, hostPage) => {
         await lockRoutes(client);
         if (!draft) throw new Error("Missing draft");
@@ -505,11 +615,23 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
               path: draft.path,
             });
           }
-          const shared = await client.query<{ content: Content }>(
-            "SELECT h.content FROM cms_drafts d JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision) WHERE d.entry_id=$1 AND d.scope=''",
+          const shared = await client.query<{ content: Content; revision: number }>(
+            "SELECT h.content,h.revision FROM cms_drafts d JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision) WHERE d.entry_id=$1 AND d.scope=''",
             [scope.entryId],
           );
-          validateContent(fields, "shared", shared.rows[0]?.content ?? {}, "publish");
+          if (review && (shared.rows[0]?.revision ?? null) !== review.sharedRevision)
+            throw new Error("Shared fields changed. Review the publication again.");
+          validateLiveShared(fields, shared.rows[0]?.content ?? {});
+        } else if (review) {
+          const { rows } = await client.query<{ scope: string }>(
+            "SELECT scope FROM cms_drafts WHERE entry_id=$1 AND scope=ANY($2::text[]) AND live_revision IS NOT NULL",
+            [scope.entryId, config.locales],
+          );
+          if (
+            rows.length !== review.locales.length ||
+            rows.some(({ scope }) => !review.locales.includes(scope))
+          )
+            throw new Error("Published translations changed. Review the publication again.");
         }
         const revision = expected + 1;
         if (publicPath !== null) {
@@ -538,8 +660,8 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
         return revision;
       });
     },
-    async readPreviewDocument(scope: Scope) {
-      return document(scope, false);
+    async readPreviewDocument(scope: Scope, liveShared = false) {
+      return document(scope, false, liveShared);
     },
     async readPublishedDocument(scope: Scope) {
       return document(scope, true);

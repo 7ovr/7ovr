@@ -1,0 +1,18 @@
+.example-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.example-navigation a,
+.ovr-consent .privacy-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+}
+.ovr-consent [data-choice] {
+  min-height: 44px;
+  padding: 0.5rem;
+  font: inherit;
+  cursor: pointer;
+}

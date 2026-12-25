@@ -1,3 +1,12 @@
+import { ImageInfo, ImageUsage, type ImageGuide } from "@/admin/image-info";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectItem,
+  SelectContent,
+  SelectGroup,
+} from "@7ovr/ui/select";
 import { responses } from "@/admin/responses";
 import { useState, useEffect, type ReactNode } from "react";
 import { api, endpoint, message, post } from "@/admin/client";
@@ -23,7 +32,12 @@ import { Spinner } from "@7ovr/ui/spinner";
 import { ImagesIcon, Trash2Icon, RotateCcwIcon, SearchIcon, NewspaperIcon } from "lucide-react";
 
 type Props = { disabled?: boolean } & (
-  | { view: "images"; size: "sm" | "default"; choose: (id: string) => void }
+  | {
+      view: "images";
+      guide?: ImageGuide | undefined;
+      size: "sm" | "default";
+      choose: (id: string) => void;
+    }
   | { view: "trash"; locale: string; refresh: () => Promise<unknown> }
 );
 interface LibraryItem {
@@ -34,11 +48,21 @@ interface LibraryItem {
   srcSet?: string | undefined;
   width?: number;
   height?: number;
+  bytes?: number | undefined;
+  duplicate?: boolean | undefined;
 }
 
 export function LibraryDialog(props: Props) {
   const { t } = useAdminLanguage();
   const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState("all");
+  const filters = [
+    ["all", "All images"],
+    ["landscape", "Landscape"],
+    ["portrait", "Portrait"],
+    ["square", "Square"],
+    ["duplicates", "Duplicates"],
+  ].map(([value, label]) => ({ value: value!, label: t(label!) }));
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -54,15 +78,21 @@ export function LibraryDialog(props: Props) {
     setError("");
     const query = new URLSearchParams({ view: props.view, locale, offset: String(page * 24) });
     const term = props.view === "images" ? search.trim() : "";
+    const filtered = images && (term || filter !== "all");
     api<{ items: LibraryItem[]; more: boolean }>(
       responses[props.view],
-      term ? endpoint : endpoint + "?" + query,
+      filtered ? endpoint : endpoint + "?" + query,
       {
-        ...(term
+        ...(filtered
           ? {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ operation: "searchImages", query: term, offset: page * 24 }),
+              body: JSON.stringify({
+                operation: "searchImages",
+                query: term,
+                filter,
+                offset: page * 24,
+              }),
             }
           : {}),
         signal: controller.signal,
@@ -75,7 +105,7 @@ export function LibraryDialog(props: Props) {
         if (!controller.signal.aborted) setError(t(message(e)));
       });
     return () => controller.abort();
-  }, [open, props.view, locale, attempt, page, search]);
+  }, [open, props.view, locale, attempt, page, search, filter]);
 
   async function pick(item: LibraryItem) {
     if (props.view === "images") {
@@ -165,21 +195,26 @@ export function LibraryDialog(props: Props) {
       <EmptyState
         compact
         icon={search.trim() ? SearchIcon : ImagesIcon}
-        title={t(search.trim() ? "No matching images" : "No images yet")}
+        title={t(search.trim() || filter !== "all" ? "No matching images" : "No images yet")}
         description={t(
-          search.trim() ? "Try another filename." : "Uploaded images will appear here.",
+          filter !== "all"
+            ? "Try another image filter."
+            : search.trim()
+              ? "Try another filename."
+              : "Uploaded images will appear here.",
         )}
       >
-        {search.trim() && (
+        {(search.trim() || filter !== "all") && (
           <Button
             variant="secondary"
             size="sm"
             onClick={() => {
               setSearch("");
+              setFilter("all");
               setPage(0);
             }}
           >
-            {t("Clear search")}
+            {t(filter === "all" ? "Clear search" : "Clear filters")}
           </Button>
         )}
       </EmptyState>
@@ -188,31 +223,39 @@ export function LibraryDialog(props: Props) {
     content = (
       <div className="grid gap-2 max-sm:grid-cols-2 sm:grid-cols-3">
         {result.items.map((item) => (
-          <Button
-            variant="ghost"
-            type="button"
-            key={item.id}
-            className="h-auto min-w-0 flex-col gap-1 border p-2 text-left"
-            onClick={() => void pick(item)}
-          >
-            <img
-              src={item.url}
-              srcSet={item.srcSet}
-              sizes="160px"
-              alt=""
-              loading="lazy"
-              className="h-20 w-full object-contain"
-            />
-            <span
-              className="line-clamp-2 w-full text-xs whitespace-normal wrap-anywhere"
-              title={item.filename || undefined}
+          <div key={item.id} className="min-w-0 border px-1">
+            <Button
+              variant="ghost"
+              type="button"
+              className="h-auto w-full min-w-0 flex-col gap-1 p-1 text-left"
+              onClick={() => void pick(item)}
             >
-              {item.filename || t("Image {{id}}", { id: item.id.slice(0, 8) })}
-            </span>
-            <span className="text-xs text-muted-foreground">
-              {item.width} × {item.height}
-            </span>
-          </Button>
+              <img
+                src={item.url}
+                srcSet={item.srcSet}
+                sizes="160px"
+                alt=""
+                loading="lazy"
+                className="h-20 w-full object-contain"
+              />
+              <span
+                className="line-clamp-2 w-full text-xs whitespace-normal wrap-anywhere"
+                title={item.filename || undefined}
+              >
+                {item.filename || t("Image {{id}}", { id: item.id.slice(0, 8) })}
+              </span>
+              <ImageInfo
+                guide={props.view === "images" ? props.guide : undefined}
+                width={item.width}
+                height={item.height}
+                bytes={item.bytes}
+              />
+              {item.duplicate && (
+                <span className="text-xs text-warning">{t("Duplicate image")}</span>
+              )}
+            </Button>
+            <ImageUsage filename={item.filename} id={item.id} />
+          </div>
         ))}
       </div>
     );
@@ -223,6 +266,7 @@ export function LibraryDialog(props: Props) {
         if (!restoring) {
           setOpen(next);
           if (next) {
+            setFilter("all");
             setPage(0);
             setSearch("");
             setResult(null);
@@ -269,14 +313,40 @@ export function LibraryDialog(props: Props) {
           </DialogDescription>
         </DialogHeader>
         {images && (
-          <SearchInput
-            label={t("Search by filename")}
-            value={search}
-            onChange={(value) => {
-              setPage(0);
-              setSearch(value);
-            }}
-          />
+          <div className="flex flex-wrap gap-2">
+            <Select
+              items={filters}
+              value={filter}
+              onValueChange={(value) => {
+                if (value) {
+                  setPage(0);
+                  setFilter(value);
+                }
+              }}
+            >
+              <SelectTrigger aria-label={t("Filter images")} className="max-sm:w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {filters.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            <SearchInput
+              className="min-w-0 flex-1 basis-36"
+              label={t("Search by filename")}
+              value={search}
+              onChange={(value) => {
+                setPage(0);
+                setSearch(value);
+              }}
+            />
+          </div>
         )}
         <div
           key={page}

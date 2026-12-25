@@ -58,13 +58,16 @@ export function TableSort<K extends string>({
         >
           <ArrowUpDownIcon
             aria-hidden="true"
-            className="text-muted-foreground @max-[16rem]/sort:hidden"
+            className="text-muted-foreground @max-[20rem]/sort:hidden"
           />
-          <span className="flex min-w-0 flex-1 gap-1.5 wrap-anywhere whitespace-normal @max-[16rem]/sort:flex-col @max-[16rem]/sort:gap-1">
-            <span className="shrink-0 text-muted-foreground @max-[16rem]/sort:text-xs">
+          <span className="flex min-w-0 flex-1 gap-1.5 wrap-anywhere whitespace-normal @max-[20rem]/sort:flex-col @max-[20rem]/sort:gap-1">
+            <span className="shrink-0 text-muted-foreground @max-[20rem]/sort:text-xs">
               {label}
             </span>
-            <SelectValue className="min-w-0 text-foreground" />
+            <SelectValue
+              title={items.find((item) => item.value === column)?.label}
+              className="block min-w-0 max-w-full truncate text-foreground @max-[20rem]/sort:flex-none"
+            />
           </span>
         </SelectTrigger>
         <SelectContent alignItemWithTrigger={false}>
@@ -80,7 +83,7 @@ export function TableSort<K extends string>({
       <Button
         variant="secondary"
         size="icon"
-        className="size-11 @max-[16rem]/sort:size-[44px]"
+        className="size-11 @max-[20rem]/sort:size-[44px]"
         disabled={disabled || column === ""}
         aria-label={
           descending

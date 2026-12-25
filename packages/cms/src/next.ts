@@ -21,7 +21,7 @@ import {
   type SiteConfig,
 } from "@/schema";
 import { createPublicationProxy } from "@/proxy";
-import type { openEditor } from "@/editor/index";
+import type { openEditor, MediaCleanup, MediaCleanupResult } from "@/editor/index";
 
 export type CmsParams = { cmsPath?: string[] };
 type PathInput = string | CmsParams | Promise<CmsParams>;
@@ -65,6 +65,7 @@ export function createCms<const C extends SiteConfig>(
     pool?: Pool;
     clientAddress?: ClientAddress;
     traffic?: TrafficPolicy;
+    draftRecovery?: boolean;
     publicationCache?: string;
   } = {},
 ) {
@@ -112,6 +113,8 @@ export function createCms<const C extends SiteConfig>(
           ...(options.traffic && { traffic: options.traffic }),
           ...(options.clientAddress && { clientAddress: options.clientAddress }),
           ...mediaOptions(),
+          publicOrigin: origin(),
+          draftRecovery: options.draftRecovery === true,
           passwordHash: required("CMS_ADMIN_PASSWORD_HASH"),
           secret: required("BETTER_AUTH_SECRET"),
           onPublished: () => {
@@ -270,7 +273,7 @@ export function createCms<const C extends SiteConfig>(
           : undefined,
       );
     },
-    cleanMedia: async (policy: Parameters<ReturnType<typeof openEditor>["cleanMedia"]>[0]) =>
+    cleanMedia: async <P extends MediaCleanup>(policy: P): Promise<MediaCleanupResult<P>> =>
       (await editor()).cleanMedia(policy),
     readLocalMedia: async (id: string) => (await editor()).readLocalMedia(id),
     async preview({ entryId, locale }: { entryId?: string; locale: string }) {
@@ -286,7 +289,9 @@ export function createCms<const C extends SiteConfig>(
         headers: await headers(),
       });
       try {
-        const snapshot = await (await editor()).readPreviewDocument(request, { entryId, locale });
+        const snapshot = await (
+          await editor()
+        ).readPreviewDocument(request, { entryId, locale }, true);
         if (snapshot) return { ...snapshot, entryId, locale };
       } catch (error) {
         if (!(error instanceof EditorAccessError)) throw error;
@@ -294,6 +299,6 @@ export function createCms<const C extends SiteConfig>(
       return navigate({ status: 404 });
     },
     readPreview: async (request: Request, scope: Scope) =>
-      (await editor()).readPreview(request, scope),
+      (await editor()).readPreview(request, scope, true),
   };
 }

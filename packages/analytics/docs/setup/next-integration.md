@@ -163,11 +163,26 @@ export const POST = analytics.authHandler;
 
 The dashboard opens on the last 30 days, including today, in the configured time zone. Choose today, yesterday, 7, 90 or 365 days, or a custom inclusive range. Ranges never reach past today or before the oldest kept day, and a longer preset starts at that day with a note. The badges below the title show the actual range and time zone.
 
-Traffic shows unique visitors and page views for the whole range. Select **Table** to see five days at a time, newest first. Sort by date, unique visitors or page views without reloading the report. Each visitor counts once per selected range, even if they visited on several days. Days without views show zero.
+Traffic shows unique visitors and page views for the whole range. Select **Table** to see five days at a time, newest first. Sort by date, unique visitors or page views without reloading the report. Each visitor counts once per selected range, even if they visited on several days. A dashed line marks each day with a known collection gap. Hover over the chart or focus it and use the arrow keys to read the date, recorded counts and cause. The daily table includes the same warning. A zero on a marked day can mean visits went unrecorded. [How gaps are recorded](../operations/retention-and-costs.md#database-failures-and-incomplete-days)
+
+For a range with no views or known gaps, the dashboard shows a short message. When collection is turned off, the dashboard still shows earlier traffic. A failed request offers a retry or refresh.
 
 Pages lists 25 paths at a time, sorted by page views. Select a path badge to open the page in a new tab. Up to 500 pages are sorted and paged in the browser. Larger lists are sorted and paged by PostgreSQL in the same order. The dashboard loads data on open, on filter changes and on Refresh. It never polls. Back and forward restore earlier filters and cancel a report that is still loading. Every report request is authorized and answered with `Cache-Control: private, no-store`.
 
 Pass `brand` for your logo, `defaultLanguage="pl"` for Polish and `navigation` for links to other products. Standalone dashboards save language and theme under `7ovr-analytics-language` and `7ovr-analytics-theme`. For a combined workspace, [Share Admin Preferences](shared-access.md#share-admin-preferences).
+
+If the dashboard returns `503` during setup, check the server warnings for missing settings or invalid credentials. Analytics sends these warnings through `onWarning` when configured. The browser receives a generic error. Also verify the database connection and migration history.
+
+### Compare Traffic
+
+The dashboard compares consecutive periods of the same length using calendar days in the site time zone. For 8–14 March, the previous period is 1–7 March. Each browser counts once in each period it visited. The comparison covers total unique visitors and page views. The daily chart, table and page ranking still describe the selected range.
+
+- For completed periods, the dashboard shows the absolute change and the percentage change. If the previous count was zero, only the absolute change is shown for that metric.
+- Today is in progress. To compare full days, choose **End range yesterday**. This moves the selected dates back one day when the full range fits in retained history. Analytics stores daily counts, so it cannot compare part of today with the same hours yesterday.
+- A known gap in either period hides both changes. The dashboard lists affected dates by cause and keeps the recorded totals visible. Gap markers are best effort. For example, turning collection off does not create historical gap markers.
+- Both ranges must fit in retention. With the default 365 days, a 365-day report has no previous year to compare. Analytics also requires at least one retained visit on or before the first day of the previous period. This conservative check can hide comparisons on quiet sites. The first visit cannot establish when collection began.
+
+The stats response adds an optional `comparison` field. Older servers may omit it. Status `available` includes the previous `from`, `to`, `totals` and `gaps`. Status `insufficient_history` includes the previous dates only. Status `retention` means a full comparison would reach beyond the retention window. Custom dashboards should check both gap lists and whether the range ends today before presenting changes.
 
 ## Verify the Setup
 
@@ -178,3 +193,20 @@ Pass `brand` for your logo, `defaultLanguage="pl"` for Polish and `navigation` f
 5. Reopen the panel from your settings link and choose Decline. A successful `DELETE` clears the cookie and erases linked visits. Refresh the dashboard and verify that the counts dropped. Later navigations send nothing.
 
 [Share Sign-In and Connections](shared-access.md) / [Vercel Firewall](../operations/vercel-firewall.md) / [Retention and Costs](../operations/retention-and-costs.md)
+
+## Page Reports
+
+Choose **Compare pages** to include the previous period's page counts, including pages that only had visits in the earlier range. The table identifies incomplete periods. Path search is a case-insensitive substring filter on page rows only. Site totals and daily figures always cover the whole site. The search term is part of the report URL. Enter public path fragments only.
+
+Use **Export CSV** for site totals, daily counts and up to 5,000 matching pages. The CSV includes date bounds, time zone, coverage flags and previous counts when history permits. If retention shortens the requested period, the site and page rows include `retention` in `incomplete` and show the actual retained dates. Daily rows flag only issues on that day. `previous_incomplete` describes the preceding period separately. Narrow the path filter if there are too many pages. Download requires a valid admin session. No additional visitor information is collected.
+
+In the admin client component, supply labels and links for routes you own. Omit links for routes that are outside the CMS. The CMS resolves the current public path after authentication. For pages whose routes are owned by the host, link directly to the entry using `/admin/pages?entry=<id>&locale=en`. If the public path changed or was unpublished, the CMS shows a notice.
+
+```tsx
+<Admin
+  pageLabels={{ "/pricing": "Pricing" }}
+  editPageHref={(path) =>
+    path === "/pricing" ? "/admin/pages?editPath=" + encodeURIComponent(path) : undefined
+  }
+/>
+```

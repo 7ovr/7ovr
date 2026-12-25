@@ -1,4 +1,116 @@
 export const polish = {
+  "Select field": "Wybierz pole",
+  "Edit {{field}}": "Edytuj pole {{field}}",
+  "Select a highlighted field to edit it. Press Escape in the preview to cancel.":
+    "Wybierz wyróżnione pole, aby je edytować. Aby anulować, naciśnij Escape w podglądzie.",
+  "This page is not available in the CMS.": "Ta strona nie jest dostępna w CMS.",
+  "Where used": "Gdzie użyto",
+  "No saved uses found.": "Brak zapisanych odwołań.",
+  "Showing the first 50 uses.": "Wyświetlono pierwsze 50 użyć.",
+  "All images": "Wszystkie obrazy",
+  Landscape: "Poziome",
+  Portrait: "Pionowe",
+  Square: "Kwadratowe",
+  Duplicates: "Duplikaty",
+  "Filter images": "Filtruj obrazy",
+  "Duplicate image": "Duplikat",
+  "Try another image filter.": "Zmień filtr obrazów.",
+  "An identical image exists. This upload is a separate copy.":
+    "Taki obraz już istnieje. Zapisano osobną kopię.",
+  "Suggested width: {{size}} px": "Zalecana szerokość: {{size}} px",
+  "Suggested ratio: {{ratio}}": "Zalecane proporcje: {{ratio}}",
+
+  "Compare translations": "Porównaj tłumaczenia",
+  "Source language": "Język źródłowy",
+  "Translation unavailable.": "Tłumaczenie niedostępne.",
+  "Source fields filled: {{filled}} of {{total}}": "Wypełnione pola: {{filled}} z {{total}}",
+  "The source differs from when this translation went live.":
+    "Treść źródłowa różni się od wersji z chwili publikacji tego tłumaczenia.",
+  "Copy to empty fields": "Skopiuj do pustych pól",
+  "Copy {{field}}": "Kopiuj: {{field}}",
+  "Copy field": "Kopiuj pole",
+  "Replace the current value of {{field}}?": "Zastąpić bieżącą wartość pola „{{field}}”?",
+  "Copied to draft. Review before saving.": "Skopiowano do szkicu. Sprawdź przed zapisaniem.",
+  "Find field": "Znajdź pole",
+  "No matching fields": "Brak pasujących pól",
+  Duplicate: "Duplikuj",
+  "Expand all": "Rozwiń wszystkie",
+  "Collapse all": "Zwiń wszystkie",
+  "Undo removal": "Cofnij usunięcie",
+  "Characters: {{count}}": "Liczba znaków: {{count}}",
+  "Suggested: {{limit}}": "Zalecane: {{limit}}",
+  "Limit: {{limit}}": "Limit: {{limit}}",
+  "Shorten this text before publishing.": "Skróć tekst przed publikacją.",
+  "Item {{number}}": "Element {{number}}",
+  Yes: "Tak",
+  No: "Nie",
+  "Before publishing": "Przed publikacją",
+  "View live page": "Zobacz opublikowaną stronę",
+  "Only shared fields will be published.": "Opublikowane zostaną tylko pola wspólne.",
+  "Checking publication…": "Sprawdzanie zmian…",
+  "Live translations affected: {{languages}}":
+    "Zmiany obejmą opublikowane wersje językowe: {{languages}}",
+  "No translations are live yet. Future translations will use these values.":
+    "Żadna wersja językowa nie jest jeszcze opublikowana. Te wartości pojawią się po publikacji tłumaczenia.",
+  "Unpublished shared edits will stay in the draft.":
+    "Nieopublikowane zmiany w polach wspólnych pozostaną w szkicu.",
+  "Changes since publication": "Zmiany od ostatniej publikacji",
+  "Not currently live": "Obecnie nieopublikowane",
+  "Start the path with / and use valid segments without spaces.":
+    "Zacznij ścieżkę od / i użyj poprawnych segmentów bez spacji.",
+  "No field changes.": "Brak zmian w polach.",
+  "Publish the required shared fields first.": "Najpierw opublikuj wymagane pola wspólne.",
+  "These internal links are unavailable in the listed languages.":
+    "Te linki wewnętrzne są niedostępne we wskazanych językach.",
+  "Shared fields changed. Review the publication again.":
+    "Pola wspólne się zmieniły. Sprawdź ponownie zmiany przed publikacją.",
+  "Published translations changed. Review the publication again.":
+    "Lista opublikowanych tłumaczeń się zmieniła. Sprawdź ponownie zmiany przed publikacją.",
+  "Preview uses published shared fields. Publish shared edits separately to show them here.":
+    "Podgląd uwzględnia opublikowane pola wspólne. Aby zobaczyć tutaj zmiany tych pól, opublikuj je osobno.",
+  "Dismiss recovery notice": "Zamknij komunikat o odzyskiwaniu",
+  "All statuses": "Wszystkie statusy",
+  "Translation status": "Status tłumaczenia",
+  "Missing translation": "Brak tłumaczenia",
+  "Try a different status or clear the filters.": "Wybierz inny status lub wyczyść filtry.",
+  "Clear filters": "Wyczyść filtry",
+  "This value no longer fits the field. Enter a new value instead.":
+    "Ta wartość nie pasuje już do pola. Wprowadź nową wartość.",
+  "Preparing a recovery copy. Wait before refreshing.":
+    "Przygotowywanie kopii. Zaczekaj z odświeżeniem.",
+  "Latest edits ready for recovery in this tab for up to 15 minutes.":
+    "Ostatnie zmiany można odzyskać w tej karcie przez maksymalnie 15 minut.",
+  "Turning on recovery…": "Włączanie odzyskiwania…",
+  "Checking recovery…": "Sprawdzanie kopii…",
+  "Resolve conflicts to resume recovery.": "Rozwiąż konflikty, aby wznowić odzyskiwanie.",
+  "Recovery on for this tab and sign-in, up to 15 minutes.":
+    "Odzyskiwanie włączone w tej karcie i sesji na maksymalnie 15 minut.",
+  "The recovery copy could not be verified. Unsaved changes could not be restored.":
+    "Nie udało się zweryfikować kopii. Nie można przywrócić niezapisanych zmian.",
+  "Your previous sign-in ended. The recovery copy was discarded.":
+    "Poprzednia sesja zakończyła się. Kopia została usunięta.",
+  "The recovery copy expired or no longer matches this draft or sign-in.":
+    "Kopia wygasła lub nie pasuje do tego szkicu albo bieżącej sesji.",
+  "Recovery is off for this sign-in. Select it again to protect your edits.":
+    "Odzyskiwanie jest wyłączone w tej sesji. Włącz je ponownie, aby chronić zmiany.",
+  "Could not check the recovery copy": "Nie udało się sprawdzić kopii",
+  "Your encrypted copy is still in this tab. Retry before it expires or discard it to continue with the saved draft.":
+    "Zaszyfrowana kopia jest nadal w tej karcie. Spróbuj ponownie, zanim wygaśnie, lub odrzuć ją, aby wrócić do zapisanego szkicu.",
+  "Recover edits after a refresh": "Odzyskuj zmiany po odświeżeniu",
+  "This tab and sign-in only, for up to 15 minutes.":
+    "Tylko w tej karcie i bieżącej sesji, maksymalnie przez 15 minut.",
+  "Restore unsaved changes?": "Przywrócić niezapisane zmiany?",
+  "This tab has unsaved edits from before the refresh. Restore them to review alongside the latest draft. Nothing will be saved or published automatically.":
+    "W tej karcie są niezapisane zmiany sprzed odświeżenia. Przywróć je, aby porównać je z najnowszym szkicem. Nic nie zostanie automatycznie zapisane ani opublikowane.",
+  Discard: "Odrzuć",
+  "Recovery unavailable. Save your changes before refreshing.":
+    "Odzyskiwanie jest niedostępne. Zapisz zmiany przed odświeżeniem.",
+  "The recovery copy has expired or belongs to a different sign-in.":
+    "Kopia wygasła lub pochodzi z innej sesji.",
+  "The saved draft no longer matches this recovery copy.":
+    "Zapisany szkic nie odpowiada już tej kopii.",
+  "An image is unavailable. Replace or remove it before saving.":
+    "Obraz jest niedostępny. Zastąp go lub usuń przed zapisaniem.",
   "Search by filename": "Szukaj po nazwie pliku",
   "No matching images": "Brak pasujących obrazów",
   "Try another filename.": "Spróbuj innej nazwy pliku.",
@@ -76,8 +188,6 @@ export const polish = {
   "Password is required.": "Hasło jest wymagane.",
   "Sign-in needs your attention": "Nie udało się zalogować",
   "Loading document": "Wczytywanie dokumentu",
-  "Your session expired. Sign in to continue editing.":
-    "Sesja wygasła. Zaloguj się ponownie, aby kontynuować edycję.",
   "Could not load your workspace": "Nie udało się wczytać panelu",
   Retry: "Spróbuj ponownie",
   "Loading workspace": "Wczytywanie panelu",
@@ -136,19 +246,22 @@ export const polish = {
   "This model is missing from the site configuration.": "Brak tego modelu w konfiguracji witryny.",
   "Not started": "Nierozpoczęte",
   Draft: "Szkic",
-  Changed: "Zmieniono",
+  "Published + draft": "Opublikowano + szkic",
   Published: "Opublikowano",
   General: "Ogólne",
   "Fix the highlighted fields.": "Popraw zaznaczone pola.",
   "Fill in the highlighted fields to publish.": "Uzupełnij zaznaczone pola przed publikacją.",
   "Draft saved": "Zapisano szkic",
-  "Shared fields published to every language": "Opublikowano wspólne pola we wszystkich językach",
+  "Shared fields published to all live translations":
+    "Opublikowano pola wspólne we wszystkich opublikowanych tłumaczeniach",
+  "Shared fields published": "Opublikowano pola wspólne",
   "Changes discarded": "Odrzucono zmiany",
   "Latest draft loaded. Review your edits.": "Wczytano najnowszy szkic. Sprawdź swoje zmiany.",
   "Latest draft loaded.": "Wczytano najnowszy szkic.",
   "Saving…": "Zapisywanie…",
   "Publishing…": "Publikowanie…",
   "Unsaved changes": "Niezapisane zmiany",
+  "Saved version": "Zapisana wersja",
   "All changes saved": "Zapisano wszystkie zmiany",
   "Not saved yet": "Jeszcze nie zapisano",
   "Document views": "Widoki dokumentu",

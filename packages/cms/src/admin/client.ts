@@ -4,12 +4,16 @@ import type { openStore } from "@/postgres/index";
 
 export type Row = Awaited<ReturnType<ReturnType<typeof openStore>["listEntries"]>>[number];
 export type Catalog = {
+  publicOrigin?: string | undefined;
+  draftRecovery?: boolean | undefined;
   site: SiteConfig;
   entries: Row[];
   pendingRefreshes: Awaited<ReturnType<ReturnType<typeof openStore>["listPendingRefreshes"]>>;
 };
 export type Kind = "pages" | "posts";
 export type PublicationState = "Not started" | "Draft" | "Published" | "Changed";
+export const recoveryKeyTimeout = 8000;
+export const draftReadTimeout = 30000;
 export const endpoint = "/api/cms/edit";
 export const sharedScope = "";
 export class RequestError extends Error {
@@ -21,6 +25,8 @@ export class RequestError extends Error {
   }
 }
 function requestMessage(status: number, url: string, detail: unknown) {
+  if (status === 422 && detail === "Unknown or incomplete image upload")
+    return "An image is unavailable. Replace or remove it before saving.";
   if (status === 503 && detail === "editor_not_configured")
     return "Run npx cms-credentials and set CMS_ADMIN_PASSWORD_HASH and BETTER_AUTH_SECRET.";
   if (status >= 500) return "The CMS is temporarily unavailable. Try again in a moment.";
@@ -42,7 +48,7 @@ export async function api<T>(schema: ZodType<T>, url: string, options?: RequestI
       redirect: "error",
     });
   } catch (error) {
-    if (!(error instanceof TypeError)) throw error;
+    if (!(error instanceof TypeError) && !options?.signal?.aborted) throw error;
     throw new RequestError("The CMS is unreachable. Check your connection and try again.", 0);
   }
   const body: unknown = await response.json().catch(() => undefined);
@@ -50,6 +56,8 @@ export async function api<T>(schema: ZodType<T>, url: string, options?: RequestI
     const detail = body && typeof body === "object" && "error" in body ? body.error : undefined;
     throw new RequestError(requestMessage(response.status, url, detail), response.status);
   }
+  if (options?.signal?.aborted)
+    throw new RequestError("The CMS is unreachable. Check your connection and try again.", 0);
   const parsed = schema.safeParse(body);
   if (!parsed.success)
     throw new RequestError("The CMS returned an invalid response. Try again.", 502);
@@ -75,6 +83,10 @@ export function label(key: string) {
     .replace(/([a-zA-Z])(\d+)/g, "$1 $2")
     .replace(/[-_]/g, " ");
   return words.charAt(0).toUpperCase() + words.slice(1).toLowerCase();
+}
+export function modelLabel(model: string, translations?: Readonly<Record<string, string>>) {
+  const name = label(model);
+  return translations && Object.hasOwn(translations, name) ? (translations[name] ?? name) : name;
 }
 export function fieldLabel(key: string) {
   return label(key).replace(/\b[a-z]/g, (letter) => letter.toUpperCase());

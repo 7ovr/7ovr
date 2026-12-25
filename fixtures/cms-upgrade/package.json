@@ -3,8 +3,10 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "analytics-stable": "npm:@7ovr/analytics@0.0.1",
     "cms-before-workspace": "npm:@7ovr/cms@0.0.2-next.1797113260063.gad0fd3d1cdb8",
     "cms-stable": "npm:@7ovr/cms@0.0.1",
+    "crm-stable": "npm:@7ovr/crm@0.0.2",
     "pg": "8.23.1"
   }
 }

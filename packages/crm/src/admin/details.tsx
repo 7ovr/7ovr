@@ -1,6 +1,10 @@
 "use client";
-import { type ReactNode } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import {
+  CopyIcon,
+  FlagIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
   ArchiveIcon,
   ArchiveRestoreIcon,
   InboxIcon,
@@ -9,11 +13,69 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { Badge } from "@7ovr/ui/badge";
-import { Button } from "@7ovr/ui/button";
+import { Button, buttonVariants } from "@7ovr/ui/button";
 import { type Detail, type Mutation } from "@/contract";
 import { type Contact } from "@/admin/client";
 import { useCopy, Count, Timestamp, senderLabel } from "@/admin/presentation";
 
+function ContactActions({
+  email,
+  phone,
+}: {
+  email?: string | null | undefined;
+  phone?: string | null | undefined;
+}) {
+  const t = useCopy();
+  const [notice, setNotice] = useState("");
+  async function copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setNotice(t("Copied", "Skopiowano"));
+    } catch {
+      setNotice(
+        t(
+          "Copy unavailable. Select the text to copy it.",
+          "Kopiowanie jest niedostępne. Zaznacz tekst, aby go skopiować.",
+        ),
+      );
+    }
+  }
+  if (!email && !phone) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      {email && (
+        <>
+          <a
+            className={buttonVariants({
+              size: "sm",
+              variant: "secondary",
+              className: "max-md:min-h-11 pointer-coarse:min-h-11",
+            })}
+            href={"mailto:" + encodeURIComponent(email).replace("%40", "@")}
+          >
+            <MailIcon />
+            {t("Reply by email", "Odpowiedz e-mailem")}
+          </a>
+          <Button size="sm" variant="ghost" onClick={() => void copy(email)}>
+            <CopyIcon />
+            {t("Copy email", "Kopiuj e-mail")}
+          </Button>
+        </>
+      )}
+      {phone && (
+        <Button size="sm" variant="ghost" onClick={() => void copy(phone)}>
+          <CopyIcon />
+          {t("Copy phone", "Kopiuj telefon")}
+        </Button>
+      )}
+      {notice && (
+        <span role="status" className="text-xs text-muted-foreground">
+          {notice}
+        </span>
+      )}
+    </div>
+  );
+}
 export function ContactSidebar({ contact }: { contact: Contact }) {
   const t = useCopy();
   const fields: { label: string; value: ReactNode }[] = [
@@ -59,6 +121,9 @@ export function ContactSidebar({ contact }: { contact: Contact }) {
             ),
         )}
       </dl>
+      <div className="p-3">
+        <ContactActions email={contact.email} phone={contact.phone} />
+      </div>
     </aside>
   );
 }
@@ -90,21 +155,85 @@ function DetailHeader({
 }
 
 export function Submission({
+  previous,
+  next,
   contactLink,
   item,
   busy,
   action,
 }: {
+  previous: (() => void) | undefined;
+  next: (() => void) | undefined;
   contactLink: ReactNode;
   item: Detail;
   busy: boolean;
   action: (action: Mutation["action"]) => void;
 }) {
   const t = useCopy();
+  const phone = item.answers.find(
+    (answer) =>
+      item.phoneFields?.includes(answer.name) &&
+      typeof answer.value === "string" &&
+      answer.value.trim(),
+  )?.value;
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (
+        !event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        event.isComposing ||
+        event.repeat ||
+        event.defaultPrevented ||
+        busy
+      )
+        return;
+      if (
+        document.querySelector(
+          '[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]',
+        ) ||
+        document.activeElement?.closest("input,textarea,select,[contenteditable=true]")
+      )
+        return;
+      const move =
+        event.key === "ArrowDown" ? next : event.key === "ArrowUp" ? previous : undefined;
+      if (move) {
+        event.preventDefault();
+        move();
+      }
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [busy, next, previous]);
   return (
     <article className="flex min-w-0 flex-col">
       <DetailHeader title={senderLabel(item)} email={item.senderEmail}>
         {contactLink}
+        <div className="flex gap-2">
+          <Button
+            size="icon"
+            variant="secondary"
+            disabled={!previous || busy}
+            title={t("Previous enquiry", "Poprzednie zgłoszenie") + " (Alt+↑)"}
+            aria-label={t("Previous enquiry", "Poprzednie zgłoszenie")}
+            aria-keyshortcuts="Alt+ArrowUp"
+            onClick={previous}
+          >
+            <ArrowLeftIcon />
+          </Button>
+          <Button
+            size="icon"
+            variant="secondary"
+            disabled={!next || busy}
+            title={t("Next enquiry", "Następne zgłoszenie") + " (Alt+↓)"}
+            aria-label={t("Next enquiry", "Następne zgłoszenie")}
+            aria-keyshortcuts="Alt+ArrowDown"
+            onClick={next}
+          >
+            <ArrowRightIcon />
+          </Button>
+        </div>
       </DetailHeader>
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:[&_button]:h-auto max-sm:[&_button]:min-h-11 max-sm:[&_button]:whitespace-normal max-sm:[&_button]:wrap-anywhere max-sm:[&_button]:px-2 max-sm:[&_button]:py-2">
         <div className="mr-auto hidden min-w-0 sm:flex">
@@ -164,6 +293,44 @@ export function Submission({
             {item.archived ? t("Archived", "Archiwum") : t("Read", "Przeczytane")}
           </Badge>
         </div>
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <ContactActions
+            email={item.senderEmail}
+            phone={typeof phone === "string" ? phone : undefined}
+          />
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-pressed={!!item.flagged}
+            aria-disabled={busy}
+            onClick={() => {
+              if (!busy) action(item.flagged ? "unflag" : "flag");
+            }}
+          >
+            <FlagIcon />
+            {t("Follow-up", "Do kontaktu")}
+          </Button>
+          {!item.retentionMonths && (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-disabled={busy}
+                onClick={() => {
+                  if (!busy) action("contacted");
+                }}
+              >
+                {t("Record reply now", "Odnotuj odpowiedź teraz")}
+              </Button>
+              {item.lastContactAt && (
+                <span>
+                  {t("Last external reply", "Ostatnia odpowiedź poza panelem")}{" "}
+                  <Timestamp date={item.lastContactAt} />
+                </span>
+              )}
+            </>
+          )}
+        </div>
         <dl className="divide-y border-y max-lg:border max-lg:bg-card max-lg:[&>div]:px-3 max-lg:[&>div]:py-3 max-lg:[&_dd]:text-right max-lg:[&_dt]:text-[0.8125rem] [&>div]:grid [&>div]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] [&>div]:items-baseline [&>div]:gap-4 [&>div]:py-4 [&_dt]:font-medium [&_dt]:wrap-anywhere [&_dt]:text-muted-foreground [&_dd]:wrap-anywhere">
           {item.retentionMonths && (
             <div>
@@ -187,16 +354,20 @@ export function Submission({
                   <Button
                     variant="secondary"
                     size="sm"
-                    disabled={busy}
-                    onClick={() => action("contacted")}
+                    aria-disabled={busy}
+                    onClick={() => {
+                      if (!busy) action("contacted");
+                    }}
                   >
                     {t("Record reply now", "Odnotuj odpowiedź teraz")}
                   </Button>
                   <Button
                     variant="secondary"
                     size="sm"
-                    disabled={busy}
-                    onClick={() => action(item.retentionHold ? "release" : "hold")}
+                    aria-disabled={busy}
+                    onClick={() => {
+                      if (!busy) action(item.retentionHold ? "release" : "hold");
+                    }}
                   >
                     {item.retentionHold
                       ? t("Resume auto-delete", "Wznów usuwanie")

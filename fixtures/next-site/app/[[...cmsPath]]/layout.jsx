@@ -1,3 +1,4 @@
+import "./example.css";
 import Link from "next/link";
 import { AnalyticsProvider, ConsentPanel, ConsentSettings } from "@7ovr/analytics/react";
 import "@7ovr/analytics/consent.css";
@@ -12,23 +13,28 @@ export default async function Layout({ children, params }) {
     <Html lang={lang}>
       <AnalyticsProvider>
         {children}
-        <nav aria-label={language === "pl" ? "Nawigacja" : "Navigation"}>
+        <nav
+          className="example-navigation"
+          aria-label={language === "pl" ? "Nawigacja" : "Navigation"}
+        >
           <Link href="/">Start</Link> <Link href="/en">English</Link>{" "}
-          <Link href="/en?tab=2">English tab</Link> <Link href="/en/news">News</Link>
+          <Link href="/en?tab=2">English tab</Link> <Link href="/en/news">News</Link>{" "}
+          <Link href="/blog">Blog</Link>{" "}
+          <Link href="/contact">{language === "pl" ? "Kontakt" : "Contact"}</Link>
         </nav>
         <footer>
           <ConsentSettings language={language} variant="outline" className="settings-button" />
         </footer>
         <ConsentPanel
           language={language}
-          policyUrl="/privacy"
+          policyUrl={language === "en" ? "/privacy/en" : "/privacy"}
           components={
             language === "en"
               ? {
                   card: <article data-card="" />,
                   title: <h2 data-heading="" />,
                   description: <p data-copy="" />,
-                  policy: <Link href="/privacy" prefetch={false} />,
+                  policy: <Link href="/privacy/en" prefetch={false} />,
                   badge: <strong data-badge="" />,
                   accept: <button data-choice="yes" />,
                   reject: <button data-choice="no" />,

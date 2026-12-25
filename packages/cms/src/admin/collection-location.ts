@@ -2,7 +2,15 @@ import { workspacePath, type WorkspaceBase } from "@7ovr/ui/workspace-path";
 import type { Kind } from "@/admin/client";
 
 export const pageSizes = [10, 25, 50, 100];
-export const defaultList = { page: 1, pageSize: 10, q: "", sort: "" };
+export const translationFilters = ["all", "missing", "draft", "published", "changed"] as const;
+export type TranslationFilter = (typeof translationFilters)[number];
+export const defaultList = {
+  page: 1,
+  pageSize: 10,
+  q: "",
+  sort: "",
+  translation: "all" as TranslationFilter,
+};
 export type ListLocation = typeof defaultList;
 
 export function readList(params: URLSearchParams, kind: Kind): ListLocation {
@@ -14,12 +22,13 @@ export function readList(params: URLSearchParams, kind: Kind): ListLocation {
     page: Number.isSafeInteger(page) && page > 0 ? page : 1,
     pageSize: pageSizes.includes(size) ? size : defaultList.pageSize,
     q: params.get("q") ?? "",
+    translation: translationFilters.find((value) => value === params.get("translation")) ?? "all",
     sort: sortable.includes(sort.replace(/^-/, "")) ? sort : "",
   };
 }
 
 export function writeList(params: URLSearchParams, list: ListLocation) {
-  for (const key of ["page", "pageSize", "q", "sort"] as const) {
+  for (const key of ["page", "pageSize", "q", "sort", "translation"] as const) {
     if (list[key] === defaultList[key]) params.delete(key);
     else params.set(key, String(list[key]));
   }

@@ -1,3 +1,4 @@
+import { createCsvExporter } from "@/csv";
 import { createOwnerAlerts, type OwnerAlerts } from "@/owner-alerts";
 export type { OwnerAlerts, AlertResult, AlertTransport } from "@/owner-alerts";
 import { z } from "zod";
@@ -69,11 +70,6 @@ export type CrmOptions<F extends Forms = Forms> = {
     | { authorizeAdmin?: never; passwordHash?: string }
   );
 
-function required(value: string | undefined, name: string) {
-  if (!value) throw new Error("Missing " + name);
-  return value;
-}
-
 const cursorSchema = z.tuple([z.iso.datetime(), z.uuid()]);
 
 export function createCrm<const F extends Forms>(
@@ -118,6 +114,19 @@ export function createCrm<const F extends Forms>(
     }),
   );
   const mode = options.authorizeAdmin ? "cms" : "crm";
+  const warned = new Set<string>();
+  function warnOnce(message: string) {
+    if (warned.has(message)) return;
+    warned.add(message);
+    console.warn(message);
+  }
+  function required(value: string | undefined, name: string) {
+    if (!value) {
+      warnOnce("7Ovr CRM: configure " + name + " on the server.");
+      throw new Error("Missing " + name);
+    }
+    return value;
+  }
   let database: ReturnType<typeof openDatabase> | undefined;
   function pool() {
     database ??= openDatabase(
@@ -132,6 +141,18 @@ export function createCrm<const F extends Forms>(
       mode === "cms" ? (production ? "https://" + production : process.env.CMS_ORIGIN) : undefined;
     return required(options.origin ?? process.env.SITE_URL ?? fallback, "SITE_URL");
   }
+  function checkOrigin(request: Request) {
+    const site = origin();
+    let check;
+    try {
+      check = createOriginGuard(site);
+    } catch (error) {
+      warnOnce("7Ovr CRM: set SITE_URL to the canonical origin without a path.");
+      throw error;
+    }
+    check(request);
+    return site;
+  }
   let owner: ReturnType<typeof createOwnerAlerts> | null;
   function alerts() {
     if (!options.ownerAlerts) return;
@@ -141,12 +162,17 @@ export function createCrm<const F extends Forms>(
   }
   function secret() {
     const value = required(options.secret ?? process.env.BETTER_AUTH_SECRET, "BETTER_AUTH_SECRET");
-    if (value.length < 32) throw new Error("Expected a secret of at least 32 characters");
+    if (value.length < 32) {
+      warnOnce("7Ovr CRM: set BETTER_AUTH_SECRET to at least 32 characters.");
+      throw new Error("Expected a secret of at least 32 characters");
+    }
     return value;
   }
   let standalone: ReturnType<typeof createAdminAuth> | undefined;
   function auth() {
-    return (standalone ??= createAdminAuth(pool(), {
+    if (standalone) return standalone;
+    const connection = pool();
+    const settings = {
       namespace: "crm",
       ...(options.traffic && { traffic: options.traffic }),
       ...(options.clientAddress && { clientAddress: options.clientAddress }),
@@ -156,7 +182,14 @@ export function createCrm<const F extends Forms>(
         options.passwordHash ?? process.env.CRM_ADMIN_PASSWORD_HASH,
         "CRM_ADMIN_PASSWORD_HASH",
       ),
-    }));
+    };
+    try {
+      standalone = createAdminAuth(connection, settings);
+    } catch (error) {
+      warnOnce("7Ovr CRM: check SITE_URL, CRM_ADMIN_PASSWORD_HASH and login limits.");
+      throw error;
+    }
+    return standalone;
   }
 
   function submit(name: keyof F & string, settings: { successPath?: `/${string}` } = {}) {
@@ -167,8 +200,7 @@ export function createCrm<const F extends Forms>(
     return async function handler(request: Request): Promise<Response> {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
       try {
-        const site = origin();
-        createOriginGuard(site)(request);
+        const site = checkOrigin(request);
         return await admit(request, async () => {
           const input = await readInput(request);
           if (!input.values.get("_website")) {
@@ -218,11 +250,24 @@ export function createCrm<const F extends Forms>(
     };
   }
 
+  const formList = Object.entries(forms).map(([name, config]) => {
+    const fields = (type: "email" | "consent") =>
+      Object.entries(config.fields)
+        .filter(([, field]) => field.type === type)
+        .map(([name, field]) => ({ name, label: field.label }));
+    const consent = fields("consent");
+    const emails = fields("email");
+    return {
+      name,
+      label: config.label,
+      ...(consent.length && emails.length ? { consent, emails } : {}),
+    };
+  });
   async function adminHandler(request: Request): Promise<Response> {
     if (request.method !== "GET" && request.method !== "POST")
       return json({ error: "method_not_allowed" }, 405);
     try {
-      createOriginGuard(origin())(request);
+      checkOrigin(request);
       if ((await authorizeAdmin(request, request.method)) !== undefined) throw new AccessError(403);
       let search: string | undefined;
       if (request.method === "POST") {
@@ -233,6 +278,7 @@ export function createCrm<const F extends Forms>(
           return json({ error: "expected_json" }, 415);
         const body = await readBody(request, 1024);
         const input = command.parse(JSON.parse(body.toString("utf8")));
+        if (input.action === "export") return await exportCsv(request, input.options);
         if (input.action === "setOwnerAlerts")
           return (await alerts()?.settings(input)) ?? json({ error: "not_found" }, 404);
         if (input.action === "deleteContact") {
@@ -264,9 +310,15 @@ export function createCrm<const F extends Forms>(
         if (!item) return json({ error: "not_found" }, 404);
         const { retentionHold, lastContactAt, ...data } = item;
         const retentionMonths = retention.get(item.form);
-        return json(
-          retentionMonths ? { ...data, retentionMonths, retentionHold, lastContactAt } : data,
-        );
+        const phoneFields = Object.entries(forms[item.form]?.fields ?? {})
+          .filter(([, field]) => field.type === "tel")
+          .map(([name]) => name);
+        return json({
+          ...data,
+          phoneFields,
+          lastContactAt,
+          ...(retentionMonths && { retentionMonths, retentionHold }),
+        });
       }
       const selected = query.get("form") ?? undefined;
       if (selected !== undefined && !Object.hasOwn(forms, selected))
@@ -281,11 +333,24 @@ export function createCrm<const F extends Forms>(
         .max(1000000)
         .parse(Number(query.get("page") ?? 1));
       if (cursor && pageNumber !== 1) return json({ error: "invalid_request" }, 400);
-      const offset = (pageNumber - 1) * pageSize;
+      const offset = query.has("offset")
+        ? z.coerce.number().int().min(0).max(100000000).parse(query.get("offset"))
+        : (pageNumber - 1) * pageSize;
+      if (query.has("offset") && (cursor || query.has("page")))
+        return json({ error: "invalid_request" }, 400);
       const before = time && key ? { time, id: key } : undefined;
       const contact = query.has("contact") ? z.uuid().parse(query.get("contact")) : undefined;
       if (contact && selectedFolder !== "contacts") return json({ error: "invalid_request" }, 400);
       if (query.has("status") && selectedFolder !== "contacts")
+        return json({ error: "invalid_request" }, 400);
+      const locate = query.has("locate") ? z.uuid().parse(query.get("locate")) : undefined;
+      if (
+        locate &&
+        (cursor ||
+          query.has("offset") ||
+          query.has("page") ||
+          (selectedFolder === "contacts" && !contact))
+      )
         return json({ error: "invalid_request" }, 400);
       const columns = contact
         ? historySort
@@ -310,6 +375,7 @@ export function createCrm<const F extends Forms>(
               inboxStatus.parse(query.get("status") ?? "all"),
               sort,
               offset,
+              locate,
             )
           : await list(
               pool(),
@@ -321,12 +387,13 @@ export function createCrm<const F extends Forms>(
               sort,
               emailFields,
               offset,
+              locate,
             );
       return json({
         ...page,
         ...(alerts() && { ownerAlerts: true }),
         auth: mode,
-        forms: Object.entries(forms).map(([name, config]) => ({ name, label: config.label })),
+        forms: formList,
       });
     } catch (error) {
       if (error instanceof AccessError)
@@ -343,6 +410,7 @@ export function createCrm<const F extends Forms>(
       ? options.authorizeAdmin(request, method)
       : auth().authorize(request, method);
 
+  const exportCsv = createCsvExporter(pool, forms, emailFields, authorizeAdmin);
   return {
     submit,
     async drainAlerts(settings?: { limit?: number; budgetMs?: number }) {
