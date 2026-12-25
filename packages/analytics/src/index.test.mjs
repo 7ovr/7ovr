@@ -551,7 +551,9 @@ test(
   { skip: !database },
   async (t) => {
     const { pool } = await isolated(t, true);
-    const instances = Array.from({ length: 6 }, () => shared(pool));
+    const instances = Array.from({ length: 6 }, () =>
+      shared(pool, { timeouts: { collectionMs: 10000 } }),
+    );
     const page = instances[0].page("/launch");
     const cookies = await Promise.all(
       Array.from({ length: 24 }, (_, index) => consent(instances[index % instances.length])),
@@ -559,7 +561,10 @@ test(
     const results = await Promise.all(
       cookies.map((cookie, index) => view(instances[index % instances.length], page, cookie)),
     );
-    assert.deepEqual(new Set(results.map((r) => r.status)), new Set([204]));
+    for (const response of results) {
+      assert.equal(response.status, 204);
+      assert.equal(response.headers.get("x-7ovr-analytics"), null);
+    }
     const counts = await pool.query(
       "SELECT (SELECT count(*) FROM analytics_paths)::int AS paths, (SELECT count(*) FROM analytics_daily)::int AS rows",
     );

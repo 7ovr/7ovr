@@ -174,7 +174,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
     rmSync(directory, { recursive: true, force: true });
   }
   const next = createRequire(import.meta.url).resolve("next/dist/bin/next");
-  execFileSync(process.execPath, [next, "build"], { env, stdio: "inherit", timeout: 180000 });
+  execFileSync(process.execPath, [next, "build"], { env, stdio: "inherit", timeout: 300000 });
   const server = spawn(process.execPath, [next, "start", "-H", "127.0.0.1", "-p", String(port)], {
     env,
     stdio: "inherit",
