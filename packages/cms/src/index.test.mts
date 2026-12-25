@@ -49,7 +49,6 @@ export type RejectsUnknownModel = AssertFalse<
 export { minimal, openEditor };
 const routes = createRouteIndex(site, []);
 type Resolution = ReturnType<typeof routes.resolve>;
-export const missing: Resolution = { status: 404, location: undefined, route: undefined };
 export type RejectsRedirectWithoutLocation = AssertFalse<
   { status: 308 } extends Resolution ? true : false
 >;

@@ -148,8 +148,7 @@ test("YouTube embeds use an explicit video ID and a fixed player origin", () => 
 });
 test("Markdown is an opt-in presentation for text fields", () => {
   const content = (body) => ({ ...config, posts: { article: { body } } });
-  const { posts } = defineConfig(content({ type: "text", format: "markdown" }));
-  validateContent(posts.article, "shared", { body: "## Heading" }, "publish");
+  defineConfig(content({ type: "text", format: "markdown" }));
   for (const body of [
     { type: "number", format: "markdown" },
     { type: "text", format: "html" },
@@ -162,8 +161,16 @@ test("validates shared and translated snapshots independently", () => {
   validateContent(fields, "localized", {}, "draft");
   validateContent(fields, "localized", { title: "English" }, "publish");
   validateContent(fields, "shared", { priority: 0 }, "publish");
-  for (const values of [{}, { title: " " }, { title: 22 }, { priority: 2 }, { unknown: 1 }])
+  for (const values of [{}, { title: " " }, { title: 22 }])
     assert.throws(() => validateContent(fields, "localized", values, "publish"));
+  assert.throws(
+    () => validateContent(fields, "localized", { title: "English", priority: 2 }, "publish"),
+    /Wrong scope: priority/,
+  );
+  assert.throws(
+    () => validateContent(fields, "localized", { title: "English", unknown: 1 }, "publish"),
+    /Unknown field: unknown/,
+  );
   assert.throws(() => validateContent(fields, "shared", { priority: NaN }, "draft"));
 });
 test("field sections require a nonempty trimmed label", () => {
@@ -171,7 +178,7 @@ test("field sections require a nonempty trimmed label", () => {
     ...config,
     pages: { home: { title: { type: "text", section } } },
   });
-  assert.equal(defineConfig(sectionConfig("Hero")).pages.home.title.section, "Hero");
+  defineConfig(sectionConfig("Hero"));
   for (const section of [null, 0, "", " ", " Hero", "Hero "])
     assert.throws(() => defineConfig(sectionConfig(section)), /Invalid section on title/);
 });

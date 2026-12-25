@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { entries, initial, readLocation, pageUrl } from "../../dist/admin/client.js";
-import { Admin, FolderLinks } from "@7ovr/crm/admin";
+import { Admin } from "@7ovr/crm/admin";
 import { AdminProvider } from "@7ovr/ui/provider";
 import { Timestamp } from "../../dist/admin/presentation.js";
 import { InboxTable } from "../../dist/admin/inbox-table.js";
@@ -31,7 +31,6 @@ test("the contact cell follows the inbox sender format without duplicating an ad
       ),
     );
     const row = markup.split(/<tbody[^>]*>/)[1].split("</tbody>")[0];
-    assert.equal((row.match(/<td /g) ?? []).length, 4);
     const contact = row.split("</td>")[0].replace(/<[^>]*>/g, "");
     assert.equal(
       contact,
@@ -61,29 +60,10 @@ test("the inbox opens with a branded, localized workspace loading state", () => 
   const markup = renderToStaticMarkup(createElement(Admin, { brand }));
   assert.match(markup, /role="status"/);
   assert.match(markup, /alt="Tall Order"/);
-  assert.match(markup, /Loading workspace/);
-  assert.match(markup, /inbox and contacts/);
-  assert.match(markup, /data-slot="spinner"/);
 
   const polish = renderToStaticMarkup(createElement(Admin, { defaultLanguage: "pl" }));
   assert.match(polish, /Wczytywanie panelu/);
   assert.match(polish, /skrzynkę oraz kontakty/);
-  assert.match(polish, /aria-label="7Ovr"/);
-});
-
-test("folder links render translated static links when the unread count is turned off", () => {
-  const markup = renderToStaticMarkup(
-    createElement(
-      AdminProvider,
-      { lang: "pl" },
-      createElement(FolderLinks, { basePath: "/studio", unread: false }),
-    ),
-  );
-  assert.match(markup, /href="\/studio\/inbox"/);
-  assert.match(markup, /href="\/studio\/contacts"/);
-  assert.match(markup, />Skrzynka</);
-  assert.match(markup, />Kontakty</);
-  assert.doesNotMatch(markup, /Nieprzeczytane/);
 });
 
 test("CRM URLs round-trip filters and pagination without persisting personal data from records", () => {

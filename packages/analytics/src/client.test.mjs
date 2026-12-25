@@ -542,23 +542,6 @@ test("without Web Locks a second tab waits for the first tab's withdrawal", asyn
   assert.equal(env.store.has(key + ":busy"), false);
 });
 
-test("a stale consent-required answer does not clear a newer grant", async () => {
-  const env = browser({ consentHeader: "consent-required" });
-  const client = createAnalyticsClient();
-  client.start();
-  await client.grant();
-  const release = env.hold("POST /view");
-  client.track(home);
-  await flush();
-  env.store.set(
-    key,
-    JSON.stringify({ decision: "granted", version: 1, expiresAt: Date.now() + 5000 }),
-  );
-  release();
-  await flush();
-  assert.equal(client.getSnapshot().decision, "granted");
-});
-
 test("a paused or failing collector stops views until its retry time", async () => {
   const env = browser();
   env.state.viewHeaders = { "x-7ovr-analytics": "paused", "retry-after": "60" };

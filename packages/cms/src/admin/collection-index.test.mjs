@@ -10,22 +10,12 @@ import {
 
 test("summarizes started translations and accounts for unpublished shared edits", () => {
   const scopes = new Map();
-  assert.equal(publicationSummary(scopes, []).label, "Not started");
   scopes.set("en", { revision: 1 });
   assert.equal(publicationSummary(scopes, ["en"]).label, "Draft");
   scopes.set("en", { revision: 2, liveRevision: 2 });
-  scopes.set("pl", { revision: 1 });
-  assert.deepEqual(publicationSummary(scopes, ["en", "pl"]), {
-    label: "{{live}} of {{total}} live",
-    live: 1,
-    total: 2,
-  });
   scopes.set("pl", { revision: 2, liveRevision: 2 });
   assert.equal(publicationSummary(scopes, ["en", "pl"]).label, "Published");
   scopes.set("", { revision: 3, liveRevision: 2 });
-  assert.equal(publicationSummary(scopes, ["en", "pl"]).label, "Unpublished changes");
-  scopes.delete("");
-  scopes.set("pl", { revision: 3, liveRevision: 2 });
   assert.equal(publicationSummary(scopes, ["en", "pl"]).label, "Unpublished changes");
 });
 

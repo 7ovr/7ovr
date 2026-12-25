@@ -71,7 +71,7 @@ test("doctor resolves product dependencies, rejects bad flags and never connects
   assert.doesNotMatch(subset.stdout, /cms/);
   assert.equal(run("cms", "--unknown").status, 2);
   assert.equal(run("cms", "--site", "missing.json").status, 2);
-  assert.equal(run("crm").status, 1);
+  assert.equal(subset.status, 1);
   mkdirSync(join(cwd, "node_modules/react"));
   writeFileSync(
     join(cwd, "node_modules/react/package.json"),

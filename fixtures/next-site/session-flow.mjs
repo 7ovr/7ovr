@@ -42,79 +42,79 @@ export async function checkSignOut(origin, password, entryId) {
         () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
       );
     }
-    for (const recovery of [false, true]) {
-      for (const source of ["pages", "inbox", "analytics"]) {
-        await signIn();
-        const cms = await open("posts?locale=en&entry=" + entryId, async (tab) => {
-          if (!recovery)
-            await tab.route("**/api/cms/edit", async (route) => {
-              const response = await route.fetch();
-              const catalog = await response.json();
-              delete catalog.draftRecovery;
-              await route.fulfill({ response, json: catalog });
-            });
-        });
-        const title = cms.getByRole("textbox", { name: "Title", exact: true });
-        await title.fill("Pending edit");
-        assert.equal(
-          await cms.getByRole("checkbox", { name: "Recover edits after a refresh" }).count(),
-          Number(recovery),
+    for (const [source, recovery] of [
+      ["pages", false],
+      ["inbox", true],
+      ["analytics", false],
+    ]) {
+      await signIn();
+      const cms = await open("posts?locale=en&entry=" + entryId, async (tab) => {
+        if (!recovery)
+          await tab.route("**/api/cms/edit", async (route) => {
+            const response = await route.fetch();
+            const catalog = await response.json();
+            delete catalog.draftRecovery;
+            await route.fulfill({ response, json: catalog });
+          });
+      });
+      const title = cms.getByRole("textbox", { name: "Title", exact: true });
+      await title.fill("Pending edit");
+      assert.equal(
+        await cms.getByRole("checkbox", { name: "Recover edits after a refresh" }).count(),
+        Number(recovery),
+      );
+      const inbox = await open("inbox", async (tab) => {
+        if (!recovery)
+          await tab.addInitScript(() => {
+            window.BroadcastChannel = undefined;
+          });
+      });
+      await inbox.getByRole("button", { name: address, exact: true }).click();
+      await inbox.getByText(message, { exact: true }).waitFor();
+      const stats = await open("analytics");
+      const remote = await open(source);
+      const tabs = [cms, inbox, stats, remote];
+      const gate = Promise.withResolvers();
+      let downloads = 0;
+      const settled = Promise.withResolvers();
+      if (source === "pages") {
+        const extra = await open("inbox");
+        tabs.push(extra);
+        extra.on("download", () => downloads++);
+        const started = Promise.withResolvers();
+        await extra.route(
+          "**/api/crm/inbox",
+          async (route) => {
+            const response = await route.fetch();
+            started.resolve(response.status());
+            await gate.promise;
+            await route.fulfill({ response }).catch(() => {});
+            settled.resolve();
+          },
+          { times: 1 },
         );
-        const inbox = await open("inbox", async (tab) => {
-          if (!recovery)
-            await tab.addInitScript(() => {
-              window.BroadcastChannel = undefined;
-            });
-        });
-        await inbox.getByRole("button", { name: address, exact: true }).click();
-        await inbox.getByText(message, { exact: true }).waitFor();
-        const stats = await open("analytics");
-        const remote = await open(source);
-        const tabs = [cms, inbox, stats, remote];
-        const gate = Promise.withResolvers();
-        let downloads = 0;
-        const settled = Promise.withResolvers();
-        if (source === "pages") {
-          const extra = await open("inbox");
-          tabs.push(extra);
-          extra.on("download", () => downloads++);
-          const started = Promise.withResolvers();
-          await extra.route(
-            "**/api/crm/inbox",
-            async (route) => {
-              const response = await route.fetch();
-              started.resolve(response.status());
-              await gate.promise;
-              await route.fulfill({ response }).catch(() => {});
-              settled.resolve();
-            },
-            { times: 1 },
-          );
-          await extra.getByRole("button", { name: "Export CSV" }).click();
-          await extra.getByRole("button", { name: "Download CSV" }).click();
-          assert.equal(await started.promise, 200);
-        }
-        try {
-          await signOut(remote);
-          await Promise.all(
-            tabs.map((tab) => tab.getByLabel("Password", { exact: true }).waitFor()),
-          );
-          assert.equal(await title.count(), 0);
-          assert.equal(await inbox.getByText(message, { exact: true }).count(), 0);
-          assert.equal(await stats.locator(".ovr-workspace").count(), 0);
-          for (const tab of tabs) assert.equal(await tab.getByRole("dialog").count(), 0);
-        } finally {
-          gate.resolve();
-        }
-        for (const api of ["cms/edit", "crm/inbox", "analytics/stats"])
-          assert.equal((await context.request.get(origin + "/api/" + api)).status(), 401);
-        if (source === "pages") {
-          await settled.promise;
-          await flush(tabs.at(-1));
-        }
-        assert.equal(downloads, 0);
-        await Promise.all(tabs.map((tab) => tab.close()));
+        await extra.getByRole("button", { name: "Export CSV" }).click();
+        await extra.getByRole("button", { name: "Download CSV" }).click();
+        assert.equal(await started.promise, 200);
       }
+      try {
+        await signOut(remote);
+        await Promise.all(tabs.map((tab) => tab.getByLabel("Password", { exact: true }).waitFor()));
+        assert.equal(await title.count(), 0);
+        assert.equal(await inbox.getByText(message, { exact: true }).count(), 0);
+        assert.equal(await stats.locator(".ovr-workspace").count(), 0);
+        for (const tab of tabs) assert.equal(await tab.getByRole("dialog").count(), 0);
+      } finally {
+        gate.resolve();
+      }
+      for (const api of ["cms/edit", "crm/inbox", "analytics/stats"])
+        assert.equal((await context.request.get(origin + "/api/" + api)).status(), 401);
+      if (source === "pages") {
+        await settled.promise;
+        await flush(tabs.at(-1));
+      }
+      assert.equal(downloads, 0);
+      await Promise.all(tabs.map((tab) => tab.close()));
     }
     await signIn();
     const delayed = await open("inbox");
@@ -291,11 +291,8 @@ export async function checkSignOut(origin, password, entryId) {
     await history.getByLabel("Password").fill("invalid");
     await history.getByRole("button", { name: "Sign in" }).click();
     await history.getByText("Incorrect password.").waitFor();
-    await history.getByRole("combobox", { name: "Interface language" }).click();
-    await history.getByRole("option", { name: "Polish", exact: true }).click();
-    await history.getByText("Nieprawidłowe hasło.").waitFor();
     assert.equal(
-      await history.getByLabel("Hasło", { exact: true }).getAttribute("aria-invalid"),
+      await history.getByLabel("Password", { exact: true }).getAttribute("aria-invalid"),
       "true",
     );
     await context.close();

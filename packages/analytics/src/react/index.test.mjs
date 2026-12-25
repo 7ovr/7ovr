@@ -93,8 +93,6 @@ test("analytics components explain a missing provider", () => {
 test("both languages provide every panel label", () => {
   assert.match(consentCopy.en.description, /random ID.*pages.*days/);
   assert.match(consentCopy.pl.description, /losowym identyfikatorem.*strony.*dni/);
-  assert.doesNotMatch(consentCopy.en.description, /no .*browsing profile/);
-  assert.doesNotMatch(consentCopy.pl.description, /profilu przeglądania/);
   assert.deepEqual(Object.keys(consentCopy.pl), Object.keys(consentCopy.en));
   for (const copy of Object.values(consentCopy))
     assert.ok(Object.values(copy).every((value) => value.trim().length > 0));

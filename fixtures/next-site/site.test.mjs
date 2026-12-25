@@ -165,8 +165,6 @@ test("publishes a Polish draft and refreshes the public page independently of En
       writeFileSync(file, JSON.stringify(config));
       assert.throws(doctor, (error) => error.status === 1 && error.stderr.includes("cms-routes"));
     }
-    writeFileSync(file, JSON.stringify(site));
-    assert.match(doctor(), /All requested checks passed/);
     writeFileSync(file, JSON.stringify({ ...site, reservedPaths: [...site.reservedPaths, "/en"] }));
     assert.throws(
       doctor,

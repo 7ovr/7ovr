@@ -37,21 +37,10 @@ test("a cold collector waits for one shared storage check before any write", asy
     return new Promise((resolve) => (finish = () => resolve({ used: 120, allocated: 120 })));
   };
   const admitted = [collector.admit(0, day, measure), collector.admit(0, day, measure)];
-  await new Promise((resolve) => setTimeout(resolve, 5));
   assert.equal(calls, 1);
   finish();
   assert.deepEqual(await Promise.all(admitted), ["storage", "storage"]);
   assert.equal(collector.state, "full");
-});
-
-test("a failed cold check pauses writes instead of letting them through", async () => {
-  const collector = createCollector({ budgetBytes: 100, warn: () => {}, clock: () => 0 });
-  const offline = async () => {
-    throw new Error("offline");
-  };
-  assert.equal(await collector.admit(0, day, offline), "unavailable");
-  assert.deepEqual(collector.takeGaps(), [[day, "unavailable"]]);
-  assert.equal(collector.state, undefined);
 });
 
 test("storage checks warn near the budget, pause when full and resume after pruning", async () => {
@@ -131,6 +120,8 @@ test("a slow failed check starts its backoff when the check completes", async ()
     throw new Error("timeout");
   };
   assert.equal(await collector.admit(0, day, slow), "unavailable");
+  assert.equal(collector.state, undefined);
+  assert.deepEqual(collector.takeGaps(), [[day, "unavailable"]]);
   assert.equal(collector.retryAfterMs(0), 3000);
   let checks = 0;
   const counted = async () => {

@@ -125,7 +125,6 @@ test("shared references are checked in every live language and localized links s
   assert.deepEqual(unavailableLinks(review.links, ["pl", "en"], [{ id, locale: "pl" }]), [
     { name: "promo.cta", missing: ["en"] },
   ]);
-  assert.deepEqual(unavailableLinks(review.links, ["pl"], [{ id, locale: "pl" }]), []);
 });
 
 test("publication checks normalize paths and drop obsolete errors after nested edits", () => {

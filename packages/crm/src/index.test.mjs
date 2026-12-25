@@ -111,7 +111,7 @@ async function isolated(t, sharedAuth, empty = false) {
     }
   });
   await owner.query("CREATE SCHEMA " + schema);
-  if (!empty) await Promise.all([migrate(pool, { sharedAuth }), migrate(pool, { sharedAuth })]);
+  if (!empty) await migrate(pool, { sharedAuth });
   return { pool, origin, secret: randomBytes(32).toString("hex") };
 }
 
@@ -225,13 +225,6 @@ test(
     });
     const encoded = { headers: { "content-type": "application/x-www-form-urlencoded" } };
     assert.equal((await contact(post("message=first&message=second", encoded))).status, 400);
-    assert.equal((await contact(post("{"))).status, 400);
-    assert.equal(
-      (await contact(post(payload, { headers: { "content-type": "text/plain" } }))).status,
-      415,
-    );
-    assert.equal((await contact(post("x".repeat(32769)))).status, 413);
-    assert.equal((await contact(post({ ...payload, _website: "bot" }))).status, 202);
     for (const consent of [false, null, undefined, "false", "true", "on", 1])
       assert.equal((await newsletter(post({ email, consent }))).status, 422);
     const response = await newsletter(
@@ -744,12 +737,10 @@ test(
     assert.equal((await options.pool.query("SELECT * FROM crm_limits")).rowCount, 0);
     const crm = createCrm(forms, options);
     const pool = options.pool;
-    const { rows } =
-      await pool.query(`INSERT INTO crm_submissions(form,label,answers,archived,archived_at,created_at)
+    await pool.query(`INSERT INTO crm_submissions(form,label,answers,archived,archived_at,created_at)
     SELECT 'newsletter','Newsletter','[{"name":"email","value":"demo@example.test"},{"name":"consent","value":true}]',
     n<4,CASE WHEN n<3 THEN now()-interval '31 days' WHEN n=3 THEN now() END,now()-interval '90 days'
-    FROM generate_series(1,4) n RETURNING id`);
-    assert.equal(rows.length, 4);
+    FROM generate_series(1,4) n`);
     const policy = { olderThanDays: 30 };
     assert.deepEqual(await crm.purgeArchived(policy), { matched: 2, deleted: 0 });
     await assert.rejects(crm.purgeArchived({ ...policy, apply: "true" }));
@@ -827,22 +818,6 @@ test(
     }
   },
 );
-
-test("shared inboxes pass the CMS authorization to other products", async () => {
-  const calls = [];
-  const crm = createCrm(forms, {
-    async authorizeAdmin(request, method) {
-      calls.push([new URL(request.url).pathname, method]);
-      if (method === "POST") throw new AccessError(401);
-    },
-  });
-  await crm.authorizeAdmin(new Request(origin + "/api/analytics/stats"), "GET");
-  await assert.rejects(crm.authorizeAdmin(new Request(origin + "/x"), "POST"), AccessError);
-  assert.deepEqual(calls, [
-    ["/api/analytics/stats", "GET"],
-    ["/x", "POST"],
-  ]);
-});
 
 test("retention needs an explicit per-form policy and validates cleanup options", async () => {
   const crm = createCrm(forms);

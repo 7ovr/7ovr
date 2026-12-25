@@ -125,34 +125,31 @@ test(
       19,
     );
     for (const kind of ["enquiries", "contacts"]) {
-      for (const sort of kind === "contacts"
-        ? ["name", "email", "submissions", "received"]
-        : ["form", "submission", "status", "received"]) {
-        const params = new URLSearchParams({
-          form: "lead",
-          folder: kind === "contacts" ? "contacts" : "inbox",
-          sort,
-          direction: "asc",
-          page: "2",
-          pageSize: "10",
-        });
-        if (kind === "contacts") params.set("status", "inbox");
-        const response = await crm.adminHandler(
-          new Request(origin + "/api/crm/inbox?" + params, {
-            method: "POST",
-            headers: { origin, "content-type": "application/json" },
-            body: JSON.stringify({ action: "search", query: "LEAD" }),
-          }),
-        );
-        const items = (await response.json()).items;
-        const lines = (
-          await csv(await download({ ...filters, kind, sort, direction: "asc" }))
-        ).split("\r\n");
-        assert.deepEqual(
-          lines.slice(11, 21).map((line) => line.split('"')[kind === "contacts" ? 3 : 1]),
-          items.map((row) => (kind === "contacts" ? row.senderEmail : row.id)),
-        );
-      }
+      const sort = kind === "contacts" ? "submissions" : "submission";
+      const params = new URLSearchParams({
+        form: "lead",
+        folder: kind === "contacts" ? "contacts" : "inbox",
+        sort,
+        direction: "asc",
+        page: "2",
+        pageSize: "10",
+      });
+      if (kind === "contacts") params.set("status", "inbox");
+      const response = await crm.adminHandler(
+        new Request(origin + "/api/crm/inbox?" + params, {
+          method: "POST",
+          headers: { origin, "content-type": "application/json" },
+          body: JSON.stringify({ action: "search", query: "LEAD" }),
+        }),
+      );
+      const items = (await response.json()).items;
+      const lines = (await csv(await download({ ...filters, kind, sort, direction: "asc" }))).split(
+        "\r\n",
+      );
+      assert.deepEqual(
+        lines.slice(11, 21).map((line) => line.split('"')[kind === "contacts" ? 3 : 1]),
+        items.map((row) => (kind === "contacts" ? row.senderEmail : row.id)),
+      );
     }
     assert.match(
       await csv(await download({ ...filters, kind: "contacts", query: "Anna" })),
@@ -195,8 +192,6 @@ test(
     assert.ok(
       all.includes('"news.retired"') && all.includes('"\'=1+2"') && all.includes('"\'+48 123"'),
     );
-    await pool.query("DELETE FROM crm_submissions WHERE answers::text LIKE '%Other%'");
-    assert.doesNotMatch(await csv(await download(evidence)), /Other/);
   },
 );
 

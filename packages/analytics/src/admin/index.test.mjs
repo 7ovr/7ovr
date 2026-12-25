@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Admin, AnalyticsLink } from "@7ovr/analytics/admin";
 import { AdminProvider } from "@7ovr/ui/provider";
 import {
+  exportParams,
   endingYesterday,
   initial,
   loadReport,
@@ -203,15 +204,9 @@ test("daily reports start with the latest five days and scale bars to the entire
   assert.match(markup, /Następna strona/);
 });
 
-test("the analytics link joins shared admin sidebars", () => {
+test("the analytics link uses the configured workspace base", () => {
   const markup = renderToStaticMarkup(element(AnalyticsLink, { basePath: "/studio" }));
   assert.match(markup, /href="\/studio\/analytics"/);
-  assert.match(markup, />Analytics</);
-  assert.doesNotMatch(markup, /aria-current/);
-  assert.match(
-    renderToStaticMarkup(element(AnalyticsLink, { current: true })),
-    /aria-current="page"/,
-  );
 });
 
 test("a stale bookmarked range falls back to the default range once", async (t) => {
@@ -375,8 +370,7 @@ test("dashboard links sanitize page filters", () => {
   assert.equal(readLocation(new URL("https://e.test/?filter=%20offer%20")).filter, "offer");
 });
 
-test("export requests preserve custom bounds and resolve presets against the displayed day", async () => {
-  const { exportParams, initial } = await import("../../dist/admin/client.js");
+test("export requests preserve custom bounds and resolve presets against the displayed day", () => {
   const preset = exportParams(
     { ...initial, range: "365d", page: 3, filter: "/info" },
     "2026-12-24",

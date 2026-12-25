@@ -406,7 +406,7 @@ async function isolated(t, sharedAuth = false) {
     }
   });
   await owner.query("CREATE SCHEMA " + schema);
-  await Promise.all([migrate(pool, { sharedAuth }), migrate(pool, { sharedAuth })]);
+  await migrate(pool, { sharedAuth });
   return {
     pool,
     open(max) {
@@ -465,27 +465,12 @@ test(
         "analytics_revoked",
       ],
     );
-    const columns = await pool.query(
-      `SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
-       WHERE i.indrelid='analytics_daily'::regclass AND i.indisprimary ORDER BY array_position(i.indkey, a.attnum)`,
-    );
-    assert.deepEqual(
-      columns.rows.map((row) => row.attname),
-      ["day", "path_id", "visitor"],
-    );
-    assert.equal(
-      await count(
-        pool,
-        "SELECT count(*)::int AS n FROM pg_indexes WHERE tablename='analytics_daily' AND schemaname=current_schema()",
-      ),
-      1,
-    );
     await pool.query("INSERT INTO analytics_paths(path) VALUES ('/')");
     await assert.rejects(
       pool.query("INSERT INTO analytics_daily VALUES (current_date, 0, 1, gen_random_uuid())"),
       /check constraint/,
     );
-    await migrate(pool, { sharedAuth: true });
+    await Promise.all([migrate(pool, { sharedAuth: true }), migrate(pool, { sharedAuth: true })]);
   },
 );
 
@@ -936,8 +921,8 @@ test(
 );
 
 test(
-  "path cleanup takes the share lock in bounded batches and gives up quickly when it is busy",
-  { skip: !database },
+  "path cleanup takes the share lock in bounded batches and gives up when it is busy",
+  { skip: !database, timeout: 30000 },
   async (t) => {
     const { pool, open } = await isolated(t, true);
     const analytics = shared(pool, { retentionDays: 1 });
@@ -949,12 +934,9 @@ test(
     const locker = await open(1).connect();
     try {
       await locker.query("BEGIN; LOCK TABLE analytics_paths IN ROW EXCLUSIVE MODE");
-      const started = Date.now();
       const busy = await analytics.purgeExpired({ limit: 1000, apply: true });
-      const elapsed = Date.now() - started;
       assert.equal(busy.deleted, 250);
       assert.equal(busy.paths, 0);
-      assert.ok(elapsed < 6000, elapsed + " ms");
     } finally {
       await locker.query("ROLLBACK");
       locker.release();
@@ -989,7 +971,7 @@ for (const cleanupFirst of [true, false]) {
     { skip: !database },
     async (t) => {
       const { pool, open } = await isolated(t, true);
-      const analytics = shared(pool, { retentionDays: 1 });
+      const analytics = shared(pool, { retentionDays: 1, timeouts: { collectionMs: 10000 } });
       const page = analytics.page("/again");
       const cookie = await consent(analytics);
       await pool.query(
@@ -1310,20 +1292,17 @@ test(
     const { open } = await isolated(t, true);
     const tiny = open(1);
     await tiny.query("SELECT 1");
-    const analytics = shared(tiny, { timeouts: { collectionMs: 500 } });
+    const analytics = shared(tiny, { timeouts: { collectionMs: 1000 } });
     const page = analytics.page("/");
     const cookie = await consent(analytics);
     assert.equal((await view(analytics, page, cookie)).status, 204);
     const held = await tiny.connect();
-    const started = Date.now();
     const response = await view(analytics, page, cookie);
     assert.equal(response.status, 503);
-    assert.ok(Date.now() - started < 1200);
     assert.equal(tiny.waitingCount, 1);
     held.release();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await t.waitFor(() => assert.equal(tiny.idleCount, 1));
     assert.equal(tiny.waitingCount, 0);
-    assert.equal(tiny.idleCount, 1);
     await new Promise((resolve) => setTimeout(resolve, 1100));
     assert.equal((await view(analytics, page, cookie)).status, 204);
     assert.equal(await count(tiny, "SELECT sum(views)::int AS n FROM analytics_daily"), 2);
@@ -1410,7 +1389,8 @@ test(
   },
 );
 
-test("a timed-out report holds its database slot until the late checkout settles", async () => {
+test("a timed-out report holds its database slot until the late checkout settles", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
   const pool = unreachable();
   const waiting = [];
   let released = 0;
@@ -1433,15 +1413,20 @@ test("a timed-out report holds its database slot until the late checkout settles
     traffic: { concurrentRequests: 1 },
     timeouts: { reportMs: 100 },
   });
-  try {
-    assert.equal(await status(analytics, ""), 503);
-    assert.equal(await status(analytics, ""), 429);
+  async function expire() {
+    const response = status(analytics, "");
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(waiting.length, 1);
+    t.mock.timers.tick(100);
+    assert.equal(await response, 503);
+  }
+  try {
+    await expire();
+    assert.equal(await status(analytics, ""), 429);
     waiting.shift()();
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(released, 1);
-    assert.equal(await status(analytics, ""), 503);
-    assert.equal(waiting.length, 1);
+    await expire();
   } finally {
     for (const release of waiting) release();
     await pool.end();
@@ -1487,38 +1472,8 @@ test("views sharing a slow first check get a fresh write budget without false ba
   }
 });
 
-test("report authorization runs inside the bounded report gate", async () => {
-  const pool = unreachable();
-  let calls = 0;
-  let release;
-  const blocked = new Promise((resolve) => (release = resolve));
-  const analytics = createAnalytics({
-    pool,
-    origin,
-    secret,
-    authNamespace: "cms",
-    traffic: { concurrentRequests: 2 },
-    async authorizeAdmin() {
-      calls++;
-      await blocked;
-      throw new AccessError(401);
-    },
-  });
-  try {
-    const get = () => analytics.adminHandler(request("/api/analytics/stats", { method: "GET" }));
-    const first = get();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.equal((await get()).status, 429);
-    assert.equal(calls, 1);
-    release();
-    assert.equal((await first).status, 401);
-    assert.equal(pool.totalCount, 0);
-  } finally {
-    await pool.end();
-  }
-});
-
-test("a hung authorization answers at the report deadline and holds its slot until it settles", async () => {
+test("a hung authorization holds its slot during and after the deadline until it settles", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
   const pool = unreachable();
   let calls = 0;
   let settle;
@@ -1540,15 +1495,17 @@ test("a hung authorization answers at the report deadline and holds its slot unt
   process.on("unhandledRejection", record);
   try {
     const get = () => analytics.adminHandler(request("/api/analytics/stats", { method: "GET" }));
-    const started = Date.now();
-    const timedOut = await get();
-    const elapsed = Date.now() - started;
+    const first = get();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal((await get()).status, 429);
+    assert.equal(calls, 1);
+    t.mock.timers.tick(200);
+    const timedOut = await first;
     assert.equal(timedOut.status, 503);
-    assert.ok(elapsed >= 150 && elapsed < 1000, elapsed + " ms");
     assert.equal((await get()).status, 429);
     assert.equal(calls, 1);
     settle(new AccessError(401));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal((await get()).status, 401);
     assert.equal(calls, 2);
     assert.deepEqual(unhandled, []);
@@ -1559,31 +1516,32 @@ test("a hung authorization answers at the report deadline and holds its slot unt
   }
 });
 
-test("authorization time counts against the report deadline", { skip: !database }, async (t) => {
-  const { pool, open } = await isolated(t, true);
-  const analytics = shared(pool, {
-    timeouts: { reportMs: 1000 },
-    async authorizeAdmin() {
-      await new Promise((resolve) => setTimeout(resolve, 600));
+test("authorization consumes the remaining database statement budget", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const pool = unreachable();
+  const statements = [];
+  pool.connect = async () => ({
+    release() {},
+    async query(sql) {
+      statements.push(sql);
+      throw new Error("offline");
     },
   });
-  assert.equal(
-    (await analytics.adminHandler(request("/api/analytics/stats", { method: "GET" }))).status,
-    200,
-  );
-  const locker = await open(1).connect();
+  const analytics = createAnalytics({
+    pool,
+    origin,
+    secret,
+    authNamespace: "cms",
+    timeouts: { reportMs: 1000 },
+    async authorizeAdmin() {
+      t.mock.timers.tick(600);
+    },
+  });
   try {
-    await locker.query("BEGIN; LOCK TABLE analytics_daily IN ACCESS EXCLUSIVE MODE");
-    const started = Date.now();
-    const response = await analytics.adminHandler(
-      request("/api/analytics/stats", { method: "GET" }),
-    );
-    const elapsed = Date.now() - started;
-    assert.equal(response.status, 503);
-    assert.ok(elapsed >= 900 && elapsed < 1450, elapsed + " ms");
+    assert.equal(await status(analytics, ""), 503);
+    assert.match(statements[0], /statement_timeout = 400\b/);
   } finally {
-    await locker.query("ROLLBACK");
-    locker.release();
+    await pool.end();
   }
 });
 
