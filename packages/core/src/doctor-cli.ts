@@ -8,6 +8,7 @@ import {
   inspectDatabase,
   includeOwner,
   inspectSite,
+  nextGuidance,
   packages,
   products,
 } from "@/doctor";
@@ -81,6 +82,8 @@ async function main() {
     !(env.CMS_PRIVATE_BLOB_TOKEN ?? env.BLOB_READ_WRITE_TOKEN)
   )
     console.log("Image uploads require CMS_LOCAL_MEDIA_DIRECTORY or CMS_PRIVATE_BLOB_TOKEN.");
+  if (["js", "ts", "mjs", "mts"].some((extension) => existsSync("next.config." + extension)))
+    for (const tip of nextGuidance(selected)) console.log(tip);
   let routes: Awaited<ReturnType<typeof inspectDatabase>>["routes"] = [];
   if (values.database) {
     if (env.DATABASE_URL && !issues.some((issue) => issue.startsWith("Set DATABASE_URL"))) {

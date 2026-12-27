@@ -1,15 +1,10 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { spawn, execFileSync } from "node:child_process";
-import { once } from "node:events";
-import { createServer } from "node:net";
-import { setTimeout as delay } from "node:timers/promises";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createRequire } from "node:module";
 import { test } from "node:test";
-import { Client } from "pg";
 import { hashEditorPassword, openEditor } from "@7ovr/cms/editor";
 import { migrate, openStore } from "@7ovr/cms/postgres";
 import { createCrm, migrate as migrateCrm } from "@7ovr/crm";
@@ -17,38 +12,13 @@ import { createAnalytics, migrate as migrateAnalytics } from "@7ovr/analytics";
 import { connect } from "@7ovr/core/postgres";
 import { hashAdminPassword } from "@7ovr/core/auth";
 import { site } from "./site.mjs";
+import { availablePort, isolatedDatabase, withSite } from "./next-server.mjs";
 import { checkAdmin } from "./admin-flow.mjs";
 import { checkSignOut } from "./session-flow.mjs";
 import { checkReturns } from "./return-flow.mjs";
 import { checkPublication } from "./publication-flow.mjs";
 import { checkFollowUp } from "./follow-up-flow.mjs";
 import { checkAnalytics } from "./analytics-flow.mjs";
-
-async function availablePort() {
-  const socket = createServer();
-  socket.listen(0, "127.0.0.1");
-  await once(socket, "listening");
-  const { port } = socket.address();
-  await new Promise((resolve) => socket.close(resolve));
-  return port;
-}
-
-async function isolatedDatabase(t) {
-  const database = new URL(process.env.CMS_TEST_DATABASE_URL);
-  const schema = "cms_next_" + randomBytes(12).toString("hex");
-  const client = new Client({ connectionString: database.href });
-  await client.connect();
-  await client.query("CREATE SCHEMA " + schema);
-  t.after(async () => {
-    try {
-      await client.query("DROP SCHEMA " + schema + " CASCADE");
-    } finally {
-      await client.end();
-    }
-  });
-  database.searchParams.set("options", "-c search_path=" + schema);
-  return { database, schema, client };
-}
 
 test("CRM owns the Analytics session without a CMS installation", async (t) => {
   const { database } = await isolatedDatabase(t);
@@ -173,24 +143,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-  const next = createRequire(import.meta.url).resolve("next/dist/bin/next");
-  execFileSync(process.execPath, [next, "build"], { env, stdio: "inherit", timeout: 300000 });
-  const server = spawn(process.execPath, [next, "start", "-H", "127.0.0.1", "-p", String(port)], {
-    env,
-    stdio: "inherit",
-  });
-  const stopped = once(server, "exit");
-  try {
-    const deadline = Date.now() + 30000;
-    while (true) {
-      try {
-        await fetch(origin);
-        break;
-      } catch (error) {
-        if (Date.now() > deadline || server.exitCode !== null) throw error;
-        await delay(100);
-      }
-    }
+  await withSite(env, async () => {
     async function heading(path, locale, title) {
       const response = await fetch(origin + path);
       assert.equal(response.status, 200);
@@ -373,8 +326,5 @@ test("publishes a Polish draft and refreshes the public page independently of En
     } finally {
       await failingEditor.close();
     }
-  } finally {
-    server.kill();
-    await stopped;
-  }
+  });
 });

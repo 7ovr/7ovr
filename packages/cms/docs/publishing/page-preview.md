@@ -3,13 +3,23 @@
 Set `previewPath="/cms-preview"` on `<Admin />`, add `"/cms-preview"` to `reservedPaths` in your CMS config, and create `src/app/cms-preview/page.tsx`. The editor sends the entry ID and language when it opens this route.
 
 ```tsx
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { cms } from "@/lib/cms";
 
-export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false } };
 
-export default async function Preview({ searchParams }: PageProps<"/cms-preview">) {
+type Props = PageProps<"/cms-preview">;
+
+export default function Preview({ searchParams }: Props) {
+  return (
+    <Suspense fallback={null}>
+      <Draft searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function Draft({ searchParams }: Pick<Props, "searchParams">) {
   const { entryId, locale } = await searchParams;
   if (typeof entryId !== "string" || typeof locale !== "string") notFound();
 
@@ -41,7 +51,7 @@ async headers() {
 }
 ```
 
-Save a new heading and open **Preview**. The public page keeps its published heading. Verify that preview responses use private, no-store caching and that opening the preview URL while signed out returns 404.
+Save a new heading and open **Preview**. The public page keeps its published heading. Keep the request-dependent draft inside `Suspense`, outside every `"use cache"` function. Verify the response is private and marked `no-store`. Opening the same URL while signed out must show the not-found page without any draft content. A streamed response can already have HTTP 200 headers when Next.js renders that page.
 
 ## Select a field in Preview
 

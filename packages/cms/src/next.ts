@@ -241,7 +241,8 @@ export function createCms<const C extends SiteConfig>(
     resolve: async (input: PathInput) => resolve(await pathnameOf(input)),
     read: readByPath,
     async staticParams() {
-      return (await routes()).paths.map((path) => ({
+      const { paths } = await routes();
+      return (paths.length ? paths : ["/"]).map((path) => ({
         cmsPath: path.split("/").filter(Boolean).map(decodeURIComponent),
       }));
     },

@@ -49,15 +49,23 @@ Next.js files import this module as `@/lib/cms`. Node scripts, including the see
 
 Create `src/app/[[...cmsPath]]/page.tsx`. Move the layout and content of `src/app/page.tsx` into this route, then delete that file so the catch-all serves `/`. Next.js generates the `PageProps` type during `next dev`, `next build`, or `next typegen`.
 
+Check `next.config.ts` first. The route below uses Cache Components on Next.js 16.5. Keep `cacheComponents: true` and `partialPrefetching: true` if your starter sets them. **Without Cache Components**, omit both `export const instant = false` and the `"use cache"` line. The rest of the route stays the same.
+
 ```tsx
 import { cms } from "@/lib/cms";
 
 type Props = PageProps<"/[[...cmsPath]]">;
 
+export const instant = false;
 export const generateStaticParams = cms.staticParams;
 
+async function home(params: Awaited<Props["params"]>) {
+  "use cache";
+  return cms.read(params, "pages", "home");
+}
+
 export async function generateMetadata({ params }: Props) {
-  const { content, alternates } = await cms.read(params, "pages", "home");
+  const { content, alternates } = await home(await params);
   return {
     title: content.seoTitle?.trim() || content.title,
     description: content.seoDescription?.trim() || undefined,
@@ -66,12 +74,20 @@ export async function generateMetadata({ params }: Props) {
 }
 
 export default async function Page({ params }: Props) {
-  const { content } = await cms.read(params, "pages", "home");
+  const { content } = await home(await params);
   return <h1>{content.title}</h1>;
 }
 ```
 
-`cms.read` accepts route params or a literal pathname. Reads for the same path and model share work within a server render. Missing translations and model mismatches return 404. To serve several models from one route, use `cms.resolve(params)` and switch on `kind` and `model`. List posts with `cms.paths("posts")`.
+### Cache Components
+
+The app owns the cache boundary. Resolve `params` before calling the shared reader from both `generateMetadata` and the page. Put any other published data reads, such as `cms.media`, inside that reader too. Keep cookies, editor sessions and draft previews outside it. Use this same pattern with `cms.resolve(params)` for a catch-all that serves several models.
+
+`cms.staticParams` supplies the root path for build validation when there are no published paths. This creates no content. The homepage stays unavailable until publication, and the sitemap stays empty. The page-level `instant = false` lets Next.js wait for paths added after the build, including new translations. Known pages can still prerender. Leave out `dynamic = "force-static"` and `dynamic = "force-dynamic"` when using Cache Components.
+
+The editor revalidates the root layout and sitemap on publication. Run `next build` on an empty migrated database, start the site, then publish the homepage. Verify the heading and metadata update without rebuilding. Next.js can stream a not-found screen with HTTP 200 after headers have been sent. If you need a strict HTTP 404 for missing pages, handle missing paths in the proxy before rendering.
+
+`cms.read` accepts route params or a literal pathname. Reads for the same path and model share work within a server render. Missing translations and model mismatches trigger the Next.js not-found page. To serve several models from one route, use `cms.resolve(params)` and switch on `kind` and `model`. List posts with `cms.paths("posts")`.
 
 For [Optional Content and Links](../publishing/read-by-path.md#reuse-content-from-another-page), use `cms.readPage("home", locale)` and `cms.pathFor("home", locale)`. An unpublished translation leaves the current page available.
 
@@ -97,7 +113,7 @@ export const config = {
 
 ### Avoid a lookup for each unknown URL
 
-For a small site on Next.js 16 using the Data Cache, set `createCms(site, { pool, publicationCache: "my-site" })` in the Next.js app. Use a unique name per site and database. Leave this option out of seed scripts, development and standalone processes. It defaults to off.
+For a small site using the Next.js 16 Data Cache without Cache Components, set `createCms(site, { pool, publicationCache: "my-site" })` in the Next.js app. Use a unique name per site and database. Leave this option out of seed scripts, development and standalone processes. It defaults to off.
 
 The cache holds one index of live paths and redirects, page links per configured locale and published host page content. Random missing URLs share the index. They do not create a CMS Data Cache entry per request. A cold cache still needs PostgreSQL. Rendering a real document on a page cache miss still reads its published revision. The proxy uses its own live lookup when it needs to preserve a query string or a noncanonical path.
 
@@ -225,8 +241,12 @@ If your site uses a single `app/layout.tsx` with a fixed language, give CMS page
 
 In `src/app/(site)/[[...cmsPath]]/layout.tsx`, use the locale prefix when present. Keep the styles, wrappers, and providers your public pages rely on.
 
+With Cache Components on Next.js 16.5, the layout also needs `instant = false` because it reads the locale from the route parameters. Omit that export without Cache Components.
+
 ```tsx
 import { cms } from "@/lib/cms";
+
+export const instant = false;
 
 export default async function Layout({ children, params }: LayoutProps<"/[[...cmsPath]]">) {
   const { cmsPath } = await params;
@@ -266,4 +286,4 @@ Apply these response headers at the host or in the existing Next.js configuratio
 | `/admin/:path*`       | `frame-ancestors 'none'` | `DENY`          |
 | `/cms-preview/:path*` | `frame-ancestors 'self'` | `SAMEORIGIN`    |
 
-Set `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff` on both. Cover the base paths and localized rewrites. On staging, check the final response after proxy and CDN processing. Confirm HTTPS and Secure cookies, a signed-out preview returning 404 and no shared caching of private responses. Verify host-wide HTTPS coverage before enabling HSTS. Review trusted proxy addresses, production log redaction, backups, retention jobs and emergency revocation separately.
+Set `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff` on both. Cover the base paths and localized rewrites. On staging, check the final response after proxy and CDN processing. Confirm HTTPS and Secure cookies, a signed-out preview showing the not-found page and no shared caching of private responses. Verify host-wide HTTPS coverage before enabling HSTS. Review trusted proxy addresses, production log redaction, backups, retention jobs and emergency revocation separately.
