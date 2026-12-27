@@ -15,6 +15,7 @@ export async function checkSignOut(origin, password, entryId) {
     await form.getByLabel("Message").fill(message);
     await form.getByRole("button", { name: "Send", exact: true }).click();
     await form.getByRole("heading", { name: "Thanks" }).waitFor();
+    assert.equal(form.url(), origin + "/contact/sent");
     await form.close();
     async function signIn() {
       const login = await context.request.post(origin + "/api/cms/auth/password", {

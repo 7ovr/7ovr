@@ -27,8 +27,15 @@ If your catch-all route serves both pages and posts, call `await cms.resolve(par
 To build an index for a site with one post model, load its published paths and read the articles. Each result includes the public URL and locale.
 
 ```ts
-const paths = await cms.paths("posts");
-const articles = await Promise.all(paths.map((path) => cms.read(path, "posts", "article")));
+import { cacheLife } from "next/cache";
+import { cms } from "@/lib/cms";
+
+export async function publishedArticles() {
+  "use cache";
+  cacheLife("max");
+  const paths = await cms.paths("posts");
+  return Promise.all(paths.map((path) => cms.read(path, "posts", "article")));
+}
 ```
 
-Filter by the listing's language and link to each article's `pathname`. Reserve the listing's own route in `reservedPaths`. [Public Path Uniqueness](../routing/public-urls.md#public-path-uniqueness)
+Without Cache Components, omit `"use cache"` and the `cacheLife` import and call. Call `await publishedArticles()` from the listing page. Filter by the listing's language and link to each article's `pathname`. Reserve the listing's own route in `reservedPaths`. [Public Path Uniqueness](../routing/public-urls.md#public-path-uniqueness)

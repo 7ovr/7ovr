@@ -1,5 +1,4 @@
-export default async function Contact({ searchParams }) {
-  if ((await searchParams).sent) return <h1>Thanks</h1>;
+export default function Contact() {
   return (
     <form method="post" action="/api/contact">
       <label>

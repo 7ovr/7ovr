@@ -10,14 +10,14 @@ Before releasing a product, pack any new dependency from the tested checkout. In
 
 | Package | Pack                | Publish                                                                                                 | Verify                              |
 | ------- | ------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| Core    | `npm run pack:core` | `npm publish ./packages/core/7ovr-core-0.0.2.tgz --access public --registry=https://registry.npmjs.org` | `npm view @7ovr/core@0.0.2 version` |
-| UI      | `npm run pack:ui`   | `npm publish ./packages/ui/7ovr-ui-0.0.2.tgz --access public --registry=https://registry.npmjs.org`     | `npm view @7ovr/ui@0.0.2 version`   |
+| Core    | `npm run pack:core` | `npm publish ./packages/core/7ovr-core-0.0.4.tgz --access public --registry=https://registry.npmjs.org` | `npm view @7ovr/core@0.0.4 version` |
+| UI      | `npm run pack:ui`   | `npm publish ./packages/ui/7ovr-ui-0.0.3.tgz --access public --registry=https://registry.npmjs.org`     | `npm view @7ovr/ui@0.0.3 version`   |
 
 Use `--tag next` for prereleases. The CMS-only prerelease command checks both exact pins against npm before packaging. Use it when both dependencies are already published.
 
-## Shared Admin Preferences Preview
+## Matched Previews
 
-The workspace targets Core 0.0.3, UI 0.0.3, CMS 0.0.4, CRM 0.0.3 and Analytics 0.0.2. Publish matching previews together so that all panels use one preference context.
+Read the workspace versions from the five package manifests. Publish matching previews together so that all panels use one preference context. For the Next.js compatibility patch, publish Core 0.0.4 before CMS 0.0.5, CRM 0.0.4 and Analytics 0.0.3. Reuse UI 0.0.3 after comparing its published code with the tested build.
 
 1. Start from the tested `develop` commit. Pack the five packages and unpack each archive into its own temporary directory. Append the same `-next.<timestamp>.g<commit>` suffix to each workspace version in those copies.
 2. Set the exact `@7ovr/core` and `@7ovr/ui` dependencies in all three temporary product manifests to the matching previews. Repack with `npm pack --ignore-scripts`. Verify the five archives together in a fresh consumer and rehearse each with `npm publish <archive> --access public --tag next --dry-run`.
@@ -28,24 +28,24 @@ The workspace targets Core 0.0.3, UI 0.0.3, CMS 0.0.4, CRM 0.0.3 and Analytics 0
 
 These versions shipped together. Check the registry and package manifests before preparing a new release. Never republish an existing version.
 
-| Step | Package           | Version | Needs on npm first                                       |
-| ---- | ----------------- | ------- | -------------------------------------------------------- |
-| 1    | `@7ovr/core`      | 0.0.2   | Publish the updated PostgreSQL rate limiter first.       |
-| 2    | `@7ovr/ui`        | 0.0.2   | Nothing                                                  |
-| 3    | `@7ovr/cms`       | 0.0.3   | Core 0.0.2 and UI 0.0.2                                  |
-| 4    | `@7ovr/crm`       | 0.0.2   | Core 0.0.2 and UI 0.0.2                                  |
-| 5    | `@7ovr/analytics` | 0.0.1   | Core 0.0.2 and UI 0.0.2, and CRM 0.0.2 for a CRM sign-in |
+| Step | Package           | Version | Needs on npm first |
+| ---- | ----------------- | ------- | ------------------ |
+| 1    | `@7ovr/core`      | 0.0.3   | Nothing            |
+| 2    | `@7ovr/ui`        | 0.0.3   | Nothing            |
+| 3    | `@7ovr/cms`       | 0.0.4   | Core and UI 0.0.3  |
+| 4    | `@7ovr/crm`       | 0.0.3   | Core and UI 0.0.3  |
+| 5    | `@7ovr/analytics` | 0.0.2   | Core and UI 0.0.3  |
 
 Test the five archives together in CI before publishing any of them.
 
-## CRM 0.0.3 From Develop
+## CRM 0.0.3 Upgrade Notes
 
 This release adds optional [Owner Email Alerts](../packages/crm/docs/forms/owner-alerts.md) and migrations 004 and 005. Alerts start off. Existing sites can keep saving enquiries without a mail provider. Include the migration and rollback instructions in the release notes.
 
-1. Merge the reviewed changes into `develop`. Start from a clean checkout matching `origin/develop` with green CI. Check `npm view @7ovr/crm dist-tags`. The workspace targets 0.0.3. Confirm that version is still available before stable publication.
-2. Run `pnpm install --frozen-lockfile` and `npm run pack:crm`. Compare the built Core and UI code with the published 0.0.2 packages. Inspect the archive for the `@7ovr/crm/resend` entry point, types, admin assets, license and rendered owner guide.
+1. Merge the reviewed changes into `develop`. Start from a clean checkout matching `origin/develop` with green CI. Check `npm view @7ovr/crm dist-tags`. Confirm that the version in the CRM manifest is still available before stable publication.
+2. Run `pnpm install --frozen-lockfile` and `npm run pack:crm`. Verify the pinned Core and UI versions against the tested builds. Inspect the archive for the `@7ovr/crm/resend` entry point, types, admin assets, license and rendered owner guide.
 3. Install the archive by absolute path in a clean consumer with the published dependencies. Run `crm-migrate` and `crm-migrate --shared-auth` on separate disposable databases. Check upgrades from 003 and 004, an empty queue with alerts off, and one owner alert per new enquiry with a fake transport. Include duplicates, spam traps, retries and the private link.
-4. For a preview, give a temporary copy a unique version such as `0.0.3-next.<timestamp>.g<commit>` before packing. Verify the archive and rehearse with `npm publish <archive> --access public --tag next --dry-run`. The workspace `publish:next` command only packages the CMS. Publish the exact tested preview only when authorised, then verify the `next` tag and test a fresh install.
+4. For a preview, give a temporary copy a unique version such as `0.0.4-next.<timestamp>.g<commit>` before packing. Verify the archive and rehearse with `npm publish <archive> --access public --tag next --dry-run`. The workspace `publish:next` command only packages the CMS. Publish the exact tested preview only when authorised, then verify the `next` tag and test a fresh install.
 5. For stable publication, follow the release merge process below. Build and verify the stable CRM archive at the merged commit. Publish the tested file with `--tag latest` and verify the registry and an independent install. Keep a newer preview on `next`.
 
 For existing sites, back up first and use the same authentication mode as before. Migrate before deploying. Keep alerts off until the recipient, privacy notice, private link and scheduled recovery are verified. Disable alerts before a rollback, leave the schema in place and never rerun the previous migrator on the upgraded database.
@@ -78,12 +78,12 @@ When testing is complete, cut a stable version from the tested code on `develop`
 
 1. Include the new `packages/cms/package.json` version in `develop`. Merge the release pull request from `develop` into `master` using a merge commit to preserve their shared history. Check out the merged commit, verify CI passed for it, and confirm `git status --short` is empty.
 2. From the private workspace root, run `pnpm install --frozen-lockfile`, then `npm run pack:cms`. This builds the CMS and writes its tarball to `packages/cms`. Change to that directory and use the printed filename below.
-3. Inspect the archive with `tar -tf 7ovr-cms-0.0.3.tgz`. Check the compiled entry points, migrations, docs, `LICENSE`, `THIRD_PARTY_NOTICES`, and `fonts/license.txt`. Install the tarball by absolute path in a clean Next.js test site and run `npx cms-migrate` against a disposable PostgreSQL database.
+3. Inspect the archive with `tar -tf 7ovr-cms-0.0.5.tgz`. Check the compiled entry points, migrations, docs, `LICENSE`, `THIRD_PARTY_NOTICES`, and `fonts/license.txt`. Install the tarball by absolute path in a clean Next.js test site and run `npx cms-migrate` against a disposable PostgreSQL database.
 4. Run `npm login --registry=https://registry.npmjs.org`, then `npm whoami --registry=https://registry.npmjs.org` to check the publishing identity.
 5. From the directory containing the tested tarball, publish that exact file and complete npm's authentication prompt:
 
 ```sh
-npm publish ./7ovr-cms-0.0.3.tgz --access public --tag latest --registry=https://registry.npmjs.org
+npm publish ./7ovr-cms-0.0.5.tgz --access public --tag latest --registry=https://registry.npmjs.org
 ```
 
 Verify `npm view @7ovr/cms dist-tags.latest --registry=https://registry.npmjs.org` reports the release version. In a fresh project without npm credentials, run `npm i @7ovr/cms`. Published versions are immutable. Use a new version for corrections. [npm Publishing Guide](https://docs.npmjs.com/creating-and-publishing-scoped-public-packages/)

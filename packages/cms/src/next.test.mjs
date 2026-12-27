@@ -128,6 +128,10 @@ test(
     const cms = createCms(config);
     const store = openStore(config, isolated.href);
     t.after(() => store.close());
+    assert.deepEqual(await cms.staticParams(), []);
+    assert.deepEqual(await cms.optionalCatchAllParams(), [{ cmsPath: [] }]);
+    assert.deepEqual(await cms.paths("pages"), []);
+    assert.deepEqual(await cms.sitemap(), []);
     const entryId = await store.createEntry("pages", "home");
     const shared = { entryId, locale: null };
     const en = { entryId, locale: "en" };
@@ -141,6 +145,7 @@ test(
     assert.equal(await cms.pathFor("home", "pl"), undefined);
     assert.equal(await cms.pathFor("home", "en"), "/");
     await store.publish(pl, 1);
+    assert.deepEqual(await cms.optionalCatchAllParams(), [{ cmsPath: [] }, { cmsPath: ["pl"] }]);
     const first = await cms.read("/pl", "pages", "home");
     assert.ok(first.publishedAt instanceof Date);
     assert.deepEqual(first.firstPublishedAt, first.publishedAt);

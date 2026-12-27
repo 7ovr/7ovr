@@ -308,6 +308,19 @@ export async function inspectSite(input: unknown, live: Route[]) {
   cms.createRouteIndex(site, all);
 }
 
+export function nextGuidance(selected: readonly Product[]) {
+  const tips = [];
+  if (selected.includes("cms"))
+    tips.push(
+      'With Next.js 16.5 Cache Components, use cms.optionalCatchAllParams for [[...cmsPath]] and add "use cache" to the public reader shared by the page and metadata. For new paths, set "export const instant = false" on the catch-all page. Keep previews uncached.',
+    );
+  if (selected.includes("crm"))
+    tips.push(
+      "For HTML forms, redirect to a separate /contact/sent page to avoid reading searchParams during prerendering.",
+    );
+  return tips;
+}
+
 export function example(selected: readonly Product[], independent: boolean) {
   const owner = selected[0]!;
   const commands = ["npm install @7ovr/core " + selected.map((p) => "@7ovr/" + p).join(" ")];
@@ -341,6 +354,7 @@ export function example(selected: readonly Product[], independent: boolean) {
   return [
     "Set SITE_URL and DATABASE_URL first. Store each password hash and one BETTER_AUTH_SECRET in .env.local.",
     ...commands,
+    ...nextGuidance(selected),
     "",
     "Server module (TypeScript)",
     ...imports,

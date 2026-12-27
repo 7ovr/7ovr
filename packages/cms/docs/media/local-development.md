@@ -22,9 +22,12 @@ The old `readLocalMedia(id)` helper only serves published local images. Update y
 
 ## Responsive images
 
+For published pages with Cache Components, cache the cover markup as shown below. Keep draft previews and the image route uncached. Without Cache Components, omit `"use cache"` and the `cacheLife` import and call.
+
 Use the `srcSet` from `cms.media()` and set `sizes` to match your layout. This example caps the displayed width at 768 pixels. An older image without variants uses the original URL. Let the browser load below-the-fold images lazily. Pass `priority` for the main image visible on first paint.
 
 ```tsx
+import { cacheLife } from "next/cache";
 import type { ImageValue } from "@7ovr/cms";
 import { cms } from "@/lib/cms";
 
@@ -35,6 +38,8 @@ export async function Cover({
   image?: ImageValue;
   priority?: boolean;
 }) {
+  "use cache";
+  cacheLife("max");
   if (!image) return null;
   const [media] = await cms.media([image.id]);
   if (!media) return null;

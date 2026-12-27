@@ -55,10 +55,18 @@ Create `src/app/api/contact/route.ts`.
 ```ts
 import { crm } from "@/lib/crm";
 
-export const POST = crm.submit("contact", { successPath: "/contact?sent=1" });
+export const POST = crm.submit("contact", { successPath: "/contact/sent" });
 ```
 
-Post `email` and `message` to `/api/contact`. A successful HTML submission redirects to `/contact?sent=1`. The [Next.js Guide](https://unpkg.com/@7ovr/crm/dist/docs/routing/next-integration.html) includes the contact page, sign-in routes and inbox.
+Create `src/app/contact/sent/page.tsx` for the confirmation. Both pages work with Cache Components and partial prefetching without reading `searchParams`.
+
+```tsx
+export default function Sent() {
+  return <h1>Thanks for your message</h1>;
+}
+```
+
+Post `email` and `message` to `/api/contact`. A successful HTML submission redirects to `/contact/sent`. The [Next.js Guide](https://unpkg.com/@7ovr/crm/dist/docs/routing/next-integration.html) includes the contact page, sign-in routes and inbox.
 
 ## Owner Email Alerts
 
