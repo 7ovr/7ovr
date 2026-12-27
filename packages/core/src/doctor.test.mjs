@@ -65,9 +65,15 @@ test("doctor resolves product dependencies, rejects bad flags and never connects
     );
   }
   assert.equal(run().status, 0);
+  writeFileSync(join(cwd, "next.config.ts"), 'throw new Error("Do not execute the host config")');
+  const next = run();
+  assert.equal(next.status, 0);
+  assert.match(next.stdout, /Cache Components/);
+  assert.doesNotMatch(next.stdout, /contact\/sent/);
   writeFileSync(join(cwd, "package.json"), JSON.stringify({ dependencies: { "@7ovr/crm": "1" } }));
   const subset = run("crm");
   assert.match(subset.stdout, /with crm sign-in/);
+  assert.match(subset.stdout, /contact\/sent/);
   assert.doesNotMatch(subset.stdout, /cms/);
   assert.equal(run("cms", "--unknown").status, 2);
   assert.equal(run("cms", "--site", "missing.json").status, 2);

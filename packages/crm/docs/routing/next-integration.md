@@ -70,19 +70,15 @@ Create `src/app/api/contact/route.ts`.
 ```ts
 import { crm } from "@/lib/crm";
 
-export const POST = crm.submit("contact", { successPath: "/contact?sent=1" });
+export const POST = crm.submit("contact", { successPath: "/contact/sent" });
 ```
 
-Create `src/app/contact/page.tsx`. This form works without client JavaScript. The handler redirects back to the page after a successful POST. The hidden spam trap should stay empty.
+Create `src/app/contact/page.tsx`. This form works without client JavaScript. The handler redirects to `/contact/sent` after a successful POST. The hidden spam trap should stay empty.
 
 ```tsx
 import { forms } from "@/lib/forms";
 
-type Props = { searchParams: Promise<{ sent?: string }> };
-
-export default async function ContactPage({ searchParams }: Props) {
-  if ((await searchParams).sent === "1") return <h1>Thanks for your message</h1>;
-
+export default function ContactPage() {
   const { email, message } = forms.contact.fields;
   return (
     <form action="/api/contact" method="post">
@@ -98,6 +94,14 @@ export default async function ContactPage({ searchParams }: Props) {
       <button type="submit">Send message</button>
     </form>
   );
+}
+```
+
+Create `src/app/contact/sent/page.tsx` for the confirmation. Both pages work with Cache Components and partial prefetching without reading `searchParams`.
+
+```tsx
+export default function Sent() {
+  return <h1>Thanks for your message</h1>;
 }
 ```
 

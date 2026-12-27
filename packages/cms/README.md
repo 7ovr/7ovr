@@ -51,25 +51,35 @@ export const cms = createCms({
 
 Serve public pages from `src/app/[[...cmsPath]]/page.tsx`. If the site has `src/app/page.tsx`, move its UI into this route and delete it so only one route handles `/`.
 
+Check `next.config.ts` first. The route below uses Cache Components on Next.js 16.5. Keep `cacheComponents: true` and `partialPrefetching: true` if your starter sets them. **Without Cache Components**, omit the `instant` export, `"use cache"`, and the `cacheLife` import and call. The rest of the route stays the same.
+
 ```tsx
+import { cacheLife } from "next/cache";
 import { cms } from "@/lib/cms";
 
 type Props = PageProps<"/[[...cmsPath]]">;
 
-export const generateStaticParams = cms.staticParams;
+export const instant = false;
+export const generateStaticParams = cms.optionalCatchAllParams;
+
+async function home(params: Awaited<Props["params"]>) {
+  "use cache";
+  cacheLife("max");
+  return cms.read(params, "pages", "home");
+}
 
 export async function generateMetadata({ params }: Props) {
-  const { content, alternates } = await cms.read(params, "pages", "home");
+  const { content, alternates } = await home(await params);
   return { title: content.seoTitle?.trim() || content.title, alternates };
 }
 
 export default async function Page({ params }: Props) {
-  const { content } = await cms.read(params, "pages", "home");
+  const { content } = await home(await params);
   return <h1>{content.title}</h1>;
 }
 ```
 
-The route returns 404 until a translation is published. For redirects, a sitemap, and the editor, follow the [Next.js Integration Guide](https://unpkg.com/@7ovr/cms/dist/docs/routing/next-integration.html). English then serves at `/` and Polish at `/pl`.
+The route shows the not-found page until a translation is published. For redirects, a sitemap, and the editor, follow the [Next.js Integration Guide](https://unpkg.com/@7ovr/cms/dist/docs/routing/next-integration.html). English then serves at `/` and Polish at `/pl`.
 
 ## Reuse typed fields
 

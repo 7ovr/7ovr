@@ -41,6 +41,8 @@ npx --no-install 7ovr doctor cms crm analytics --database --site site.json
 
 `example` prints installation commands and TypeScript wiring for the selected products. It writes no files. For diagnostics, even if you request a subset, the first product declared by the current application in the order CMS, CRM, Analytics owns sign-in. Use `--independent` for separate passwords and session tables. The products still share one `BETTER_AUTH_SECRET` in this setup.
 
+When a Next.js configuration file is present, `doctor` prints routing tips for the selected CMS and CRM packages. It does not execute the configuration or infer which flags are active.
+
 `doctor` checks selected packages or detects products listed in the application manifest, checks exact Core and UI dependency versions and installed Next.js and React peers, and validates standard server settings. Environment variables take precedence over `.env.local` and `.env`. It reads literal values and skips custom server overrides. The command displays setting names without printing values. Exit codes are 0 for success, 1 for failed checks and 2 for usage or unreadable input.
 
 With `--database` it opens a read-only transaction, checks migration names and completion markers against each installed product’s manifest, then rolls back. It never applies migrations. With a CMS site file it also checks whether the proposed configuration changes persisted public paths. If paths differ, inspect the plan with `cms-routes <config-file>` using the application’s CMS configuration module. Analytics checks include retention, consent duration and version, storage budget and time zone. The migration commands remain authoritative for checksums and indexes. Without this option it makes no database connection.
