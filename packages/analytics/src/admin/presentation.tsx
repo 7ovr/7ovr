@@ -39,3 +39,36 @@ export function formatBytes(bytes: number, lang: string) {
     ) + " MB"
   );
 }
+
+export function periodLabel({ from, to }: { from: string; to: string }, lang: string) {
+  const formatter = cached(
+    dayFormats,
+    lang + "period",
+    () => new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeZone: "UTC" }),
+  );
+  return formatter.formatRange(new Date(from + "T00:00:00Z"), new Date(to + "T00:00:00Z"));
+}
+
+export function formatChange(current: number, previous: number, lang: string) {
+  const difference = current - previous;
+  const signed = cached(
+    numberFormats,
+    lang + "signed",
+    () => new Intl.NumberFormat(lang, { signDisplay: "exceptZero" }),
+  );
+  const absolute = signed.format(difference);
+  if (!previous) return absolute;
+  const ratio = difference / previous;
+  const small = difference !== 0 && Math.abs(ratio) < 0.001;
+  const percent = cached(
+    numberFormats,
+    lang + (small ? "small-percent" : "percent"),
+    () =>
+      new Intl.NumberFormat(lang, {
+        style: "percent",
+        signDisplay: "exceptZero",
+        ...(small ? { maximumSignificantDigits: 1 } : { maximumFractionDigits: 1 }),
+      }),
+  );
+  return absolute + " (" + percent.format(ratio) + ")";
+}

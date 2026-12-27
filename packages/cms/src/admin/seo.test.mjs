@@ -85,3 +85,14 @@ function snippetInput() {
     seoDescription: "",
   };
 }
+
+test("snippet limits and length meters count Unicode code points consistently", () => {
+  for (const guide of Object.values(lengthGuides)) {
+    const exact = "a".repeat(guide.max - 2) + "😀b";
+    assert.equal(lengthVerdict(exact, guide), "good");
+    assert.equal(truncateSnippet(exact, guide.max), exact);
+    const cut = truncateSnippet(exact + "more", guide.max);
+    assert.equal(cut, "a".repeat(guide.max - 2) + "😀…");
+    assert.equal(cut.isWellFormed(), true);
+  }
+});

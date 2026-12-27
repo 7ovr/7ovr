@@ -5,6 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Admin, AnalyticsLink } from "@7ovr/analytics/admin";
 import { AdminProvider } from "@7ovr/ui/provider";
 import {
+  exportParams,
+  endingYesterday,
   initial,
   loadReport,
   loadReportOrDefault,
@@ -15,7 +17,7 @@ import {
   viewUrl,
   visiblePaths,
 } from "../../dist/admin/client.js";
-import { TrafficChart, linePath, niceMaximum } from "../../dist/admin/chart.js";
+import { TrafficChart, DailyTable, trafficDays } from "../../dist/admin/chart.js";
 
 test("the dashboard opens with a branded, localized loading state", () => {
   const markup = renderToStaticMarkup(
@@ -137,49 +139,74 @@ test("small path lists sort and page locally", () => {
   assert.equal(visiblePaths(partial, { ...initial, page: 2 }).length, 1);
 });
 
-test("the chart draws two labelled series with a table view", () => {
-  assert.equal(niceMaximum(0), 4);
-  assert.equal(niceMaximum(37), 40);
-  assert.equal(niceMaximum(1234), 2000);
-  assert.equal(linePath([0, 4], 4), "M0.00 300.00L1000.00 0.00");
+test("traffic displays range uniques without adding the daily counts and defers the chart and table", () => {
   const days = [
-    { day: "2026-01-01", visitors: 1, views: 3 },
-    { day: "2026-01-02", visitors: 0, views: 0 },
+    { day: "2026-01-01", visitors: 3, views: 7 },
+    { day: "2026-01-02", visitors: 2, views: 4 },
   ];
   const markup = renderToStaticMarkup(
-    element(AdminProvider, { lang: "pl" }, element(TrafficChart, { days })),
+    element(
+      AdminProvider,
+      { lang: "pl" },
+      element(TrafficChart, {
+        days,
+        gaps: [],
+        today: "2026-01-03",
+        range: { from: "2026-01-01", to: "2026-01-02", clamped: false, preset: null },
+        totals: { visitors: 4, views: 11 },
+      }),
+    ),
   );
   assert.match(markup, /Unikalni odwiedzający/);
   assert.match(markup, /Wyświetlenia stron/);
-  assert.match(markup, /<table/);
-  assert.match(markup, /stroke-dasharray="6 5"/);
-  assert.equal((markup.match(/<tr/g) ?? []).length, 3);
+  assert.match(markup, /<dd[^>]*>4<\/dd>/);
+  assert.match(markup, /<dd[^>]*>11<\/dd>/);
+  assert.match(markup, /Tabela/);
+  assert.doesNotMatch(markup, /<table/);
 });
 
-test("a single day chart draws visible levels and shows its values", () => {
-  assert.equal(linePath([2], 4), "M0.00 150.00L1000.00 150.00");
+test("the accessible daily table shows zero and single-day values", () => {
   const markup = renderToStaticMarkup(
     element(
       AdminProvider,
       { lang: "en" },
-      element(TrafficChart, { days: [{ day: "2026-01-01", visitors: 3, views: 7 }] }),
+      element(DailyTable, {
+        days: [{ day: "2026-01-01", visitors: 0, views: 0 }],
+      }),
     ),
   );
-  assert.match(markup, /aria-live="polite" class="pointer-events-none absolute/);
-  assert.match(markup, /<strong[^>]*>3<\/strong>/);
-  assert.match(markup, /<strong[^>]*>7<\/strong>/);
-  assert.equal((markup.match(/rounded-full ring-2/g) ?? []).length, 2);
+  assert.match(markup, /Daily traffic/);
+  assert.match(markup, /Unique visitors/);
+  assert.equal((markup.match(/>0<\/span>/g) ?? []).length, 2);
+  assert.doesNotMatch(markup, /NaN|Infinity|Next page/);
 });
 
-test("the analytics link joins shared admin sidebars", () => {
+test("daily reports start with the latest five days and scale bars to the entire range", () => {
+  const days = Array.from({ length: 6 }, (_, index) => ({
+    day: `2026-01-0${index + 1}`,
+    visitors: index ? 1 : 4,
+    views: index ? 4 : 8,
+  }));
+  const markup = renderToStaticMarkup(
+    element(AdminProvider, { lang: "pl" }, element(DailyTable, { days })),
+  );
+  assert.deepEqual(
+    [...markup.matchAll(/dateTime="([^"]+)"/gi)].map((m) => m[1]),
+    days
+      .slice(1)
+      .reverse()
+      .map((row) => row.day),
+  );
+  assert.match(markup, /aria-sort="descending"/);
+  assert.match(markup, /width:25%/);
+  assert.match(markup, /width:50%/);
+  assert.match(markup, /1–5 z 6 dni/);
+  assert.match(markup, /Następna strona/);
+});
+
+test("the analytics link uses the configured workspace base", () => {
   const markup = renderToStaticMarkup(element(AnalyticsLink, { basePath: "/studio" }));
   assert.match(markup, /href="\/studio\/analytics"/);
-  assert.match(markup, />Analytics</);
-  assert.doesNotMatch(markup, /aria-current/);
-  assert.match(
-    renderToStaticMarkup(element(AnalyticsLink, { current: true })),
-    /aria-current="page"/,
-  );
 });
 
 test("a stale bookmarked range falls back to the default range once", async (t) => {
@@ -230,4 +257,132 @@ test("a stale bookmarked range falls back to the default range once", async (t) 
   await assert.rejects(loadReportOrDefault(stale), { status: 400 });
   await assert.rejects(loadReportOrDefault(initial), { status: 400 });
   assert.equal(fetch.mock.callCount(), 9);
+});
+
+test("daily reports distinguish a partial day from measured zero and preserve every cause", () => {
+  const days = [
+    { day: "2026-01-01", visitors: 0, views: 0 },
+    { day: "2026-01-02", visitors: 1, views: 3 },
+    { day: "2026-01-03", visitors: 0, views: 0 },
+  ];
+  const gaps = [
+    { day: days[1].day, reason: "storage" },
+    { day: days[1].day, reason: "overloaded" },
+    { day: days[2].day, reason: "unavailable" },
+  ];
+  const points = trafficDays(days, gaps, (_, pl) => pl);
+  assert.equal(points[0].gap, undefined);
+  assert.equal(points[1].views, 3);
+  assert.equal(points[1].gap, "Niepełne dane · limit miejsca, przeciążenie");
+  const markup = renderToStaticMarkup(
+    element(AdminProvider, { lang: "pl" }, element(DailyTable, { days: points })),
+  );
+  assert.equal((markup.match(/Niepełne dane/g) ?? []).length, 2);
+  assert.match(markup, /niedostępna baza danych/);
+});
+
+test("completed comparisons show absolute and percentage change unless the baseline is zero", () => {
+  const totals = { visitors: 120, views: 300 };
+  const day = "2026-03-14";
+  const comparison = {
+    status: "available",
+    from: "2026-03-01",
+    to: "2026-03-07",
+    totals: { visitors: 100, views: 300 },
+    gaps: [],
+  };
+  const render = (overrides = {}, lang = "en") =>
+    renderToStaticMarkup(
+      element(
+        AdminProvider,
+        { lang },
+        element(TrafficChart, {
+          days: [{ day, ...totals }],
+          totals,
+          today: "2026-03-15",
+          range: { from: "2026-03-08", to: day, clamped: false, preset: null },
+          comparison,
+          gaps: [],
+          ...overrides,
+        }),
+      ),
+    );
+  const complete = render();
+  assert.match(complete, /\+20 \(\+20%\)/);
+  assert.match(complete, /0 \(0%\)/);
+  assert.match(complete, /Previously 100/);
+  assert.match(complete, /Previous period/);
+  assert.match(render({}, "pl"), /Poprzednio 300/);
+  const zero = render({ comparison: { ...comparison, totals: { visitors: 0, views: 0 } } });
+  assert.match(zero, />\+120</);
+  assert.match(zero, /No percentage is shown/);
+  assert.doesNotMatch(complete, /Change hidden|No percentage/);
+  assert.match(render({ today: day }), /while today is in progress/);
+  assert.match(render({ range: { to: day, clamped: true } }), /range was shortened/);
+  assert.match(
+    render({ gaps: [{ day, reason: "storage" }] }, "pl"),
+    /dane z części dni są niepełne/,
+  );
+  assert.doesNotMatch(zero, /metric-change[^>]*>[^<]*%|NaN|Infinity/);
+  const tiny = render({
+    totals: { visitors: 10001, views: 9999 },
+    comparison: { ...comparison, totals: { visitors: 10000, views: 10000 } },
+  });
+  assert.match(tiny, /\+1 \(\+0\.01%\)/);
+  assert.match(tiny, /-1 \(-0\.01%\)/);
+  const decline = render({ totals: { visitors: 0, views: 0 } });
+  assert.match(decline, /-100 \(-100%\)/);
+  assert.doesNotMatch(decline, /Loading chart/);
+  for (const partial of [
+    { today: day },
+    { range: { to: day, clamped: true } },
+    { gaps: [{ day, reason: "storage" }] },
+    { comparison: { ...comparison, gaps: [{ day: comparison.from, reason: "unavailable" }] } },
+  ]) {
+    const markup = render(partial);
+    assert.match(markup, /Previously 100/);
+    assert.doesNotMatch(markup, /metric-change/);
+  }
+  assert.doesNotMatch(render({ comparison: undefined }), /Previously|metric-change/);
+});
+
+test("ending yesterday preserves the period length and sort, and resets pagination", () => {
+  const view = { ...initial, page: 2, sort: "path", direction: "asc" };
+  const today = "2024-03-01";
+  const data = { today, range: { from: "2024-02-24", to: today }, retainedFrom: "2024-02-23" };
+  assert.deepEqual(endingYesterday(view, data), {
+    ...view,
+    range: "custom",
+    from: "2024-02-23",
+    to: "2024-02-29",
+    page: 1,
+  });
+  assert.equal(endingYesterday(view, { ...data, retainedFrom: data.range.from }), null);
+  assert.equal(endingYesterday(view, { ...data, today: "2024-03-02" }), null);
+  assert.equal(
+    endingYesterday(view, { ...data, range: { from: today, to: today } }).range,
+    "yesterday",
+  );
+});
+
+test("dashboard links sanitize page filters", () => {
+  assert.equal(readLocation(new URL("https://e.test/?filter=a%09b")).filter, undefined);
+  assert.equal(readLocation(new URL("https://e.test/?filter=%20offer%20")).filter, "offer");
+});
+
+test("export requests preserve custom bounds and resolve presets against the displayed day", () => {
+  const preset = exportParams(
+    { ...initial, range: "365d", page: 3, filter: "/info" },
+    "2026-12-24",
+  );
+  assert.equal(preset.get("from"), "2025-12-25");
+  assert.equal(preset.get("to"), "2026-12-24");
+  assert.equal(preset.get("page"), "1");
+  assert.equal(preset.get("filter"), "/info");
+  const custom = exportParams(
+    { ...initial, range: "custom", from: "2026-01-01", to: "2026-03-01" },
+    "2026-12-24",
+  );
+  assert.equal(custom.get("from"), "2026-01-01");
+  assert.equal(custom.get("to"), "2026-03-01");
 });

@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   CircleAlertIcon,
   LanguagesIcon,
@@ -31,6 +31,8 @@ import { Input } from "@/components/input";
 const polish = {
   "Account settings": "Ustawienia konta",
   "Sign out": "Wyloguj się",
+  "Save your edits in all CMS tabs before signing out. Signing out discards unsaved edits and recovery copies.":
+    "Przed wylogowaniem zapisz zmiany we wszystkich kartach CMS. Wylogowanie usuwa niezapisane zmiany i kopie do odzyskania.",
   "Interface language": "Język panelu",
   English: "Angielski",
   Polish: "Polski",
@@ -42,6 +44,12 @@ const polish = {
   "Enter the editor password for this site.": "Wpisz hasło redaktora tej witryny.",
   Password: "Hasło",
   "Password is required.": "Hasło jest wymagane.",
+  "Your session ended. Sign in again to continue.":
+    "Sesja zakończyła się. Zaloguj się ponownie, aby kontynuować.",
+  "Could not start a session. Check that cookies are allowed.":
+    "Nie udało się rozpocząć sesji. Sprawdź, czy przeglądarka zezwala na pliki cookie.",
+  "Incorrect password.": "Nieprawidłowe hasło.",
+  "Password required": "Wpisz hasło",
   "Sign-in failed": "Nie udało się zalogować",
 };
 function useAccountCopy() {
@@ -55,6 +63,8 @@ export function SignIn({
   maxLength,
   changeInterfaceLanguage,
   error,
+  expired = false,
+  failure,
   busy,
   onSubmit,
 }: {
@@ -63,13 +73,25 @@ export function SignIn({
   maxLength?: number;
   changeInterfaceLanguage: (value: AdminLanguage) => void;
   error: string;
+  expired?: boolean;
+  failure?: "password" | "session" | undefined;
   busy: boolean;
   onSubmit: (password: string) => void;
 }) {
   const t = useAccountCopy();
   const [passwordMissing, setPasswordMissing] = useState(false);
   const [edited, setEdited] = useState(false);
-  const message = passwordMissing ? t("Password is required.") : edited ? "" : error;
+  const message = passwordMissing
+    ? t("Password is required.")
+    : edited
+      ? ""
+      : failure === "password"
+        ? t("Incorrect password.")
+        : failure === "session"
+          ? t("Could not start a session. Check that cookies are allowed.")
+          : error;
+  const invalid = passwordMissing || (failure === "password" && !!message);
+  const showExpiry = expired && !message && !busy;
   return (
     <AdminRoot className="flex min-h-dvh items-center justify-center bg-background p-6 max-md:ps-[max(1.25rem,env(safe-area-inset-left))] max-md:pe-[max(1.25rem,env(safe-area-inset-right))] max-md:pt-[max(1rem,env(safe-area-inset-top))] max-md:pb-[max(1rem,env(safe-area-inset-bottom))] font-sans text-foreground antialiased">
       <div className="flex w-full max-w-[22rem] flex-col items-stretch gap-5">
@@ -92,9 +114,19 @@ export function SignIn({
                 {message ? (
                   <Alert variant="destructive" id={passwordId + "-error"}>
                     <CircleAlertIcon aria-hidden="true" />
-                    <AlertTitle>{t("Sign-in failed")}</AlertTitle>
+                    <AlertTitle>
+                      {passwordMissing ? t("Password required") : t("Sign-in failed")}
+                    </AlertTitle>
                     <AlertDescription className="min-w-0 wrap-anywhere">{message}</AlertDescription>
                   </Alert>
+                ) : showExpiry ? (
+                  <p
+                    id={passwordId + "-notice"}
+                    role="status"
+                    className="text-sm text-muted-foreground"
+                  >
+                    {t("Your session ended. Sign in again to continue.")}
+                  </p>
                 ) : (
                   <p className="text-sm text-muted-foreground">
                     {t("Enter the editor password for this site.")}
@@ -102,7 +134,7 @@ export function SignIn({
                 )}
               </div>
             </header>
-            <Field data-invalid={message ? true : undefined}>
+            <Field data-invalid={invalid || undefined}>
               <FieldLabel htmlFor={passwordId}>{t("Password")}</FieldLabel>
               <Input
                 id={passwordId}
@@ -111,8 +143,10 @@ export function SignIn({
                 type="password"
                 autoComplete="current-password"
                 enterKeyHint="go"
-                aria-invalid={message ? true : undefined}
-                aria-describedby={message ? passwordId + "-error" : undefined}
+                aria-invalid={invalid || undefined}
+                aria-describedby={
+                  message ? passwordId + "-error" : showExpiry ? passwordId + "-notice" : undefined
+                }
                 onInvalid={(event) => {
                   event.preventDefault();
                   setPasswordMissing(true);
@@ -144,12 +178,15 @@ export function AccountMenu({
   changeInterfaceLanguage,
   busy,
   onSignOut,
+  cmsSession = false,
 }: {
+  cmsSession?: boolean;
   changeInterfaceLanguage: (value: AdminLanguage) => void;
   busy: boolean;
   onSignOut: () => void;
 }) {
   const t = useAccountCopy();
+  const warningId = useId();
   return (
     <Popover>
       <PopoverTrigger
@@ -170,7 +207,15 @@ export function AccountMenu({
       >
         <Preferences onChange={changeInterfaceLanguage} />
         <Separator />
+        {cmsSession && (
+          <p id={warningId} className="text-sm text-muted-foreground">
+            {t(
+              "Save your edits in all CMS tabs before signing out. Signing out discards unsaved edits and recovery copies.",
+            )}
+          </p>
+        )}
         <Button
+          aria-describedby={cmsSession ? warningId : undefined}
           variant="destructive"
           size="sm"
           className="border-destructive/50"

@@ -1,12 +1,15 @@
 {
   "name": "@7ovr/core",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Shared server-side authentication, request guards and PostgreSQL utilities for 7Ovr.",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/7ovr/7ovr.git",
     "directory": "packages/core"
+  },
+  "bin": {
+    "7ovr": "./dist/doctor-cli.js"
   },
   "files": [
     "dist",
@@ -49,6 +52,7 @@
     "@types/pg": "^8.23.1",
     "better-auth": "^1.7.28",
     "pg": "^8.23.1",
+    "semver": "7.8.6",
     "zod": "^4.6.7"
   },
   "devDependencies": {

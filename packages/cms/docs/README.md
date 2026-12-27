@@ -19,6 +19,7 @@ Start with the [Next.js integration guide](routing/next-integration.md) to take 
 
 - [Manage editor access](auth/editor-access.md) and rotate the password.
 - [Upgrade the CMS](operations/upgrade.md) and [check route changes](routing/configuration-changes.md).
+- [Review unused uploads](media/image-uploads.md#clean-up-unused-uploads) before deleting selected images.
 - [Back up and restore](operations/backup-and-restore.md) the site and [retain images from earlier versions](media/history-retention.md).
 
 ## Connect the Admin

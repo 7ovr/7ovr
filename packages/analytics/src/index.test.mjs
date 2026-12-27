@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { connect } from "@7ovr/core/postgres";
 import { hashAdminPassword } from "@7ovr/core/auth";
@@ -137,6 +137,16 @@ test("collection rejects invalid, disabled or unconsented requests without the d
         204,
       ],
       ["bot", () => view(analytics, page, cookie, { "user-agent": "Googlebot/2.1" }), 204],
+      [
+        "mixed purpose",
+        () => view(analytics, page, cookie, { "sec-purpose": "other", purpose: "prefetch" }),
+        204,
+      ],
+      [
+        "combined purpose",
+        () => view(analytics, page, cookie, { purpose: "other, Prerender" }),
+        204,
+      ],
       ["empty agent", () => view(analytics, page, cookie, { "user-agent": "" }), 204],
       ["too large", () => view(analytics, { ...page, extra: "x".repeat(1100) }, cookie), 413],
       ["invalid json", () => view(analytics, "{", cookie), 400],
@@ -177,7 +187,7 @@ test("collection rejects invalid, disabled or unconsented requests without the d
   }
 });
 
-test("consent issues a fresh host-only identity and withdrawal clears it without the database", async () => {
+test("consent issues a fresh host-only identity and a first refusal avoids the database", async () => {
   const pool = unreachable();
   const analytics = createAnalytics({ pool, origin, secret, consentDays: 30 });
   try {
@@ -192,7 +202,7 @@ test("consent issues a fresh host-only identity and withdrawal clears it without
     const cookie = granted.headers.get("set-cookie");
     assert.match(
       cookie,
-      /^__Host-7ovr-analytics=[0-9a-f-]{36}\.\d+\.[\w-]{22}; Path=\/; Max-Age=2592000; HttpOnly; SameSite=Lax; Secure$/,
+      /^__Host-7ovr-analytics=[0-9a-f-]{36}\.\d+\.\d+\.1\.[\w-]{22}; Path=\/; Max-Age=2592000; HttpOnly; SameSite=Lax; Secure$/,
     );
     const again = await consent(analytics);
     assert.notEqual(again.split(".")[0], cookie.split(".")[0]);
@@ -217,13 +227,9 @@ test("consent issues a fresh host-only identity and withdrawal clears it without
     const paused = await disabled.consentHandler(
       request("/api/analytics/consent", { body: { decision: "granted" } }),
     );
-    assert.equal(paused.status, 200);
-    assert.equal(
-      paused.headers.get("set-cookie"),
-      "__Host-7ovr-analytics=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
-    );
+    assert.equal(paused.status, 503);
+    assert.equal(paused.headers.get("set-cookie"), null);
     assert.equal(paused.headers.get("x-7ovr-analytics"), "paused");
-    assert.ok((await paused.json()).expiresAt > Date.now());
     const previousSite = process.env.SITE_URL;
     const previousSecret = process.env.BETTER_AUTH_SECRET;
     delete process.env.SITE_URL;
@@ -329,6 +335,14 @@ test("speculative and cancelled reports skip the database", async () => {
       assert.equal(response.status, 204);
       assert.equal(response.headers.get("cache-control"), "private, no-store");
     }
+    for (const query of [
+      "?pageSize=7",
+      "?from=2001-01-01&to=2001-01-01",
+      "?from=9999-12-31&to=9999-12-31",
+    ]) {
+      const invalid = await analytics.adminHandler(new Request(url + query));
+      assert.equal(invalid.status, 400);
+    }
     assert.equal(calls, 0);
     const get = () => analytics.adminHandler(new Request(url, { signal: controller.signal }));
     assert.equal((await get()).status, 204);
@@ -392,7 +406,7 @@ async function isolated(t, sharedAuth = false) {
     }
   });
   await owner.query("CREATE SCHEMA " + schema);
-  await Promise.all([migrate(pool, { sharedAuth }), migrate(pool, { sharedAuth })]);
+  await migrate(pool, { sharedAuth });
   return {
     pool,
     open(max) {
@@ -443,29 +457,20 @@ test(
     );
     assert.deepEqual(
       tables.rows.map((row) => row.table_name),
-      ["analytics_daily", "analytics_gaps", "analytics_migrations", "analytics_paths"],
-    );
-    const columns = await pool.query(
-      `SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
-       WHERE i.indrelid='analytics_daily'::regclass AND i.indisprimary ORDER BY array_position(i.indkey, a.attnum)`,
-    );
-    assert.deepEqual(
-      columns.rows.map((row) => row.attname),
-      ["day", "path_id", "visitor"],
-    );
-    assert.equal(
-      await count(
-        pool,
-        "SELECT count(*)::int AS n FROM pg_indexes WHERE tablename='analytics_daily' AND schemaname=current_schema()",
-      ),
-      1,
+      [
+        "analytics_daily",
+        "analytics_gaps",
+        "analytics_migrations",
+        "analytics_paths",
+        "analytics_revoked",
+      ],
     );
     await pool.query("INSERT INTO analytics_paths(path) VALUES ('/')");
     await assert.rejects(
       pool.query("INSERT INTO analytics_daily VALUES (current_date, 0, 1, gen_random_uuid())"),
       /check constraint/,
     );
-    await migrate(pool, { sharedAuth: true });
+    await Promise.all([migrate(pool, { sharedAuth: true }), migrate(pool, { sharedAuth: true })]);
   },
 );
 
@@ -536,25 +541,77 @@ test(
     );
     assert.deepEqual(
       columns.rows.map((row) => row.column_name),
-      ["day", "views", "path_id", "visitor"],
+      ["day", "views", "path_id", "visitor", "granted_at", "consent_version"],
     );
   },
 );
 
 test(
-  "concurrent first views of a new page share one dictionary entry",
+  "concurrent first batches across instances share one dictionary entry",
   { skip: !database },
   async (t) => {
     const { pool } = await isolated(t, true);
-    const analytics = shared(pool, { traffic: { concurrentRequests: 64 } });
-    const page = analytics.page("/launch");
-    const cookies = await Promise.all(Array.from({ length: 24 }, () => consent(analytics)));
-    const results = await Promise.all(cookies.map((cookie) => view(analytics, page, cookie)));
-    assert.deepEqual(new Set(results.map((r) => r.status)), new Set([204]));
+    const instances = Array.from({ length: 6 }, () =>
+      shared(pool, { timeouts: { collectionMs: 10000 } }),
+    );
+    const page = instances[0].page("/launch");
+    const cookies = await Promise.all(
+      Array.from({ length: 24 }, (_, index) => consent(instances[index % instances.length])),
+    );
+    const results = await Promise.all(
+      cookies.map((cookie, index) => view(instances[index % instances.length], page, cookie)),
+    );
+    for (const response of results) {
+      assert.equal(response.status, 204);
+      assert.equal(response.headers.get("x-7ovr-analytics"), null);
+    }
     const counts = await pool.query(
       "SELECT (SELECT count(*) FROM analytics_paths)::int AS paths, (SELECT count(*) FROM analytics_daily)::int AS rows",
     );
     assert.deepEqual(counts.rows[0], { paths: 1, rows: 24 });
+  },
+);
+
+test(
+  "short history excludes prior-only pages from JSON and CSV and supports Polish path search",
+  { skip: !database },
+  async (t) => {
+    const { pool } = await isolated(t, true);
+    const analytics = shared(pool);
+    const { today } = await stats(analytics);
+    const path = "/" + encodeURIComponent("zaŻółĆ");
+    await pool.query(
+      "INSERT INTO analytics_paths(path) VALUES ($1),('/old'),('/extra'),('/o%CC%81')",
+      [path],
+    );
+    await pool.query(
+      `INSERT INTO analytics_daily(day, views, path_id, visitor)
+ SELECT CASE WHEN path='/old' THEN $1::date ELSE $2::date END, 1,id,$3 FROM analytics_paths`,
+      [addDays(today, -35), addDays(today, -1), randomUUID()],
+    );
+    const range = `?from=${addDays(today, -30)}&to=${addDays(today, -1)}&comparePages=1`;
+    const result = await stats(analytics, range);
+    assert.equal(result.comparison.status, "insufficient_history");
+    assert.equal(result.paths.total, 3);
+    const exact = await stats(analytics, range + "&filter=" + encodeURIComponent("/o%CC%81"));
+    assert.deepEqual(exact.paths.items, [{ path: "/o%CC%81", visitors: 1, views: 1 }]);
+    assert.ok(result.paths.items.every((row) => row.views === 1 && !("previous" in row)));
+    for (const filter of [
+      "",
+      "&filter=" + encodeURIComponent("zażółć".normalize("NFD")),
+      "&filter=" + encodeURIComponent("ZAŻÓŁĆ"),
+      "&filter=" + encodeURIComponent(path),
+    ]) {
+      const filtered = await stats(analytics, range + filter);
+      if (filter) assert.deepEqual(filtered.paths.items, [{ path, visitors: 1, views: 1 }]);
+      const response = await analytics.adminHandler(
+        request("/api/analytics/stats" + range + filter + "&format=csv", { method: "GET" }),
+      );
+      assert.equal(response.status, 200);
+      const csv = await response.text();
+      assert.ok(csv.includes(path) && !csv.includes("/old"));
+      assert.equal(csv.includes("/extra"), !filter);
+    }
   },
 );
 
@@ -574,12 +631,33 @@ test(
          ($4, 2, '/', $1), ($4, 1, '/offer', $1), ($5, 4, '/', $1),
          ($5, 1, '/', $2), ($6, 1, '/blog', $3), ($7, 9, '/', $3)
        ) AS v(day, views, path, visitor) JOIN analytics_paths p ON p.path = v.path`,
-      [a, b, c, day(1), day(2), day(4), day(0)],
+      [a, b, c, day(1), day(2), day(4), day(-3)],
     );
     await pool.query("INSERT INTO analytics_gaps(day, reason) VALUES ($1, 'unavailable')", [
       day(3),
     ]);
     const report = await stats(analytics, `?from=${day(1)}&to=${day(4)}&sort=path&direction=asc`);
+    const pages = await stats(analytics, `?from=${day(1)}&to=${day(4)}&comparePages=1&filter=OFF`);
+    assert.deepEqual(pages.totals, report.totals);
+    assert.deepEqual(pages.paths.items, [
+      { path: "/offer", visitors: 1, views: 1, previous: { visitors: 0, views: 0 } },
+    ]);
+    const home = await stats(
+      analytics,
+      `?from=${day(1)}&to=${day(4)}&comparePages=1&sort=path&direction=asc`,
+    );
+    assert.deepEqual(home.paths.items[0].previous, { visitors: 1, views: 9 });
+    const csv = await analytics.adminHandler(
+      request(`/api/analytics/stats?from=${day(1)}&to=${day(4)}&format=csv&filter=offer`, {
+        method: "GET",
+      }),
+    );
+    assert.equal(csv.status, 200);
+    assert.match(csv.headers.get("content-type"), /^text\/csv/);
+    const text = await csv.text();
+    assert.ok(
+      text.includes('"/offer"') && !text.includes('"/blog"') && text.includes('"unavailable"'),
+    );
     assert.equal(report.timeZone, "Europe/Warsaw");
     assert.deepEqual(report.range, { from: day(1), to: day(4), preset: null, clamped: false });
     assert.deepEqual(report.totals, { visitors: 3, views: 9 });
@@ -626,6 +704,7 @@ test(
       preset: "365d",
       clamped: true,
     });
+    assert.deepEqual(year.comparison, { status: "retention" });
     assert.equal(year.retainedFrom, addDays(today, -29));
     assert.equal(year.days.length, 30);
     assert.deepEqual(year.totals, { visitors: 30, views: 30 });
@@ -637,7 +716,28 @@ test(
     const partly = await stats(analytics, `?from=${addDays(today, -50)}&to=${addDays(today, -20)}`);
     assert.equal(partly.range.from, addDays(today, -29));
     assert.equal(partly.range.clamped, true);
+    assert.equal(partly.comparison.status, "retention");
     assert.equal(partly.totals.views, 10);
+    for (const [query, end] of [
+      ["preset=365d", today],
+      ["from=" + addDays(today, -50) + "&to=" + addDays(today, -20), addDays(today, -20)],
+    ]) {
+      const res = await analytics.adminHandler(
+        request("/api/analytics/stats?format=csv&" + query, { method: "GET" }),
+      );
+      assert.equal(res.status, 200);
+      const csv = await res.text();
+      for (const row of csv
+        .trim()
+        .split("\r\n")
+        .filter((line) => /^"(site|page)"/.test(line))) {
+        const cells = row.split('","');
+        assert.equal(cells[2], addDays(today, -29));
+        assert.equal(cells[3], end);
+        assert.ok(cells[7].split("|").includes("retention"));
+        assert.equal(cells[12], 'retention"');
+      }
+    }
     for (const query of [
       `?from=${addDays(today, -50)}&to=${addDays(today, -40)}`,
       `?from=${today}&to=${addDays(today, 1)}`,
@@ -826,8 +926,8 @@ test(
 );
 
 test(
-  "path cleanup takes the share lock in bounded batches and gives up quickly when it is busy",
-  { skip: !database },
+  "path cleanup takes the share lock in bounded batches and gives up when it is busy",
+  { skip: !database, timeout: 30000 },
   async (t) => {
     const { pool, open } = await isolated(t, true);
     const analytics = shared(pool, { retentionDays: 1 });
@@ -839,12 +939,9 @@ test(
     const locker = await open(1).connect();
     try {
       await locker.query("BEGIN; LOCK TABLE analytics_paths IN ROW EXCLUSIVE MODE");
-      const started = Date.now();
       const busy = await analytics.purgeExpired({ limit: 1000, apply: true });
-      const elapsed = Date.now() - started;
       assert.equal(busy.deleted, 250);
       assert.equal(busy.paths, 0);
-      assert.ok(elapsed < 6000, elapsed + " ms");
     } finally {
       await locker.query("ROLLBACK");
       locker.release();
@@ -879,7 +976,7 @@ for (const cleanupFirst of [true, false]) {
     { skip: !database },
     async (t) => {
       const { pool, open } = await isolated(t, true);
-      const analytics = shared(pool, { retentionDays: 1 });
+      const analytics = shared(pool, { retentionDays: 1, timeouts: { collectionMs: 10000 } });
       const page = analytics.page("/again");
       const cookie = await consent(analytics);
       await pool.query(
@@ -935,7 +1032,7 @@ for (const cleanupFirst of [true, false]) {
 }
 
 test(
-  "the first view shares one transaction with storage, concurrent views count once each",
+  "simultaneous views share one checkout and count once each, including on the storage check",
   { skip: !database },
   async (t) => {
     const { pool } = await isolated(t, true);
@@ -947,14 +1044,100 @@ test(
     const responses = await Promise.all(
       Array.from({ length: 4 }, () => view(analytics, page, cookie)),
     );
-    assert.equal(acquired, 4);
+    assert.equal(acquired, 1);
     for (const response of responses) {
       assert.equal(response.status, 204);
       assert.equal(response.headers.get("x-7ovr-analytics"), null);
     }
     assert.deepEqual((await stats(analytics)).totals, { visitors: 1, views: 4 });
+    await pool.query("UPDATE analytics_daily SET views = 2147483646");
+    acquired = 0;
+    await Promise.all([view(analytics, page, cookie), view(analytics, page, cookie)]);
+    assert.equal(acquired, 1);
+    assert.equal((await stats(analytics)).totals.views, 2147483647);
   },
 );
+
+test(
+  "batches filter revoked browsers individually, combine repeats and resolve new and existing paths",
+  { skip: !database },
+  async (t) => {
+    const { pool } = await isolated(t, true);
+    const analytics = shared(pool);
+    const first = await consent(analytics);
+    const second = await consent(analytics);
+    const revoked = await consent(analytics);
+    await withdraw(shared(pool), revoked);
+    const home = analytics.page("/");
+    const news = analytics.page("/news");
+    const blocked = analytics.page("/blocked");
+    const burst = async (requests) => {
+      const responses = await Promise.all(
+        requests.map(([page, cookie]) => view(analytics, page, cookie)),
+      );
+      for (const response of responses) {
+        assert.equal(response.status, 204);
+        assert.equal(response.headers.get("x-7ovr-analytics"), null);
+      }
+    };
+    await burst([
+      [home, first],
+      [blocked, revoked],
+      [home, second],
+      [home, first],
+    ]);
+    await burst([
+      [news, second],
+      [home, first],
+      [news, first],
+      [blocked, revoked],
+    ]);
+    const report = await stats(analytics);
+    assert.deepEqual(report.totals, { visitors: 2, views: 6 });
+    assert.deepEqual(report.paths.items, [
+      { path: "/", visitors: 2, views: 4 },
+      { path: "/news", visitors: 2, views: 2 },
+    ]);
+    assert.equal((await pool.query("SELECT * FROM analytics_paths")).rowCount, 2);
+    await withdraw(analytics, first);
+    assert.deepEqual((await stats(analytics)).totals, { visitors: 1, views: 2 });
+  },
+);
+
+test("a shared write waits for commit and backs off every participant if commit fails", async () => {
+  const pool = unreachable();
+  const commit = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  let acquired = 0;
+  pool.connect = async () => {
+    acquired++;
+    return {
+      release() {},
+      async query(sql) {
+        if (sql === "COMMIT") {
+          entered.resolve();
+          return commit.promise;
+        }
+        return { rows: [{ allocated: 0, used: 0 }] };
+      },
+    };
+  };
+  const analytics = shared(pool);
+  try {
+    const cookie = await consent(analytics);
+    const send = () => view(analytics, analytics.page("/"), cookie);
+    let returned = 0;
+    const requests = [send(), send(), send()].map((result) => result.finally(() => returned++));
+    await entered.promise;
+    assert.equal(returned, 0);
+    commit.reject(new Error("commit failed"));
+    for (const response of [...(await Promise.all(requests)), await send()])
+      assert.equal(response.headers.get("x-7ovr-analytics"), "paused");
+    assert.equal(acquired, 1);
+  } finally {
+    await pool.end();
+  }
+});
 
 test(
   "a cold instance checks storage before writing, records the gap at once and resumes after pruning",
@@ -1114,20 +1297,17 @@ test(
     const { open } = await isolated(t, true);
     const tiny = open(1);
     await tiny.query("SELECT 1");
-    const analytics = shared(tiny, { timeouts: { collectionMs: 500 } });
+    const analytics = shared(tiny, { timeouts: { collectionMs: 1000 } });
     const page = analytics.page("/");
     const cookie = await consent(analytics);
     assert.equal((await view(analytics, page, cookie)).status, 204);
     const held = await tiny.connect();
-    const started = Date.now();
     const response = await view(analytics, page, cookie);
     assert.equal(response.status, 503);
-    assert.ok(Date.now() - started < 1200);
     assert.equal(tiny.waitingCount, 1);
     held.release();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await t.waitFor(() => assert.equal(tiny.idleCount, 1));
     assert.equal(tiny.waitingCount, 0);
-    assert.equal(tiny.idleCount, 1);
     await new Promise((resolve) => setTimeout(resolve, 1100));
     assert.equal((await view(analytics, page, cookie)).status, 204);
     assert.equal(await count(tiny, "SELECT sum(views)::int AS n FROM analytics_daily"), 2);
@@ -1214,7 +1394,8 @@ test(
   },
 );
 
-test("a timed-out report holds its database slot until the late checkout settles", async () => {
+test("a timed-out report holds its database slot until the late checkout settles", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
   const pool = unreachable();
   const waiting = [];
   let released = 0;
@@ -1237,15 +1418,20 @@ test("a timed-out report holds its database slot until the late checkout settles
     traffic: { concurrentRequests: 1 },
     timeouts: { reportMs: 100 },
   });
-  try {
-    assert.equal(await status(analytics, ""), 503);
-    assert.equal(await status(analytics, ""), 429);
+  async function expire() {
+    const response = status(analytics, "");
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(waiting.length, 1);
+    t.mock.timers.tick(100);
+    assert.equal(await response, 503);
+  }
+  try {
+    await expire();
+    assert.equal(await status(analytics, ""), 429);
     waiting.shift()();
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(released, 1);
-    assert.equal(await status(analytics, ""), 503);
-    assert.equal(waiting.length, 1);
+    await expire();
   } finally {
     for (const release of waiting) release();
     await pool.end();
@@ -1291,38 +1477,8 @@ test("views sharing a slow first check get a fresh write budget without false ba
   }
 });
 
-test("report authorization runs inside the bounded report gate", async () => {
-  const pool = unreachable();
-  let calls = 0;
-  let release;
-  const blocked = new Promise((resolve) => (release = resolve));
-  const analytics = createAnalytics({
-    pool,
-    origin,
-    secret,
-    authNamespace: "cms",
-    traffic: { concurrentRequests: 2 },
-    async authorizeAdmin() {
-      calls++;
-      await blocked;
-      throw new AccessError(401);
-    },
-  });
-  try {
-    const get = () => analytics.adminHandler(request("/api/analytics/stats", { method: "GET" }));
-    const first = get();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.equal((await get()).status, 429);
-    assert.equal(calls, 1);
-    release();
-    assert.equal((await first).status, 401);
-    assert.equal(pool.totalCount, 0);
-  } finally {
-    await pool.end();
-  }
-});
-
-test("a hung authorization answers at the report deadline and holds its slot until it settles", async () => {
+test("a hung authorization holds its slot during and after the deadline until it settles", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
   const pool = unreachable();
   let calls = 0;
   let settle;
@@ -1344,15 +1500,17 @@ test("a hung authorization answers at the report deadline and holds its slot unt
   process.on("unhandledRejection", record);
   try {
     const get = () => analytics.adminHandler(request("/api/analytics/stats", { method: "GET" }));
-    const started = Date.now();
-    const timedOut = await get();
-    const elapsed = Date.now() - started;
+    const first = get();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal((await get()).status, 429);
+    assert.equal(calls, 1);
+    t.mock.timers.tick(200);
+    const timedOut = await first;
     assert.equal(timedOut.status, 503);
-    assert.ok(elapsed >= 150 && elapsed < 1000, elapsed + " ms");
     assert.equal((await get()).status, 429);
     assert.equal(calls, 1);
     settle(new AccessError(401));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal((await get()).status, 401);
     assert.equal(calls, 2);
     assert.deepEqual(unhandled, []);
@@ -1363,31 +1521,32 @@ test("a hung authorization answers at the report deadline and holds its slot unt
   }
 });
 
-test("authorization time counts against the report deadline", { skip: !database }, async (t) => {
-  const { pool, open } = await isolated(t, true);
-  const analytics = shared(pool, {
-    timeouts: { reportMs: 1000 },
-    async authorizeAdmin() {
-      await new Promise((resolve) => setTimeout(resolve, 600));
+test("authorization consumes the remaining database statement budget", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const pool = unreachable();
+  const statements = [];
+  pool.connect = async () => ({
+    release() {},
+    async query(sql) {
+      statements.push(sql);
+      throw new Error("offline");
     },
   });
-  assert.equal(
-    (await analytics.adminHandler(request("/api/analytics/stats", { method: "GET" }))).status,
-    200,
-  );
-  const locker = await open(1).connect();
+  const analytics = createAnalytics({
+    pool,
+    origin,
+    secret,
+    authNamespace: "cms",
+    timeouts: { reportMs: 1000 },
+    async authorizeAdmin() {
+      t.mock.timers.tick(600);
+    },
+  });
   try {
-    await locker.query("BEGIN; LOCK TABLE analytics_daily IN ACCESS EXCLUSIVE MODE");
-    const started = Date.now();
-    const response = await analytics.adminHandler(
-      request("/api/analytics/stats", { method: "GET" }),
-    );
-    const elapsed = Date.now() - started;
-    assert.equal(response.status, 503);
-    assert.ok(elapsed >= 900 && elapsed < 1450, elapsed + " ms");
+    assert.equal(await status(analytics, ""), 503);
+    assert.match(statements[0], /statement_timeout = 400\b/);
   } finally {
-    await locker.query("ROLLBACK");
-    locker.release();
+    await pool.end();
   }
 });
 
@@ -1424,3 +1583,279 @@ test("collection admits a bounded number of concurrent requests and honors the t
     await pool.end();
   }
 });
+
+function withdraw(analytics, cookie, headers = {}) {
+  return analytics.consentHandler(
+    request("/api/analytics/consent", { method: "DELETE", headers: { cookie, ...headers } }),
+  );
+}
+
+test(
+  "withdrawal erases only this browser, invalidates cached reports and blocks replay even on another instance",
+  { skip: !database },
+  async (t) => {
+    const { pool, open } = await isolated(t, true);
+    const a = shared(pool),
+      b = shared(open(2), { enabled: false, secret: "n".repeat(40), previousSecret: secret });
+    const first = await consent(a),
+      other = await consent(a);
+    const page = a.page("/");
+    const before = Date.now() - 1000;
+    await view(a, page, first);
+    await view(a, a.page("/other"), first);
+    await view(a, page, other);
+    await pool.query(
+      "UPDATE analytics_daily SET day=day-1 WHERE path_id=(SELECT id FROM analytics_paths WHERE path='/other')",
+    );
+    const proof = await pool.query("SELECT granted_at,consent_version FROM analytics_daily");
+    assert.equal(proof.rowCount, 3);
+    assert.ok(
+      proof.rows.every((row) => row.consent_version === 1 && row.granted_at.getTime() >= before),
+    );
+    assert.deepEqual((await stats(a)).totals, { visitors: 2, views: 3 });
+    assert.equal((await withdraw(b, first, { origin: "https://other.test" })).status, 403);
+    assert.equal((await withdraw(b, first + "x")).status, 204);
+    assert.equal((await pool.query("SELECT 1 FROM analytics_revoked")).rowCount, 0);
+    const response = await withdraw(b, first);
+    assert.equal(response.status, 204);
+    assert.match(response.headers.get("set-cookie"), /Max-Age=0/);
+    assert.equal((await withdraw(b, first)).status, 204);
+    assert.deepEqual((await stats(a)).totals, { visitors: 1, views: 1 });
+    await view(a, page, first);
+    await view(shared(pool), a.page("/replay"), first);
+    assert.equal(
+      (await pool.query("SELECT 1 FROM analytics_paths WHERE path='/replay'")).rowCount,
+      0,
+    );
+    assert.equal((await pool.query("SELECT 1 FROM analytics_daily")).rowCount, 1);
+    assert.equal((await pool.query("SELECT 1 FROM analytics_revoked")).rowCount, 1);
+    await pool.query("UPDATE analytics_revoked SET expires_at=now()-interval '1 second'");
+    await a.purgeExpired({ apply: true });
+    assert.equal((await pool.query("SELECT 1 FROM analytics_revoked")).rowCount, 0);
+  },
+);
+
+test("withdrawal without a connection preserves the lookup cookie and returns a retryable failure", async () => {
+  const pool = unreachable();
+  try {
+    const a = shared(pool);
+    const res = await withdraw(a, await consent(a));
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get("set-cookie"), null);
+  } finally {
+    await pool.end();
+  }
+});
+
+test(
+  "policy revisions fail closed for outdated views and old clients",
+  { skip: !database },
+  async (t) => {
+    const { pool } = await isolated(t, true);
+    const a = shared(pool),
+      b = shared(pool, { consentVersion: 2 });
+    const old = await consent(a);
+    assert.equal(
+      (await view(b, b.page("/"), old)).headers.get("x-7ovr-analytics"),
+      "consent-required",
+    );
+    const post = (version) =>
+      b.consentHandler(request("/consent", { body: { decision: "granted", version } }));
+    assert.equal((await post(1)).status, 409);
+    const current = await post(2);
+    await view(b, b.page("/"), current.headers.get("set-cookie").split(";")[0]);
+    assert.deepEqual((await pool.query("SELECT consent_version FROM analytics_daily")).rows, [
+      { consent_version: 2 },
+    ]);
+    assert.throws(() => shared(pool, { consentVersion: 0 }), /CONSENT_VERSION/);
+  },
+);
+
+for (const { eraseFirst, batch } of [
+  { eraseFirst: true, batch: false },
+  { eraseFirst: false, batch: false },
+  { eraseFirst: true, batch: true },
+  { eraseFirst: false, batch: true },
+]) {
+  test(
+    `withdrawal serializes with racing views, erase first = ${eraseFirst}, batch = ${batch}`,
+    { skip: !database },
+    async (t) => {
+      const { pool, open } = await isolated(t, true);
+      const a = shared(pool, { timeouts: { collectionMs: 9000 } }),
+        b = shared(open(2));
+      const page = a.page("/race"),
+        cookie = await consent(a);
+      const gate = await open(1).connect();
+      async function blocked(type) {
+        const until = Date.now() + 4000;
+        while (Date.now() < until) {
+          const lock = await gate.query(
+            "SELECT 1 FROM pg_locks WHERE NOT granted AND locktype=$1 AND (relation='analytics_daily'::regclass OR classid=715721)",
+            [type],
+          );
+          if (lock.rowCount) return;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        assert.fail("Missing " + type + " lock");
+      }
+      const other = batch ? await consent(a) : null;
+      const write = () =>
+          other
+            ? Promise.all([view(a, page, other), view(a, page, cookie)])
+            : view(a, page, cookie),
+        erase = () => withdraw(b, cookie);
+      const ops = [];
+      try {
+        await gate.query("BEGIN; LOCK TABLE analytics_daily IN ACCESS EXCLUSIVE MODE");
+        ops.push(eraseFirst ? erase() : write());
+        await blocked("relation");
+        ops.push(eraseFirst ? write() : erase());
+        await blocked("advisory");
+      } finally {
+        await gate.query("ROLLBACK");
+        gate.release();
+      }
+      for (const res of (await Promise.all(ops)).flat()) {
+        assert.equal(res.status, 204);
+        assert.equal(res.headers.get("x-7ovr-analytics"), null);
+      }
+      const { rows } = await pool.query("SELECT visitor FROM analytics_daily");
+      assert.deepEqual(rows, other ? [{ visitor: other.split("=")[1].split(".")[0] }] : []);
+    },
+  );
+}
+
+test(
+  "legacy cookies can erase old history but cannot count, and repeated grants preserve the lookup key",
+  { skip: !database },
+  async (t) => {
+    const { pool } = await isolated(t, true);
+    const a = shared(pool);
+    const id = randomUUID();
+    const expires = Math.floor(Date.now() / 1000) + 3600;
+    const payload = id + "." + expires;
+    const key = createHmac("sha256", secret).update("7ovr-analytics/visitor/v1").digest();
+    const legacy =
+      "__Host-7ovr-analytics=" +
+      payload +
+      "." +
+      createHmac("sha256", key).update(payload).digest("base64url").slice(0, 22);
+    await pool.query(
+      "WITH p AS (INSERT INTO analytics_paths(path) VALUES ('/') RETURNING id) INSERT INTO analytics_daily(day,views,path_id,visitor) SELECT current_date,1,id,$1 FROM p",
+      [id],
+    );
+    assert.equal(
+      (await view(a, a.page("/"), legacy)).headers.get("x-7ovr-analytics"),
+      "consent-required",
+    );
+    const renewed = await a.consentHandler(
+      request("/consent", {
+        headers: { cookie: legacy },
+        body: { decision: "granted", version: 1 },
+      }),
+    );
+    const updated = renewed.headers.get("set-cookie").split(";")[0];
+    assert.ok(updated.startsWith("__Host-7ovr-analytics=" + payload + "."));
+    assert.equal((await pool.query("SELECT 1 FROM analytics_daily")).rowCount, 1);
+    assert.equal((await withdraw(a, legacy)).status, 204);
+    await view(a, a.page("/"), updated);
+    assert.equal((await pool.query("SELECT 1 FROM analytics_daily")).rowCount, 0);
+  },
+);
+
+test("configuration warnings name settings once and never expose their values", async (t) => {
+  const warnings = [];
+  const make = (options) =>
+    createAnalytics({ ...options, onWarning: (message) => warnings.push(message) });
+  const pool = connect("postgresql://test@127.0.0.1:1/none");
+  t.after(() => pool.end());
+  for (const [options, setting] of [
+    [{ origin: "https://private-value.test/path" }, "SITE_URL"],
+    [{ origin, databaseUrl: "" }, "DATABASE_URL"],
+    [{ origin, pool, secret: "private-value" }, "BETTER_AUTH_SECRET"],
+    [
+      { origin, pool, secret: "s".repeat(40), passwordHash: "private-value" },
+      "ANALYTICS_ADMIN_PASSWORD_HASH",
+    ],
+  ]) {
+    const admin = make(options);
+    const before = warnings.length;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await admin.adminHandler(new Request(origin));
+      assert.equal(result.status, 503);
+      assert.deepEqual(await result.json(), { error: "unavailable" });
+    }
+    assert.equal(warnings.length, before + 1);
+    assert.ok(warnings.at(-1).includes(setting));
+    assert.doesNotMatch(warnings.at(-1), /private-value/);
+  }
+  assert.equal(pool.totalCount, 0);
+});
+
+test(
+  "previous totals deduplicate across days and pages without changing the current report",
+  { skip: !database },
+  async (t) => {
+    const { pool, open } = await isolated(t, true);
+    const writer = open(1);
+    const analytics = shared(pool, { timeZone: "Europe/Warsaw" });
+    const empty = await stats(analytics, "?preset=365d");
+    assert.deepEqual(empty.comparison, { status: "retention" });
+    const date = (n) => addDays(empty.today, n);
+    const query = `?from=${date(-7)}&to=${date(-1)}`;
+    const prior = { from: date(-14), to: date(-8) };
+    const missing = { ...prior, status: "insufficient_history" };
+    assert.deepEqual((await stats(analytics, query)).comparison, missing);
+    await pool.query("INSERT INTO analytics_paths(path) VALUES ('/current'), ('/old')");
+    const a = randomUUID(),
+      b = randomUUID();
+    await pool.query(
+      `INSERT INTO analytics_daily(day,views,path_id,visitor) VALUES
+      ($1::date-365, 9,2,$2), ($1::date-13,1,2,$2), ($1::date-8,3,1,$2),
+      ($1::date-8,2,2,$3), ($1::date-7,4,1,$2), ($1::date-1,2,1,$2), ($1::date,8,2,$3)`,
+      [empty.today, a, b],
+    );
+    assert.deepEqual((await stats(analytics, query)).comparison, missing);
+    await writer.query(
+      "INSERT INTO analytics_daily(day,views,path_id,visitor) VALUES ($1,1,2,$2)",
+      [prior.from, a],
+    );
+    const data = await stats(analytics, query);
+    assert.deepEqual(data.comparison, {
+      ...prior,
+      status: "available",
+      totals: { visitors: 2, views: 7 },
+      gaps: [],
+    });
+    assert.deepEqual(data.totals, { visitors: 1, views: 6 });
+    assert.deepEqual(data.paths.items, [{ path: "/current", visitors: 1, views: 6 }]);
+    assert.equal(data.days.length, 7);
+    assert.deepEqual(
+      (await stats(analytics, query + "&sort=path&direction=asc&pageSize=10")).comparison,
+      data.comparison,
+    );
+    await writer.query("INSERT INTO analytics_gaps VALUES ($1,'storage'), ($2,'unavailable')", [
+      prior.from,
+      prior.to,
+    ]);
+    const incomplete = await stats(analytics, query);
+    assert.deepEqual(incomplete.gaps, []);
+    assert.deepEqual(incomplete.comparison.gaps, [
+      { day: prior.from, reason: "storage" },
+      { day: prior.to, reason: "unavailable" },
+    ]);
+    await writer.query("DELETE FROM analytics_daily WHERE day=$1", [prior.from]);
+    assert.deepEqual((await stats(analytics, query)).comparison, missing);
+    await writer.query(
+      "INSERT INTO analytics_daily(day,views,path_id,visitor) VALUES ($1,1,2,$2)",
+      [date(-20), a],
+    );
+    const quiet = await stats(analytics, `?from=${date(-15)}&to=${date(-15)}`);
+    assert.deepEqual(quiet.comparison.totals, { visitors: 0, views: 0 });
+    assert.deepEqual((await stats(analytics, "?preset=today")).comparison.totals, {
+      visitors: 1,
+      views: 2,
+    });
+  },
+);

@@ -108,3 +108,23 @@
 .cms-root .cms-save-status[data-loading] {
   animation: cms-loading-status 0s 180ms backwards;
 }
+
+@media (width < 48rem) {
+  .cms-workspace [data-slot="list-filters"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cms-workspace
+    [data-slot="list-filters"]:has([data-slot="select-trigger"] ~ [data-slot="select-trigger"]) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+
+@media (48rem <= width < 64rem) {
+  .cms-workspace [data-slot="list-filters"] {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .cms-workspace [data-slot="list-controls"] > [data-slot="input-group"] {
+    max-width: none;
+  }
+}

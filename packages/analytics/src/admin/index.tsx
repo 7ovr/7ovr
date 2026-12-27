@@ -1,15 +1,33 @@
 "use client";
+import { SessionBoundary, useSessionSignal } from "@7ovr/ui/session-boundary";
+import { notifySignOut } from "@7ovr/ui/cms-session";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CircleAlertIcon, DatabaseIcon, PauseCircleIcon, RefreshCwIcon } from "lucide-react";
+import {
+  CalendarRangeIcon,
+  ChartAreaIcon,
+  CircleAlertIcon,
+  DatabaseIcon,
+  GlobeIcon,
+  HistoryIcon,
+  InfoIcon,
+  PauseCircleIcon,
+} from "lucide-react";
 import type { AdminBrand } from "@7ovr/ui/brand";
 import { maxPasswordLength } from "@7ovr/core/limits";
 import { AdminProvider, useAdminPreferences, useAdminUI } from "@7ovr/ui/provider";
 import { WorkspaceRoot } from "@7ovr/ui/shell";
-import { Button } from "@7ovr/ui/button";
 import { SignIn, AccountMenu } from "@7ovr/ui/account";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@7ovr/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@7ovr/ui/alert";
-import { Spinner } from "@7ovr/ui/spinner";
+import { EmptyState } from "@7ovr/ui/empty-state";
+import { Button } from "@7ovr/ui/button";
+import { Badge } from "@7ovr/ui/badge";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@7ovr/ui/popover";
 import {
   useWorkspaceTitle,
   WorkspaceBrand,
@@ -22,7 +40,9 @@ import {
 import type { WorkspaceBase } from "@7ovr/ui/workspace-path";
 import type { Report } from "@/contract";
 import {
+  endingYesterday,
   initial,
+  downloadReport,
   loadReport,
   loadReportOrDefault,
   pageCount,
@@ -39,11 +59,13 @@ import { TrafficChart } from "@/admin/chart";
 import { PathsTable } from "@/admin/paths-table";
 import { RangeFilter } from "@/admin/range-filter";
 import { AnalyticsLink } from "@/admin/navigation";
-import { formatBytes, formatDay, formatNumber, useCopy } from "@/admin/presentation";
+import { formatBytes, formatDay, periodLabel, useCopy } from "@/admin/presentation";
 
 export { AnalyticsLink } from "@/admin/navigation";
 
 export interface AdminProps {
+  pageLabels?: Readonly<Record<string, string>>;
+  editPageHref?: (path: string) => string | undefined;
   basePath?: WorkspaceBase;
   brand?: AdminBrand;
   navigation?: ReactNode;
@@ -51,26 +73,44 @@ export interface AdminProps {
 }
 
 export function Admin({ defaultLanguage = "en", ...props }: AdminProps = {}) {
+  const [mode, setMode] = useState<AuthMode>();
   const { language, changeLanguage, themeKey } = useAdminPreferences("analytics", defaultLanguage);
   return (
     <AdminProvider lang={language} storageKey={themeKey}>
-      <Dashboard {...props} changeInterfaceLanguage={changeLanguage} />
+      <SessionBoundary owner={mode}>
+        <Dashboard
+          {...props}
+          mode={mode ?? "analytics"}
+          setMode={setMode}
+          changeInterfaceLanguage={changeLanguage}
+        />
+      </SessionBoundary>
     </AdminProvider>
   );
 }
 
 function Dashboard({
+  pageLabels,
+  editPageHref,
   basePath,
   brand,
   navigation,
   changeInterfaceLanguage,
-}: AdminProps & { changeInterfaceLanguage: (next: "en" | "pl") => void }) {
+  mode,
+  setMode,
+}: AdminProps & {
+  mode: AuthMode;
+  setMode: (mode: AuthMode) => void;
+  changeInterfaceLanguage: (next: "en" | "pl") => void;
+}) {
   const t = useCopy();
   const { lang } = useAdminUI();
-  const [mode, setMode] = useState<AuthMode>("analytics");
   const [view, setView] = useState<View>(initial);
   const [loaded, setLoaded] = useState<View>();
   const [data, setData] = useState<Report>();
+  const sessionSignal = useSessionSignal();
+  const [expired, setExpired] = useState(false);
+  const [failure, setFailure] = useState<"password" | "session">();
   const [login, setLogin] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -92,15 +132,24 @@ function Dashboard({
     setBusy(true);
     setError("");
     try {
-      await task(controller.signal);
+      await task(
+        sessionSignal ? AbortSignal.any([controller.signal, sessionSignal]) : controller.signal,
+      );
     } catch (reason) {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || sessionSignal?.aborted) return;
       if (reason instanceof RequestError && reason.status === 401) {
         if (!login) setMode(reason.auth);
-        if (login) setError(t("Incorrect password.", "Nieprawidłowe hasło."));
+        if (data) setExpired(true);
         setLogin(true);
         setData(undefined);
-      } else if (reason instanceof RequestError && reason.status === 429)
+      } else if (reason instanceof RequestError && reason.status === 413)
+        setError(
+          t(
+            "More than 5,000 pages. Narrow the filter to export.",
+            "Ponad 5000 stron. Zawęź filtr przed eksportem.",
+          ),
+        );
+      else if (reason instanceof RequestError && reason.status === 429)
         setError(
           t(
             "Too many requests. Try again in a minute.",
@@ -143,10 +192,12 @@ function Dashboard({
     setLoaded(next);
     setView(next);
     setMode(result.auth);
+    setExpired(false);
     setLogin(false);
   }
   async function restore(signal: AbortSignal) {
-    await load(readLocation(new URL(window.location.href)), true, signal, true);
+    // History changes to local sorting and pagination need no new report.
+    await load(readLocation(new URL(window.location.href)), true, signal);
   }
   const latest = useRef({ run, restore });
   useEffect(() => {
@@ -160,18 +211,13 @@ function Dashboard({
     function onPop() {
       void latest.current.run(latest.current.restore, true);
     }
-    function onReturn(event: PageTransitionEvent) {
-      if (event.persisted) window.location.reload();
-    }
     window.addEventListener("popstate", onPop);
-    window.addEventListener("pageshow", onReturn);
     return () => {
       mounted = false;
       active.current?.abort();
       active.current = undefined;
       pending.current = false;
       window.removeEventListener("popstate", onPop);
-      window.removeEventListener("pageshow", onReturn);
     };
   }, []);
 
@@ -183,13 +229,26 @@ function Dashboard({
         brand={brand}
         passwordId="analytics-password"
         maxLength={maxPasswordLength}
+        expired={expired}
+        failure={failure}
         error={error}
         busy={busy}
         changeInterfaceLanguage={changeInterfaceLanguage}
         onSubmit={(password) =>
           void run(async (signal) => {
-            await signIn(mode, password);
-            await restore(signal);
+            setFailure(undefined);
+            let accepted = false;
+            try {
+              await signIn(mode, password);
+              accepted = true;
+              await restore(signal);
+            } catch (reason) {
+              if (reason instanceof RequestError && reason.status === 401) {
+                setFailure(accepted ? "session" : "password");
+                return;
+              }
+              throw reason;
+            }
           })
         }
       />
@@ -207,13 +266,10 @@ function Dashboard({
       />
     );
   const change = (next: View) => void run((signal) => load(next, false, signal));
-  const gapDays = new Set(data.gaps.map((gap) => gap.day));
-  const reasons = new Set(data.gaps.map((gap) => gap.reason));
+  const previous = data.comparison?.status === "available" ? data.comparison : undefined;
+  const inProgress = data.range.to === data.today;
+  const throughYesterday = endingYesterday(view, data);
   const usage = Math.min(100, Math.round((data.storage.bytes / data.storage.budgetBytes) * 100));
-  const rangeLabel =
-    data.range.from === data.range.to
-      ? formatDay(data.range.from, lang, true)
-      : formatDay(data.range.from, lang, true) + " / " + formatDay(data.range.to, lang, true);
   const used = formatBytes(data.storage.bytes, lang);
   const budget = formatBytes(data.storage.budgetBytes, lang);
   const allocated = formatBytes(data.storage.allocatedBytes, lang);
@@ -229,14 +285,15 @@ function Dashboard({
     >
       <WorkspacePane ref={pane} tabIndex={-1} aria-busy={busy} aria-label={title}>
         <WorkspaceHeader>
-          <span className="truncate font-medium text-foreground">{title}</span>
           <AccountMenu
+            cmsSession={mode === "cms"}
             changeInterfaceLanguage={changeInterfaceLanguage}
             busy={busy}
             onSignOut={() =>
               void run(async () => {
                 await signOut(mode);
                 navigate(initial, true);
+                notifySignOut(mode);
                 setData(undefined);
                 setLogin(true);
               })
@@ -251,39 +308,55 @@ function Dashboard({
           />
         )}
         <WorkspaceContent>
-          <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-col gap-1">
               <h1 className="text-document-title">{title}</h1>
-              <p className="text-sm text-muted-foreground">{rangeLabel + " / " + data.timeZone}</p>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                <Badge variant="secondary" className="h-auto min-h-6 gap-1.5">
+                  <CalendarRangeIcon data-icon="inline-start" aria-hidden="true" />
+                  {periodLabel(data.range, lang)}
+                </Badge>
+                <Badge variant="secondary" className="h-auto min-h-6 gap-1.5">
+                  <GlobeIcon data-icon="inline-start" aria-hidden="true" />
+                  {data.timeZone}
+                </Badge>
+              </div>
+              {inProgress && (
+                <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                  {t("Today is still in progress", "Dzisiejsze dane są częściowe")}
+                  {throughYesterday && (
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="h-auto px-0 text-xs max-md:min-h-11"
+                      disabled={busy}
+                      onClick={() => {
+                        pane.current?.focus({ preventScroll: true });
+                        change(throughYesterday);
+                      }}
+                    >
+                      {t("End range yesterday", "Pokaż zakres do wczoraj")}
+                    </Button>
+                  )}
+                </div>
+              )}
               {data.range.clamped && (
                 <p className="text-sm text-muted-foreground">
                   {t(
-                    `History starts on ${formatDay(data.retainedFrom, lang, true)}. Older days were removed after ${data.retentionDays} days.`,
-                    `Historia zaczyna się ${formatDay(data.retainedFrom, lang, true)}. Starsze dni usunięto po ${data.retentionDays} dniach.`,
+                    `The selected range was shortened. History is available from ${formatDay(data.retainedFrom, lang, true)}.`,
+                    `Wybrany okres został skrócony. Historia jest dostępna od ${formatDay(data.retainedFrom, lang, true)}.`,
                   )}
                 </p>
               )}
             </div>
-            <div className="flex min-w-0 flex-wrap items-end gap-2 max-sm:w-full">
-              <RangeFilter
-                key={loaded ? JSON.stringify([loaded.range, loaded.from, loaded.to]) : "initial"}
-                view={view}
-                data={data}
-                busy={busy}
-                onChange={change}
-              />
-              <Button
-                variant="secondary"
-                size="icon"
-                className="size-9 max-md:size-11"
-                aria-label={t("Refresh", "Odśwież")}
-                title={t("Refresh", "Odśwież")}
-                disabled={busy}
-                onClick={() => void run((signal) => load(view, true, signal, true))}
-              >
-                {busy ? <Spinner /> : <RefreshCwIcon aria-hidden="true" />}
-              </Button>
-            </div>
+            <RangeFilter
+              key={loaded ? JSON.stringify([loaded.range, loaded.from, loaded.to]) : "initial"}
+              view={view}
+              data={data}
+              busy={busy}
+              onChange={change}
+              onRefresh={() => void run((signal) => load(view, true, signal, true))}
+            />
           </div>
           {!data.enabled && (
             <Alert className="border-warning/40 bg-warning/5">
@@ -314,99 +387,145 @@ function Dashboard({
               </AlertTitle>
               <AlertDescription>
                 {t(
-                  `Statistics use about ${used} of ${budget}, with ${allocated} allocated in the database. ${data.storage.state === "full" ? "New visits are paused until you prune old history or raise the budget." : "Prune old history or raise the budget before collection pauses."}`,
-                  `Statystyki zajmują około ${used} z ${budget}, a w bazie przydzielono ${allocated}. ${data.storage.state === "full" ? "Nowe wizyty są wstrzymane, dopóki nie usuniesz starej historii lub nie zwiększysz limitu." : "Usuń starą historię lub zwiększ limit, zanim zbieranie zostanie wstrzymane."}`,
+                  `Statistics use about ${used} of ${budget}. ${data.storage.state === "full" ? "New visits are paused until you prune old history or raise the budget." : "Prune old history or raise the budget before collection pauses."}`,
+                  `Statystyki zajmują około ${used} z ${budget}. ${data.storage.state === "full" ? "Nowe wizyty są wstrzymane, dopóki nie usuniesz starej historii lub nie zwiększysz limitu." : "Usuń starą historię lub zwiększ limit, zanim zbieranie zostanie wstrzymane."}`,
                 )}
               </AlertDescription>
             </Alert>
           )}
-          {gapDays.size > 0 && (
-            <Alert className="border-warning/40 bg-warning/5">
-              <CircleAlertIcon aria-hidden="true" className="text-warning" />
-              <AlertTitle>
-                {t(
-                  `Incomplete counts on ${gapDays.size} ${gapDays.size === 1 ? "day" : "days"}`,
-                  `Niepełne dane z ${gapDays.size} ${gapDays.size === 1 ? "dnia" : "dni"}`,
-                )}
-              </AlertTitle>
-              <AlertDescription>
-                {[
-                  reasons.has("storage") &&
-                    t(
-                      "Collection paused at the storage budget.",
-                      "Zbieranie wstrzymano po osiągnięciu limitu miejsca.",
-                    ),
-                  reasons.has("unavailable") &&
-                    t(
-                      "The database was unavailable or slow.",
-                      "Baza danych była niedostępna lub zbyt wolna.",
-                    ),
-                  reasons.has("overloaded") &&
-                    t(
-                      "Some visits arrived during peak load and were skipped.",
-                      "Część wizyt w szczycie ruchu została pominięta.",
-                    ),
-                ]
-                  .filter(Boolean)
-                  .join(" ")}{" "}
-                {[...gapDays]
-                  .slice(0, 10)
-                  .map((day) => formatDay(day, lang, true))
-                  .join(", ") + (gapDays.size > 10 ? "…" : "")}
-              </AlertDescription>
-            </Alert>
+          {data.comparison?.status === "retention" && (
+            <p className="text-sm text-muted-foreground">
+              {t(
+                "Comparison unavailable. The previous period extends beyond retained history.",
+                "Porównanie niedostępne. Poprzedni okres wykracza poza zachowaną historię.",
+              )}
+            </p>
           )}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {(
-              [
-                [
-                  "visitors",
-                  t("Unique visitors", "Unikalni odwiedzający"),
-                  t(
-                    "Consenting browsers counted once in this range.",
-                    "Przeglądarki ze zgodą liczone raz w tym okresie.",
-                  ),
-                ],
-                [
-                  "views",
-                  t("Page views", "Wyświetlenia stron"),
-                  t(
-                    "Approved public pages viewed with consent.",
-                    "Wyświetlenia zatwierdzonych stron publicznych ze zgodą.",
-                  ),
-                ],
-              ] as const
-            ).map(([key, label, description]) => (
-              <Card key={key} className="border bg-card p-4">
-                <CardHeader className="gap-1">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">
-                    {label}
-                  </CardTitle>
-                  <CardDescription className="sr-only">{description}</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-3xl font-semibold tabular-nums">
-                    {formatNumber(data.totals[key], lang)}
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground" aria-hidden="true">
-                    {description}
-                  </p>
-                </CardContent>
-              </Card>
-            ))}
+          {data.comparison?.status === "insufficient_history" && (
+            <p className="text-sm text-muted-foreground">
+              {t(
+                "Not enough recorded history to compare with the previous period.",
+                "Za mało danych historycznych do porównania z poprzednim okresem.",
+              )}
+            </p>
+          )}
+          {data.gaps.length > 0 && <GapAlert gaps={data.gaps} period="current" />}
+          {previous && previous.gaps.length > 0 && (
+            <GapAlert gaps={previous.gaps} period="previous" />
+          )}
+          {data.totals.views || data.gaps.length || previous ? (
+            <TrafficChart
+              key={data.range.from + data.range.to}
+              days={data.days}
+              totals={data.totals}
+              gaps={data.gaps}
+              comparison={data.comparison}
+              range={data.range}
+              today={data.today}
+            />
+          ) : data.enabled && data.storage.state !== "full" ? (
+            <EmptyState
+              compact
+              icon={ChartAreaIcon}
+              title={t(
+                "No page views recorded in this range",
+                "Brak zarejestrowanych wyświetleń w tym okresie",
+              )}
+              description={t(
+                "Try another date range. Only visits with analytics consent are counted.",
+                "Wybierz inny okres. Liczymy tylko wizyty osób, które wyraziły zgodę na statystyki.",
+              )}
+            />
+          ) : null}
+          {(data.paths.total > 0 || view.filter || previous || view.comparePages) && (
+            <PathsTable
+              pageLabels={pageLabels}
+              editPageHref={editPageHref}
+              onExport={() => void run((signal) => downloadReport(view, signal, data))}
+              data={data}
+              view={view}
+              busy={busy}
+              onChange={change}
+            />
+          )}
+          <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+            <Badge variant="secondary" className="h-auto min-h-6 gap-1.5">
+              <HistoryIcon data-icon="inline-start" aria-hidden="true" />
+              {t(
+                `${data.retentionDays}-day retention`,
+                `Historia · ${data.retentionDays} ${data.retentionDays === 1 ? "dzień" : "dni"}`,
+              )}
+            </Badge>
+            <Popover>
+              <PopoverTrigger
+                openOnHover
+                render={
+                  <Badge
+                    variant="secondary"
+                    className="h-auto min-h-6 max-w-full cursor-pointer gap-1.5 whitespace-normal"
+                    render={<button type="button" />}
+                  />
+                }
+              >
+                <DatabaseIcon data-icon="inline-start" aria-hidden="true" />
+                {t("Storage", "Miejsce")} ≈ {used} / {budget} · {usage}%
+                <InfoIcon data-icon="inline-end" aria-hidden="true" />
+              </PopoverTrigger>
+              <PopoverContent side="top" className="max-w-(--available-width)">
+                <PopoverTitle>
+                  {t(`${allocated} allocated`, `Przydzielone miejsce · ${allocated}`)}
+                </PopoverTitle>
+                <PopoverDescription>
+                  {t(
+                    "This includes space PostgreSQL can reuse after old statistics are deleted.",
+                    "Ta wartość obejmuje miejsce, które PostgreSQL może ponownie wykorzystać po usunięciu starych statystyk.",
+                  )}
+                </PopoverDescription>
+              </PopoverContent>
+            </Popover>
           </div>
-          <Card className="border bg-card p-4">
-            <TrafficChart key={data.range.from + data.range.to} days={data.days} />
-          </Card>
-          <PathsTable data={data} view={view} busy={busy} onChange={change} />
-          <p className="text-xs text-muted-foreground">
-            {t(
-              `Days follow the ${data.timeZone} time zone. History is kept for ${data.retentionDays} days. Storage: about ${used} of ${budget} (${usage}%), ${allocated} allocated.`,
-              `Dni liczone są w strefie ${data.timeZone}. Historia jest przechowywana przez ${data.retentionDays} dni. Miejsce: około ${used} z ${budget} (${usage}%), przydzielono ${allocated}.`,
-            )}
-          </p>
         </WorkspaceContent>
       </WorkspacePane>
     </WorkspaceRoot>
+  );
+}
+
+function GapAlert({ gaps, period }: { gaps: Report["gaps"]; period: "current" | "previous" }) {
+  const t = useCopy();
+  const { lang } = useAdminUI();
+  const labels = {
+    storage: t("Storage budget reached", "Osiągnięto limit miejsca"),
+    unavailable: t("Database unavailable or slow", "Baza danych niedostępna lub zbyt wolna"),
+    overloaded: t("Some visits skipped during peak load", "Pominięto część wizyt w szczycie ruchu"),
+  };
+  return (
+    <Alert className="border-warning/40 bg-warning/5">
+      <CircleAlertIcon aria-hidden="true" className="text-warning" />
+      <AlertTitle>
+        {period === "previous"
+          ? t("Incomplete counts in the previous period", "Niepełne dane w poprzednim okresie")
+          : t("Incomplete counts in the selected period", "Niepełne dane w wybranym okresie")}
+      </AlertTitle>
+      <AlertDescription>
+        {[...new Set(gaps.map((gap) => gap.reason))].map((reason) => {
+          const dates = gaps
+            .filter((gap) => gap.reason === reason)
+            .map((gap) => formatDay(gap.day, lang, true));
+          return (
+            <div key={reason}>
+              {labels[reason]} · {dates.slice(0, 5).join(", ")}
+              {dates.length > 5 && (
+                <details>
+                  <summary className="cursor-pointer">
+                    {t("More dates", "Więcej dat")} ({dates.length - 5})
+                  </summary>
+                  {dates.slice(5).join(", ")}
+                </details>
+              )}
+            </div>
+          );
+        })}
+      </AlertDescription>
+    </Alert>
   );
 }

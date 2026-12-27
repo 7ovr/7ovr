@@ -44,7 +44,15 @@ test("wrong origin, method and missing infrastructure fail closed", async () => 
   const handler = crm.submit("contact");
   assert.equal((await handler(new Request(origin))).status, 405);
   assert.equal((await handler(new Request(origin, { method: "POST" }))).status, 403);
-  const response = await handler(new Request(origin, { method: "POST", headers: { origin } }));
+  const unsupported = await handler(new Request(origin, { method: "POST", headers: { origin } }));
+  assert.equal(unsupported.status, 415);
+  const response = await handler(
+    new Request(origin, {
+      method: "POST",
+      headers: { origin },
+      body: new URLSearchParams({ name: "Alice" }),
+    }),
+  );
   assert.equal(response.status, 503);
   assert.equal(await response.text(), '{"error":"unavailable"}');
   await crm.close();

@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { previewPathname, previewSource } from "../../dist/admin/preview.js";
+import { previewPathname } from "../../dist/admin/preview.js";
 
 test("accepts same-origin pathnames for the page preview", () => {
   assert.equal(previewPathname("/cms-preview"), "/cms-preview");
-  assert.equal(previewPathname("/api/cms/preview"), "/api/cms/preview");
   assert.equal(previewPathname("/preview/../draft"), "/draft");
 });
 
@@ -22,11 +21,4 @@ test("rejects missing, relative, and external preview paths", () => {
     "/pre view",
   ])
     assert.equal(previewPathname(value), null, String(value));
-});
-
-test("adds the entry and locale to the preview source", () => {
-  assert.equal(
-    previewSource("/api/cms/preview", "a b", "pl"),
-    "/api/cms/preview?entryId=a+b&locale=pl",
-  );
 });

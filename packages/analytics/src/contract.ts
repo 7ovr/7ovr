@@ -15,6 +15,13 @@ export type GapReason = z.infer<typeof gapReasons>;
 
 export const reportQuery = z
   .strictObject({
+    filter: z
+      .string()
+      .max(512)
+      .regex(/^[^\p{Cc}]*$/u)
+      .optional(),
+    comparePages: z.literal("1").optional(),
+    format: z.literal("csv").optional(),
     preset: preset.optional(),
     from: day.optional(),
     to: day.optional(),
@@ -36,6 +43,9 @@ type ReportRange =
 type CompatibleQuery<Query extends z.input<typeof reportQuery>> = Query;
 export type ReportQuery = CompatibleQuery<
   {
+    filter?: string;
+    comparePages?: "1";
+    format?: "csv";
     sort?: SortColumn;
     direction?: Direction;
     page?: number;
@@ -44,6 +54,15 @@ export type ReportQuery = CompatibleQuery<
 >;
 
 const count = z.number().int().nonnegative();
+const totals = z.object({ visitors: count, views: count });
+const gaps = z.array(z.object({ day, reason: gapReasons }));
+const comparison = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("retention") }),
+  z.object({ status: z.literal("insufficient_history"), from: day, to: day }),
+  z.object({ status: z.literal("available"), from: day, to: day, totals, gaps }),
+]);
+export type Comparison = z.infer<typeof comparison>;
+
 export const report = z.object({
   auth: z.enum(["analytics", "cms", "crm"]),
   enabled: z.boolean(),
@@ -52,14 +71,17 @@ export const report = z.object({
   retentionDays: z.number().int().positive(),
   retainedFrom: day,
   range: z.object({ from: day, to: day, preset: preset.nullable(), clamped: z.boolean() }),
-  totals: z.object({ visitors: count, views: count }),
+  totals,
+  comparison: comparison.optional(),
   days: z.array(z.object({ day, visitors: count, views: count })),
   paths: z.object({
-    items: z.array(z.object({ path: z.string(), visitors: count, views: count })),
+    items: z.array(
+      z.object({ path: z.string(), visitors: count, views: count, previous: totals.optional() }),
+    ),
     total: count,
     complete: z.boolean(),
   }),
-  gaps: z.array(z.object({ day, reason: gapReasons })),
+  gaps,
   storage: z.object({
     bytes: z.number().nonnegative(),
     allocatedBytes: z.number().nonnegative(),

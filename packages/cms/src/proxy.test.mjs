@@ -2,6 +2,44 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createPublicationProxy } from "../dist/proxy.js";
 
+test("page deferral skips ordinary lookups and keeps request-specific redirects intact", async () => {
+  const paths = [];
+  const proxy = createPublicationProxy({
+    site: {},
+    matchPath: async (path) => {
+      paths.push(path);
+      return { status: 308, location: "/new" };
+    },
+  });
+  const options = { deferToPage: true };
+  const visit = (path, init) => new Request("https://example.test" + path, init);
+  const rsc = { headers: { rsc: "1" } };
+  assert.equal(await proxy(visit("/"), options), undefined);
+  assert.equal(await proxy(visit("/en/article", { method: "HEAD" }), options), undefined);
+  assert.equal(await proxy(visit("/old?_rsc=token", rsc), options), undefined);
+  assert.deepEqual(paths, []);
+  for (const request of [
+    visit("/old?ref=one&ref=two"),
+    visit("/old?_rsc=token&ref=one", rsc),
+    visit("/old?_rsc=token"),
+    visit("/OLD"),
+    visit("/%6Fld"),
+    visit("/old", { method: "POST" }),
+  ]) {
+    const response = await proxy(request, options);
+    assert.equal(response.status, 308);
+    assert.equal(
+      response.headers.get("location"),
+      "https://example.test/new" + new URL(request.url).search,
+    );
+  }
+  assert.equal((await proxy(visit("/old"))).status, 308);
+  assert.equal(
+    (await proxy(visit("/old"), { ...options, onMissing: () => new Response() })).status,
+    308,
+  );
+});
+
 test("the proxy leaves host paths and valid escaped filenames to Next", async () => {
   const requests = [];
   const proxy = createPublicationProxy({

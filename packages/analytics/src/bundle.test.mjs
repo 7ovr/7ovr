@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const dist = new URL("../dist/", import.meta.url);
 const read = (path) => readFileSync(fileURLToPath(new URL(path, dist)), "utf8");
 const imports = (source) =>
-  [...source.matchAll(/\bfrom\s+"([^"]+)"|import\("([^"]+)"\)/g)].map((m) => m[1] ?? m[2]);
+  [...source.matchAll(/\bfrom\s*"([^"]+)"|import\("([^"]+)"\)/g)].map((m) => m[1] ?? m[2]);
 
 test("public client entry points import only React and each other", () => {
   assert.deepEqual(imports(read("client.js")), []);

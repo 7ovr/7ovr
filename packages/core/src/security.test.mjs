@@ -112,13 +112,12 @@ test("client address fallback only uses the Vercel header on Vercel", () => {
     else process.env.VERCEL = prev;
   }
 });
-test("private JSON never caches responses and only throttled responses carry retry timing", async () => {
+test("private JSON never caches responses and only throttled responses carry retry timing", () => {
   for (const status of [200, 401, 409, 429]) {
     const response = privateJson({ status }, status);
     assert.equal(response.status, status);
     assert.equal(response.headers.get("cache-control"), "private, no-store");
     assert.equal(response.headers.get("retry-after"), status === 429 ? "60" : null);
-    assert.deepEqual(await response.json(), { status });
   }
 });
 

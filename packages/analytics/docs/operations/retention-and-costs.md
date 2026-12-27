@@ -4,13 +4,13 @@ Analytics keeps one row per day, page and consenting browser in `analytics_daily
 
 ## Estimate Storage
 
-Rows per day are roughly consenting visitors multiplied by the distinct pages each one opens. A row takes about 100 to 110 bytes including its primary key index.
+Rows per day are roughly consenting visitors multiplied by the distinct pages each one opens. Plan for about 126 bytes per row including receipt fields and the primary key index. These are estimates. Allow extra space for PostgreSQL overhead, paths, gaps and revocation markers.
 
 | Consenting visitors per day | Pages each | Rows per year | Approximate size |
 | --------------------------- | ---------- | ------------- | ---------------- |
-| 200                         | 3          | 220,000       | 24 MB            |
-| 1,000                       | 3          | 1.1 million   | 120 MB           |
-| 2,000                       | 3          | 2.2 million   | 240 MB           |
+| 200                         | 3          | 220,000       | 28 MB            |
+| 1,000                       | 3          | 1.1 million   | 139 MB           |
+| 2,000                       | 3          | 2.2 million   | 277 MB           |
 
 Two developer benchmarks run against a disposable database. Neither touches live data.
 
@@ -19,21 +19,23 @@ pnpm --filter @7ovr/analytics benchmark <disposable database URL>
 pnpm --filter @7ovr/analytics benchmark:report <disposable database URL>
 ```
 
-The first compares path storage designs. On PostgreSQL 17 with 538,000 rows, the integer dictionary used 101 bytes per row, a hashed 64-bit path key 128 bytes and an inline pathname 167 bytes.
+The first compares path storage designs. Before consent receipts were added, on PostgreSQL 17 with 538,000 rows, the integer dictionary used 101 bytes per row, a hashed 64-bit path key 128 bytes and an inline pathname 167 bytes.
 
-The second loads about 1.1 million rows over 365 days with 300 paths. It measures the first report and repeated reads separately and times writes. For each preset and one custom range it checks the report against separate reference queries: range totals, every day including empty ones, the number of pages and the visitors and views of each listed page. The first report counts distinct visitors for the range, each day and each page directly from daily rows. These counts stay exact across arbitrary date ranges.
+The second loads about 2.2 million rows over 730 days with 300 paths so two full 365-day periods fit. For each range it times an uncached report with and without a comparison, immediate repeats and revisits. A fresh reader starts with an empty application cache. PostgreSQL may still have data in memory. Report reads use the default five-second deadline. Independent SQL checks visitor and view totals for both periods, daily counts including empty days and the selected period’s page rankings. The benchmark also times writes.
 
 ## Repeat Reports
 
-Each Analytics instance keeps the last report's aggregate counts, page list and gap markers in memory. It keeps no visitor IDs in this copy. Every request still requires authorization and a database query. The query checks storage and compares the [PostgreSQL transaction snapshot](https://www.postgresql.org/docs/17/functions-info.html#FUNCTIONS-PG-SNAPSHOT) in the same statement that calculates the report. An identical request on the same instance and unchanged snapshot skips the expensive aggregation. A database error fails the request.
+Each Analytics instance keeps up to four recently used reports in memory. These contain aggregate counts, page lists and gap markers without visitor IDs. For example, you can compare the last year with today and return to the yearly report without a second full scan when the database is unchanged.
 
-Expect a fresh calculation after writes, even unrelated CMS or CRM writes, on another instance, on a read replica or when the date range, sorting or pagination changes. This optimization reduces query work on quiet sites. It adds no tables, writes, background tasks or services. A dashboard request can still wake Neon, and each accepted page view still writes to PostgreSQL.
+The previous period adds a totals-only aggregate and a gap lookup to the same statement. It does not rank the previous pages or send another report request. The retention cutoff is part of the cache key. Every stats request still requires authorization. The database checks storage and compares the [PostgreSQL transaction snapshot](https://www.postgresql.org/docs/17/functions-info.html#FUNCTIONS-PG-SNAPSHOT) in the same statement that calculates the report. Reuse requires the same query, instance and snapshot. Writes, including unrelated CMS or CRM changes, can invalidate the snapshot. A read replica always recalculates. A database error fails the request.
+
+Sorting, paging and using Back or Forward within the same complete page list stay in the browser. Refresh, changing the date range and paging through a server-paginated list send a request and can wake Neon. Invalid or expired ranges are rejected before calling the site's authorization handler. The benchmark reports the time to return to a range after looking at its last day separately from an immediate repeat.
 
 ## Storage Budget
 
-`storageBudgetMb`, or `ANALYTICS_STORAGE_BUDGET_MB`, defaults to 250 MB and covers the three analytics tables. It is a soft limit checked by each server instance.
+`storageBudgetMb`, or `ANALYTICS_STORAGE_BUDGET_MB`, defaults to 250 MB and covers the four analytics tables. It is a soft limit checked by each server instance.
 
-- The first eligible view on a new instance measures storage and conditionally writes its count in one SQL statement. Concurrent views share the check, then write their own counts if there is room. At a full budget the statement skips both the view and any new path.
+- The first eligible batch on a new instance measures storage and conditionally writes its counts in one SQL statement. At a full budget it skips all views and new paths. Later batches wait for this check before writing.
 - The next eligible view checks again after 30 minutes, or 10 minutes above 80% of the budget. A full budget backs off to 10, 20 and 40 minutes, then hourly. There is no timer or background query. Opening the dashboard also updates the storage state on the instance that serves it.
 - At 80% it calls `onWarning`, which defaults to `console.warn`, and the dashboard shows a warning. Warnings repeat only when the state changes and contain sizes, never paths or identifiers.
 - At 100% it stops writing views. The check that finds the budget full records the day as incomplete in the same statement. Browsers are told to pause sending views until the next check.
@@ -42,34 +44,34 @@ Expect a fresh calculation after writes, even unrelated CMS or CRM writes, on an
 
 PostgreSQL keeps the file space of deleted rows. After `analytics-prune`, `pg_total_relation_size` stays the same, and VACUUM marks the space for reuse by new rows instead of returning it. Analytics therefore reports two numbers.
 
-| Number              | Meaning                                                                                                                                             |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Allocated**       | Space PostgreSQL holds for the three tables, including free space left by deleted rows.                                                             |
-| **Used** (estimate) | Below 80% of the budget, the allocated size. Above it, daily rows multiplied by 110 bytes, plus the path and gap tables, never more than allocated. |
+| Number              | Meaning                                                                                                                                                         |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Allocated**       | Space PostgreSQL holds for the four tables, including free space left by deleted rows.                                                                          |
+| **Used** (estimate) | Below 80% of the budget, the allocated size. Above it, daily rows multiplied by 126 bytes, plus the path, gap and revocation tables, never more than allocated. |
 
 Above 80%, daily rows are the larger of PostgreSQL's live row statistic and the row count saved by the last VACUUM or ANALYZE. A table that was never vacuumed or analyzed counts as fully used. Live row statistics restart from zero after crash recovery, a failover, `pg_stat_reset()` or a host restart that discards them, so a large table could otherwise look almost empty after one new row. Taking the larger number keeps the budget conservative.
 
-The budget state follows the used estimate, so collection resumes after pruning without `VACUUM FULL`. Pruning lowers the live row statistic at once. The saved row count drops when the cleanup run finishes and runs `ANALYZE analytics_daily` once, or when autovacuum processes the table. If you delete rows by hand, run `ANALYZE analytics_daily` afterwards. ANALYZE needs the table owner, usually the role that ran `analytics-migrate`. With another role PostgreSQL skips it with a warning and the estimate waits for autovacuum. The dashboard and warnings show both numbers. The estimate is approximate, so leave headroom in your database plan.
+The budget state follows the used estimate, so collection resumes after pruning without `VACUUM FULL`. Pruning lowers the live row statistic at once. The saved row count drops when the cleanup run finishes and runs `ANALYZE analytics_daily` once, or when autovacuum processes the table. If you delete rows by hand, run `ANALYZE analytics_daily` afterwards. ANALYZE needs the table owner, usually the role that ran `analytics-migrate`. With another role PostgreSQL skips it with a warning and the estimate waits for autovacuum. The storage badge below the Pages table shows estimated use against the budget. Hover over it, tap it or focus it and press Enter to see allocated space. The estimate is approximate, so leave headroom in your database plan.
 
 ## Limits at a Glance
 
-| Limit                    | Default                                                   | Notes                                                                                                                                                     |
-| ------------------------ | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| View budget              | 2 seconds, `timeouts.collectionMs` from 100 to 10,000     | Each write includes pool wait and transaction. A follower can also wait for one shared storage check.                                                     |
-| Report budget            | 5 seconds, `timeouts.reportMs` from 100 to 30,000         | Authorization, pool wait and query together.                                                                                                              |
-| Request body             | 1 KB with its own time limit                              | Checked before PostgreSQL.                                                                                                                                |
-| Concurrent database work | 4 per instance, `traffic.concurrentRequests` from 1 to 64 | Shared by views and reports. Reports use at most half. Extra requests get `429`.                                                                          |
-| Connections              | The pool's `max`, 10 for pools from `connect()`           | Analytics work stays within the concurrency limit above. Cleanup and standalone sign-in use the same pool.                                                |
-| Storage budget           | 250 MB, `storageBudgetMb`                                 | Soft limit checked every 30 minutes, every 10 above 80%, with backoff when full.                                                                          |
-| Failure pause            | 1 second, doubling to 5 minutes                           | Starts when the failed attempt ends, so a slow timeout still pauses for the full interval.                                                                |
-| Database wake-ups        | Accepted views, dashboard loads and cleanup runs          | No timers, polling or background queries. Consent and filtered views skip PostgreSQL. A storage check can wake the database even if it pauses collection. |
+| Limit                    | Default                                                   | Notes                                                                                                                                                                                                                                                           |
+| ------------------------ | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| View budget              | 2 seconds, `timeouts.collectionMs` from 100 to 10,000     | Each write includes pool wait and transaction. A follower can also wait for one shared storage check.                                                                                                                                                           |
+| Report budget            | 5 seconds, `timeouts.reportMs` from 100 to 30,000         | Authorization, pool wait and query together.                                                                                                                                                                                                                    |
+| Request body             | 1 KB with its own time limit                              | Checked before PostgreSQL.                                                                                                                                                                                                                                      |
+| Concurrent database work | 4 per instance, `traffic.concurrentRequests` from 1 to 64 | Shared by views and reports. Reports use at most half. Extra requests get `429`.                                                                                                                                                                                |
+| Connections              | The pool's `max`, 10 for pools from `connect()`           | Analytics work stays within the concurrency limit above. Cleanup and standalone sign-in use the same pool.                                                                                                                                                      |
+| Storage budget           | 250 MB, `storageBudgetMb`                                 | Soft limit checked every 30 minutes, every 10 above 80%, with backoff when full.                                                                                                                                                                                |
+| Failure pause            | 1 second, doubling to 5 minutes                           | Starts when the failed attempt ends, so a slow timeout still pauses for the full interval.                                                                                                                                                                      |
+| Database wake-ups        | Accepted views, dashboard loads and cleanup runs          | No timers, polling or background queries. Grants, refusals without an ID and filtered views skip PostgreSQL. Withdrawal with a valid cookie can wake the database and scan the daily table. A storage check can wake the database even if it pauses collection. |
 
 ## Database Failures and Incomplete Days
 
-- Each view gets a 2 second budget for its pooled connection and write, and each report 5 seconds. When several views arrive together on a fresh instance, the first combines its storage check with its write. Followers wait for that check, then receive their own write budget. With the defaults, that can take around 4 seconds in total. Change them with `timeouts: { collectionMs, reportMs }`. Reading the request body has its own 2 second limit. The 2 second default was chosen without measurements against a waking Neon database. If cold starts take longer, views arriving during the wake-up are dropped and recorded as an incomplete day. Raise `collectionMs` if that happens often.
+- Each batch gets a 2 second budget for its pooled connection and write, and each report 5 seconds. A batch that waits for the first storage check then receives its own write budget. With the defaults, that can take around 4 seconds in total. Change them with `timeouts: { collectionMs, reportMs }`. Reading the request body has its own 2 second limit. The 2 second default was chosen without measurements against a waking Neon database. If cold starts take longer, views arriving during the wake-up are dropped and recorded as an incomplete day. Raise `collectionMs` if that happens often.
 - Report authorization counts against the report budget. If it has not finished by then, the request answers `503`. The work slot stays taken until the authorization settles, so slow sign-in checks cannot pile up beyond the concurrency limit.
 - Writes and reports run in a short transaction with `SET LOCAL statement_timeout` set to the time left, so PostgreSQL cancels a blocked or slow statement itself. The setting ends with the transaction and never reaches other products sharing the pool. An outstanding checkout keeps its concurrency slot after a timeout until it fails or the late connection goes straight back to the pool. If PostgreSQL stops answering entirely, the request gives up one second after its budget and closes that connection. Network delays can still stretch a request beyond these figures.
-- Each accepted view takes three database round trips, including the first one on a new instance. These begin the transaction with the timeout, run the conditional write and commit. Establishing a new connection adds network, TLS and authentication exchanges. The benchmark compares this with an unbounded write.
+- Each batch takes three database round trips. These begin the transaction with the timeout and visitor locks, run the conditional write and commit. Establishing a new connection adds network, TLS and authentication exchanges. The benchmark replays identical views as individual transactions, batches of four and unbounded writes, checking the total after each run. The full batch case models simultaneous arrivals on a single instance.
 - If PostgreSQL fails or times out, that instance stops writing for 1 second, doubling up to 5 minutes, counted from the end of the failed attempt. Browsers receive `Retry-After` and pause until then.
 - Each instance runs at most four analytics database operations at once, shared by views and reports. Reports use at most two of them and are authorized inside that limit. Extra views get `429`.
 
@@ -140,9 +142,15 @@ The command stops after the last batch or after `--batches` batches. It exits wi
 
 ## Emergency Switch
 
-Set `ANALYTICS_ENABLED=false` and redeploy, or pass `enabled: false`. The view handler answers `204` with a pause signal without reading the body or touching PostgreSQL, and browsers stop sending views for an hour. `analytics.page()` returns `null`, so pages rendered after the change load no tracker. Static pages built earlier still send a view until they pause. Accepting the panel stores the choice in the browser and deletes any earlier analytics cookie, so an identifier from before a withdrawal can never be counted again. No new cookie is issued while collection is off. When it is enabled again, the first view is answered as missing consent and the panel asks once more, which issues a fresh identifier. Withdrawal keeps working, and the dashboard shows that collection is off.
+Set `ANALYTICS_ENABLED=false` and redeploy, or pass `enabled: false`. The view handler answers `204` with a pause signal without reading the body or touching PostgreSQL, and browsers stop sending views for an hour. `analytics.page()` returns `null`, so pages rendered after the change load no tracker. Static pages built earlier still send a view until they pause. While disabled, the server refuses grants. Omit the new-consent prompt while keeping settings available to existing visitors. Withdrawal keeps working, and the dashboard shows that collection is off.
 
 ## Keep Database Costs Low
+
+The first eligible view starts work immediately. Other validated views on the same instance and calendar day can join while it waits for the storage check or a pool connection. Each request still occupies a concurrency slot, limiting a batch to four views by default. There is no timer, background worker or external queue. Once the connection arrives, the batch closes. PostgreSQL takes shared locks for all participating browsers before checking expiry and revocation. A repeated view adds to the count even if it shares a row with another view in the batch. Every request waits for the same commit, so a failed transaction affects the whole batch.
+
+Batching reduces connections and commits during bursts. Isolated views still wake a sleeping database. A second page in the same visit can extend the awake window even when the daily counter already exists. Normal writes skip the gap table unless there are missing days to record. Granting consent, declining without a visitor cookie and serving cached page markup require no Analytics database connection. Withdrawing with a valid cookie still needs a transaction to erase the visitor's rows and block replay.
+
+Check the whole site when investigating idle time. A CMS redirect proxy can query PostgreSQL before a visitor makes a choice. On a static site, defer ordinary redirects to the catch-all page where supported. Disable the CRM unread badge in long-lived editor tabs with `<FolderLinks unread={false} />` if the minute-by-minute refresh is unnecessary.
 
 [Neon Free quotas](https://neon.com/faqs/free-plan-limits-and-quotas) currently include 100 CU-hours per project each month, 5 GB of public network transfer per project and 1 GB of storage per project, subject to a 20 GB storage limit across the account. At a constant 0.25 CU the monthly allowance buys about 400 active hours, roughly 13 hours a day in a 30-day month. Higher compute sizes use the allowance faster.
 

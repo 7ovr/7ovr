@@ -59,8 +59,8 @@ export const generateStaticParams = cms.staticParams;
 export async function generateMetadata({ params }: Props) {
   const { content, alternates } = await cms.read(params, "pages", "home");
   return {
-    title: content.seoTitle || content.title,
-    description: content.seoDescription,
+    title: content.seoTitle?.trim() || content.title,
+    description: content.seoDescription?.trim() || undefined,
     alternates,
   };
 }
@@ -75,18 +75,35 @@ export default async function Page({ params }: Props) {
 
 For [Optional Content and Links](../publishing/read-by-path.md#reuse-content-from-another-page), use `cms.readPage("home", locale)` and `cms.pathFor("home", locale)`. An unpublished translation leaves the current page available.
 
+The SEO tab recognizes optional localized text fields named `seoTitle` and `seoDescription` and a localized image field named `seoImage`. Omit all three to hide the tab. The search preview illustrates the selected translation’s public URL and snippet. Your site renders the published metadata. To include a sharing image, resolve its saved ID with `cms.media` and pass the absolute image URL and alt text to `openGraph.images`.
+
 If you set `openGraph` in `generateMetadata`, include `openGraph.images` for the sharing image you want. [Next.js replaces the layout's Open Graph settings](https://nextjs.org/docs/app/api-reference/functions/generate-metadata#merging) when a page defines its own.
 
-Enable published redirects in `src/proxy.ts`, or call `cms.proxy` from your existing proxy. Exclude your site's static asset prefixes from the matcher.
+### Avoid Duplicate Redirect Lookups
+
+On Next.js 16.5, a catch-all page that calls `cms.read` or `cms.resolve` can handle ordinary redirects on a cache miss. Let Next.js serve cached pages directly. In `src/proxy.ts`, keep the database lookup for requests that need the original query string, URL encoding or method. Exclude your site's static asset prefixes from the matcher.
 
 ```ts
 import { cms } from "@/lib/cms";
 
-export const proxy = cms.proxy;
+export function proxy(request: Request) {
+  return cms.proxy(request, { deferToPage: true });
+}
+
 export const config = {
   matcher: ["/((?!api/|admin(?:/|$)|_next/|sitemap\\.xml$|robots\\.txt$|favicon\\.ico$).*)"],
 };
 ```
+
+### Avoid a lookup for each unknown URL
+
+For a small site on Next.js 16 using the Data Cache, set `createCms(site, { pool, publicationCache: "my-site" })` in the Next.js app. Use a unique name per site and database. Leave this option out of seed scripts, development and standalone processes. It defaults to off.
+
+The cache holds one index of live paths and redirects, page links per configured locale and published host page content. Random missing URLs share the index. They do not create a CMS Data Cache entry per request. A cold cache still needs PostgreSQL. Rendering a real document on a page cache miss still reads its published revision. The proxy uses its own live lookup when it needs to preserve a query string or a noncanonical path.
+
+Use the same namespace for public rendering and the editor. Publishing expires the `7ovr-cms:my-site` tag and refreshes the layout and sitemap. If you publish outside the Next.js editor, expire that tag and revalidate the layout and sitemap from the app before relying on the changes. Vercel deployments use separate cache keys when `VERCEL_DEPLOYMENT_ID` is available. Leave caching disabled for large route indexes or when external publishers cannot invalidate the cache.
+
+Keep `export const proxy = cms.proxy` if you use a custom missing-page response, depend on proxy-only redirects, disable on-demand routes or use an older Next.js version. In a production build on Next.js 16.4.6 we saw a duplicate Location header for a moved page without the proxy. After publishing a slug change, test the old URL with and without a query string. Both should return a single 308 to the current address. Cache misses, new paths, requests with campaign parameters and regeneration after publishing can still wake PostgreSQL.
 
 For a CMS-only sitemap, create `src/app/sitemap.ts`:
 
@@ -239,3 +256,14 @@ The editor labels pages by title. Use `<Admin pageNames="path" />` to label them
 ## Search privacy
 
 Admin searches stay in memory and clear on reload. Image search uses an authenticated POST body. Other list filters still appear in the URL. You can explicitly use `<Admin searchInUrl />` for shareable document searches. The resulting `q` value can appear in history, logs and analytics. Avoid this setting on sites that handle sensitive information. Set `Referrer-Policy: no-referrer` on all admin pages and exclude them from analytics.
+
+## Protect Admin and Preview Pages
+
+Apply these response headers at the host or in the existing Next.js configuration. Adapt the paths for a custom mount. Merge the frame directives with any existing content security policy. The CMS preview needs to appear in an iframe on the same origin. Do not send the admin framing restriction on the preview route.
+
+| Route                 | Content-Security-Policy  | X-Frame-Options |
+| --------------------- | ------------------------ | --------------- |
+| `/admin/:path*`       | `frame-ancestors 'none'` | `DENY`          |
+| `/cms-preview/:path*` | `frame-ancestors 'self'` | `SAMEORIGIN`    |
+
+Set `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff` on both. Cover the base paths and localized rewrites. On staging, check the final response after proxy and CDN processing. Confirm HTTPS and Secure cookies, a signed-out preview returning 404 and no shared caching of private responses. Verify host-wide HTTPS coverage before enabling HSTS. Review trusted proxy addresses, production log redaction, backups, retention jobs and emergency revocation separately.

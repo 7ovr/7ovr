@@ -1,3 +1,4 @@
+import type { MediaCleanup, MediaCleanupCandidate } from "@7ovr/cms/editor";
 import { createCms } from "@7ovr/cms/next";
 
 export const cms = createCms({
@@ -51,3 +52,20 @@ export function withSharedPool(pool: import("@7ovr/core/postgres").Pool) {
 type AuthorizeMethod = Parameters<typeof cms.authorizeAdmin>[1];
 type Assert<Value extends true> = Value;
 export type RejectsUnknownMethod = Assert<"PUT" extends AuthorizeMethod ? false : true>;
+
+export async function checkCleanup(reviewedIds: readonly string[], apply: boolean) {
+  const policy = { olderThanDays: 90, limit: 25 };
+  const counts: { matched: number; deleted: number } = await cms.cleanMedia({ ...policy, apply });
+  const preview = await cms.cleanMedia({ ...policy, includeCandidates: true });
+  const candidates: MediaCleanupCandidate[] = preview.candidates;
+  const result = await cms.cleanMedia({ ...policy, apply: true, reviewedIds });
+  const skipped: string[] = result.skippedIds;
+  return { counts, candidates, skipped, deleted: result.deletedIds };
+}
+
+export type RejectsDestructivePreview = Assert<
+  { olderThanDays: 1; includeCandidates: true; apply: true } extends MediaCleanup ? false : true
+>;
+export type RejectsImplicitApply = Assert<
+  { olderThanDays: 1; reviewedIds: string[] } extends MediaCleanup ? false : true
+>;

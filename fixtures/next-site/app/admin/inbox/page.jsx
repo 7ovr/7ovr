@@ -5,14 +5,6 @@ import "@7ovr/crm/admin.css";
 
 export default function InboxPage() {
   return (
-    <Admin
-      basePath="/admin"
-      navigation={
-        <>
-          <CollectionLinks />
-          <AnalyticsLink />
-        </>
-      }
-    />
+    <Admin basePath="/admin" navigation={<CollectionLinks />} afterFolders={<AnalyticsLink />} />
   );
 }

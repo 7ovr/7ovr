@@ -1,3 +1,5 @@
+import { useSessionSignal } from "@7ovr/ui/session-boundary";
+import { ImageInfo, type ImageGuide } from "@/admin/image-info";
 import { responses } from "@/admin/responses";
 import { useAdminLanguage } from "@/admin/i18n";
 import { InlineCopy } from "@/admin/inline-copy";
@@ -26,7 +28,7 @@ import { Skeleton } from "@7ovr/ui/skeleton";
 import { Spinner } from "@7ovr/ui/spinner";
 import { Textarea } from "@7ovr/ui/textarea";
 import { api, endpoint, fieldLabel } from "@/admin/client";
-import type { Field as FieldDefinition, ImageValue } from "@/schema";
+import { characterCount, type Field as FieldDefinition, type ImageValue } from "@/schema";
 
 export type FieldValue = string | number | boolean | ImageValue | undefined;
 const MarkdownInput = lazy(() =>
@@ -94,6 +96,28 @@ export function FieldShell({
   );
 }
 
+export function LengthHint({ field, value }: { field: FieldDefinition; value: string }) {
+  const { t } = useAdminLanguage();
+  if (field.type !== "text" || (!field.maxLength && !field.recommendedLength)) return null;
+  const count = characterCount(value);
+  return (
+    <FieldDescription
+      className={
+        field.maxLength && count > field.maxLength
+          ? "text-destructive"
+          : field.recommendedLength && count > field.recommendedLength
+            ? "text-warning"
+            : undefined
+      }
+    >
+      {t("Characters: {{count}}", { count })}
+      {field.recommendedLength &&
+        " · " + t("Suggested: {{limit}}", { limit: field.recommendedLength })}
+      {field.maxLength && " · " + t("Limit: {{limit}}", { limit: field.maxLength })}
+    </FieldDescription>
+  );
+}
+
 interface TextInputProps {
   disabled?: boolean;
   name: string;
@@ -141,15 +165,26 @@ export function TextInput({
   );
 }
 
-export function ImagePreview({ image, className }: { image: ImageValue; className?: string }) {
+export function ImagePreview({
+  image,
+  className,
+  guide,
+}: {
+  image: ImageValue;
+  className?: string;
+  guide?: ImageGuide | undefined;
+}) {
   const { t } = useAdminLanguage();
-  const [source, setSource] = useState<{ url: string; srcSet?: string | undefined }>();
+  const signal = useSessionSignal();
+  const [source, setSource] = useState<ReturnType<typeof responses.media.parse>>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
     setSource(undefined);
     setFailed(false);
-    api(responses.media, endpoint + "?view=media&id=" + encodeURIComponent(image.id))
+    api(responses.media, endpoint + "?view=media&id=" + encodeURIComponent(image.id), {
+      signal: signal ?? null,
+    })
       .then((media) => {
         if (active) setSource(media);
       })
@@ -159,7 +194,7 @@ export function ImagePreview({ image, className }: { image: ImageValue; classNam
     return () => {
       active = false;
     };
-  }, [image.id]);
+  }, [image.id, signal]);
   if (failed)
     return (
       <StatePanel
@@ -170,19 +205,23 @@ export function ImagePreview({ image, className }: { image: ImageValue; classNam
   const size = className ?? "h-60 w-full object-contain";
   if (!source) return <Skeleton className={size} />;
   return (
-    <img
-      className={size}
-      src={source.url}
-      srcSet={source.srcSet}
-      sizes="(max-width: 640px) 100vw, 600px"
-      loading="lazy"
-      onError={() => setFailed(true)}
-      alt={image.decorative ? "" : image.alt}
-    />
+    <>
+      <img
+        className={size}
+        src={source.url}
+        srcSet={source.srcSet}
+        sizes="(max-width: 640px) 100vw, 600px"
+        loading="lazy"
+        onError={() => setFailed(true)}
+        alt={image.decorative ? "" : image.alt}
+      />
+      {guide && <ImageInfo guide={guide} {...source} />}
+    </>
   );
 }
 
 interface ImageFieldProps {
+  guide: ImageGuide;
   name: string;
   title: string | undefined;
   help: string;
@@ -196,6 +235,7 @@ interface ImageFieldProps {
 }
 
 function ImageField({
+  guide,
   name,
   image,
   title,
@@ -213,6 +253,7 @@ function ImageField({
   const library = (
     <LibraryDialog
       view="images"
+      guide={guide}
       size={image || loading ? "sm" : "default"}
       disabled={uploading || loading}
       choose={(id) => {
@@ -239,7 +280,13 @@ function ImageField({
       {image || loading ? (
         <div className="grid gap-4 rounded-lg border p-3 sm:grid-cols-[160px_minmax(0,1fr)]">
           {image ? (
-            <ImagePreview image={image} className="h-40 w-full self-start object-contain" />
+            <div className="grid gap-2">
+              <ImagePreview
+                guide={guide}
+                image={image}
+                className="h-40 w-full self-start object-contain"
+              />
+            </div>
           ) : (
             <Skeleton aria-hidden="true" className="h-40 w-full self-start" />
           )}
@@ -342,6 +389,7 @@ export function ContentField({
       .join(" ");
     return (
       <ImageField
+        guide={field}
         name={name}
         title={field.label}
         help={help}
@@ -493,6 +541,9 @@ export function ContentField({
           invalid={Boolean(error)}
           onChange={onChange}
         />
+      )}
+      {!loading && field.type === "text" && (
+        <LengthHint field={field} value={typeof value === "string" ? value : ""} />
       )}
     </FieldShell>
   );

@@ -8,6 +8,8 @@ export interface EditorOptions extends AdminCredentials {
   pool?: never;
   blobToken?: string;
   localMediaDirectory?: string;
+  publicOrigin?: string;
+  draftRecovery?: boolean;
   onPublished?: (scope: Scope) => void | Promise<void>;
 }
 

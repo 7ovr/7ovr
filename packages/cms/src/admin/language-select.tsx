@@ -8,10 +8,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@7ovr/ui/select";
-import { languageName } from "@/admin/client";
+import { StatusBadge } from "@/admin/status-badge";
+import { languageName, state, type Row } from "@/admin/client";
 
 interface LanguageSelectProps {
   locales: readonly string[];
+  scopes: ReadonlyMap<string, Row>;
   value: string;
   onChange: (locale: string) => void;
   disabled?: boolean;
@@ -23,7 +25,14 @@ export function languageLabel(locale: string, uiLanguage = "en") {
   return name.charAt(0).toLocaleUpperCase(uiLanguage) + name.slice(1);
 }
 
-export function LanguageSelect({ locales, value, onChange, disabled, label }: LanguageSelectProps) {
+export function LanguageSelect({
+  locales,
+  scopes,
+  value,
+  onChange,
+  disabled,
+  label,
+}: LanguageSelectProps) {
   const { t, uiLanguage } = useAdminLanguage();
   const items = locales.map((locale) => ({
     value: locale,
@@ -42,11 +51,14 @@ export function LanguageSelect({ locales, value, onChange, disabled, label }: La
         <LanguagesIcon aria-hidden="true" className="text-muted-foreground" />
         <SelectValue />
       </SelectTrigger>
-      <SelectContent align="start" alignItemWithTrigger={false}>
+      <SelectContent align="start" alignItemWithTrigger={false} className="w-max">
         <SelectGroup>
           {items.map((item) => (
             <SelectItem key={item.value} value={item.value} label={item.label}>
-              {item.label}
+              <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-1.5">
+                <span className="wrap-anywhere">{item.label}</span>
+                <StatusBadge status={state(scopes.get(item.value))} />
+              </span>
             </SelectItem>
           ))}
         </SelectGroup>

@@ -20,6 +20,11 @@ const site = z.custom<SiteConfig>((input) => {
   }
 });
 const catalog = z.object({
+  publicOrigin: z
+    .url({ protocol: /^https?$/ })
+    .refine((value) => new URL(value).origin === value)
+    .optional(),
+  draftRecovery: z.boolean().optional(),
   site,
   entries: z.array(
     z.object({
@@ -37,8 +42,15 @@ const catalog = z.object({
   pendingRefreshes: z.array(z.object({ entryId: z.string(), locale: text, title: z.string() })),
 }) satisfies z.ZodType<Catalog>;
 
-const media = z.object({ url: z.string().min(1), srcSet: z.string().optional() });
+const media = z.object({
+  width: z.number().optional(),
+  height: z.number().optional(),
+  bytes: z.number().optional(),
+  url: z.string().min(1),
+  srcSet: z.string().optional(),
+});
 const image = media.extend({
+  duplicate: z.boolean().optional(),
   id: z.string(),
   filename: text,
   width: z.int().positive(),
@@ -48,16 +60,38 @@ const trashed = z.object({ id: z.string(), title: z.string() });
 
 export const responses = {
   catalog,
+  translation: z.object({ content, changed: z.boolean() }),
   revision,
+  saved: z.union([
+    revision,
+    z.object({ revision, liveRevision: revision.nullable(), publicPath: text }),
+  ]),
   draft: draft.nullable(),
   preview: snapshot.nullable(),
+  publication: z.object({
+    translation: draft.nullable(),
+    shared: draft.nullable(),
+    locales: z.array(z.string()),
+    targets: z.array(z.object({ id: z.string(), locale: z.string() })),
+  }),
   history: z.array(
     draft.extend({ publishedAt: z.iso.datetime().transform((value) => new Date(value)) }),
   ),
   published: z.union([revision, z.object({ revision, refreshPending: z.literal(true) })]),
   deleted: z.object({ refreshPending: z.boolean() }),
   created: z.uuid(),
-  uploaded: z.object({ id: z.uuid() }),
+  uploaded: z.object({ id: z.uuid(), duplicate: z.boolean().optional() }),
+  usage: z.object({
+    items: z.array(
+      z.object({
+        entryId: z.uuid(),
+        title: z.string(),
+        scope: z.string(),
+        status: z.enum(["draft", "live", "trash"]),
+      }),
+    ),
+    more: z.boolean(),
+  }),
   media,
   images: z.object({ items: z.array(image), more: z.boolean() }),
   trash: z.object({ items: z.array(trashed), more: z.boolean() }),

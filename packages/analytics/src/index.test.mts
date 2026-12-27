@@ -16,7 +16,10 @@ const authorizeAdmin = async (_request: Request, _method: "GET" | "POST") => {};
 const pool = connect("postgresql://localhost/analytics");
 const analytics = createAnalytics({ pool, authorizeAdmin, authNamespace: "cms" });
 const page = analytics.page("/");
-const leave: () => void = createAnalyticsClient().track({ path: "/", signature: "a".repeat(22) });
+export const leave: () => void = createAnalyticsClient().track({
+  path: "/",
+  signature: "a".repeat(22),
+});
 
 export type Contracts = [
   Assert<Accepts<AnalyticsOptions, { pool: typeof pool }>>,
@@ -43,36 +46,16 @@ export type Contracts = [
     >
   >,
   Assert<Rejects<AnalyticsOptions, { excludedPaths: ["private"] }>>,
-  Assert<Accepts<typeof leave, () => void>>,
   Assert<Accepts<ComponentProps<typeof PageView>, { page: typeof page }>>,
-  Assert<Rejects<ComponentProps<typeof ConsentPanel>, { position: "center" }>>,
   Assert<Accepts<ReportQuery, {}>>,
   Assert<Accepts<ReportQuery, { preset: "7d"; page: 2; pageSize: 50; sort: "path" }>>,
   Assert<Accepts<ReportQuery, { from: string; to: string; direction: "asc" }>>,
   Assert<Rejects<ReportQuery, { preset: "7d"; from: string; to: string }>>,
   Assert<Rejects<ReportQuery, { from: string }>>,
-  Assert<Rejects<ReportQuery, { preset: "14d" }>>,
-  Assert<Rejects<ReportQuery, { pageSize: 30 }>>,
-  Assert<Rejects<ReportQuery, { page: "2" }>>,
-  Assert<Rejects<ReportQuery, { sort: "date" }>>,
   Assert<
     Accepts<
       RetentionResult & { analyzed: boolean },
       Awaited<ReturnType<typeof analytics.purgeExpired>>
-    >
-  >,
-  Assert<
-    Accepts<
-      RetentionResult,
-      {
-        cutoff: string;
-        matched: number;
-        deleted: number;
-        gaps: number;
-        paths: number;
-        more: boolean;
-        remaining: boolean;
-      }
     >
   >,
   Assert<

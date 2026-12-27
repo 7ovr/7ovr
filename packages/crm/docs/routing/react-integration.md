@@ -38,3 +38,5 @@ export default function InboxPage() {
 For separate routes, render `<Admin basePath="/admin" />` at both `/admin/inbox` and `/admin/contacts`. Configure your host to serve the app when either URL is loaded directly. The default single-page setup keeps the folder in the query string.
 
 Open the inbox in a signed-out browser. The sign-in screen should appear. Submit a contact message, sign in and open it. After signing out, a GET to `/api/crm/inbox` should return HTTP 401.
+
+For [Owner Email Alerts](../forms/owner-alerts.md), configure the transport on the server and set `inboxPath` to the page that renders the inbox. Schedule `crm.drainAlerts()` in a trusted worker. If your server has no callback for work after the response, omit `schedule`. The worker then handles the first send as well as retries.

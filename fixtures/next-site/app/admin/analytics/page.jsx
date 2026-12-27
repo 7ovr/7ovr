@@ -8,6 +8,10 @@ export default function AnalyticsPage() {
   return (
     <Admin
       basePath="/admin"
+      pageLabels={{ "/en": "Welcome" }}
+      editPageHref={(path) =>
+        path === "/en" ? "/admin/pages?editPath=" + encodeURIComponent(path) : undefined
+      }
       navigation={
         <>
           <CollectionLinks />

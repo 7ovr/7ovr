@@ -19,6 +19,10 @@ export default async function Preview({ searchParams }: PageProps<"/cms-preview"
 }
 ```
 
+The built-in editor preview, `cms.preview` and `cms.readPreview` combine the last saved translation with the currently published shared fields. Unpublished shared values are excluded, even before the first shared publication. A notice in Preview explains pending shared edits. Saving is manual.
+
+For a custom preview using `openEditor` or `openStore`, pass `true` as the final argument to `readPreview` or `readPreviewDocument` to use published shared fields. For example, use `editor.readPreviewDocument(request, scope, true)`. Existing low-level calls without this option still combine both saved drafts.
+
 This example renders the homepage. Share its presentation components with the public routes and handle incomplete fields in drafts. Keep the preview route on the editor's origin.
 
 Add a rule for `/cms-preview` to `headers()` in your Next.js config. If you already set frame policies, allow this route to be framed by its own origin.
@@ -38,3 +42,30 @@ async headers() {
 ```
 
 Save a new heading and open **Preview**. The public page keeps its published heading. Verify that preview responses use private, no-store caching and that opening the preview URL while signed out returns 404.
+
+## Select a field in Preview
+
+You can mark individual elements in the authenticated preview route. A developer chooses the field keys. The editor sees **Select field** only when a marked element matches an editable field in the current document.
+
+```tsx
+function Article({ content, preview = false }) {
+  const mark = (name: string) => (preview ? { "data-7ovr-field": name } : {});
+  return (
+    <article>
+      <h1 {...mark("title")}>{content.title}</h1>
+      <p {...mark("details.author")}>{content.details?.author}</p>
+      {content.sources?.map((row) => (
+        <p key={row.id} {...mark(`sources.${row.id}.name`)}>
+          {row.name}
+        </p>
+      ))}
+    </article>
+  );
+}
+```
+
+Set `preview` only in the server component that renders the saved preview. Use simple, visible elements present when the frame loads. Skip empty text elements unless you render a visible placeholder in the preview. Use the row ID for a repeatable field. Keep markers outside user-supplied HTML. A group or array container does not identify a single input.
+
+Choose **Select field**, then click a highlighted element or focus it and press Enter or Space. Escape inside the preview exits selection. The CMS opens the corresponding tab and section and focuses the field. Edits and publication still use the normal form. The preview continues to show saved localized content and published shared content.
+
+The admin attaches the selection behavior inside the same-origin preview iframe. No public script, editor credentials, or cross-window messages are needed. A separate preview tab keeps its normal behavior.

@@ -7,6 +7,8 @@
 
 Build a custom admin page with the same controls as the CMS, CRM and Analytics. Your app supplies the data, navigation and actions. If you already use a product's built-in admin, keep its existing component and stylesheet imports.
 
+For a combined workspace, wrap the admin routes in [AdminPreferences](docs/preferences/language-and-theme.md#share-settings-across-admin-pages) to share language and theme from the loading screen through sign-in and navigation.
+
 ## Requirements
 
 Use React 19, React DOM 19 and a bundler that handles CSS and fonts. Next.js is optional.

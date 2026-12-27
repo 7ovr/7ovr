@@ -1,7 +1,33 @@
-import { sharedScope, state, type Kind, type Row } from "@/admin/client";
+import { sharedScope, state, type Kind, type Row, type PublicationState } from "@/admin/client";
+import type { Draft } from "@/postgres/index";
+import type { TranslationFilter } from "@/admin/collection-location";
+
+export function matchesTranslation(
+  filter: TranslationFilter,
+  status: PublicationState,
+  shared: PublicationState,
+) {
+  switch (filter) {
+    case "all":
+      return true;
+    case "missing":
+      return status === "Not started";
+    case "draft":
+      return status === "Draft";
+    case "published":
+      return status === "Published" || status === "Changed";
+    case "changed":
+      return (
+        status === "Changed" ||
+        (status === "Published" && (shared === "Changed" || shared === "Draft"))
+      );
+  }
+}
 
 export function publicationSummary(scopes: ReadonlyMap<string, Row>, languages: readonly string[]) {
-  const translations = languages.map((code) => state(scopes.get(code)));
+  const translations = languages
+    .map((code) => state(scopes.get(code)))
+    .filter((status) => status !== "Not started");
   const live = translations.filter((value) => value === "Published" || value === "Changed").length;
   const total = translations.length;
   const shared = state(scopes.get(sharedScope));
@@ -20,6 +46,39 @@ interface DocumentRows {
   row: Row;
   scopes: Map<string, Row>;
   fallbackTitle: string | null;
+}
+
+export type SavedDraft = Draft & { publication?: Pick<Row, "liveRevision" | "publicPath"> };
+export function recordSavedDraft(entries: Row[], id: string, scope: string, draft: SavedDraft) {
+  const first = entries.findIndex((row) => row.id === id);
+  if (first < 0) return entries;
+  const entry = entries[first]!;
+  const index = entries.findIndex((row) => row.id === id && row.scope === scope);
+  const old = entries[index];
+  if (old?.revision && old.revision >= draft.revision) return entries;
+  const title = draft.content.title;
+  const saved: Row = {
+    id,
+    kind: entry.kind,
+    model: entry.model,
+    scope,
+    revision: draft.revision,
+    title:
+      (typeof title === "string" ? title : title === undefined ? "" : JSON.stringify(title)) ||
+      draft.path,
+    path: draft.path,
+    publicPath: draft.publication ? draft.publication.publicPath : (old?.publicPath ?? null),
+    liveRevision: draft.publication ? draft.publication.liveRevision : (old?.liveRevision ?? null),
+  };
+  const result = entries.slice();
+  if (index >= 0) result[index] = saved;
+  else if (entry.scope === null) result[first] = saved;
+  else {
+    let at = first;
+    while (result[at]?.id === id && (result[at]?.scope ?? "") < scope) at++;
+    result.splice(at, 0, saved);
+  }
+  return result;
 }
 
 export function indexCollections(rows: readonly Row[]) {

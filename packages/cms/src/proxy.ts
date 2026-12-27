@@ -3,6 +3,7 @@ import type { openStore } from "@/postgres/index";
 
 export interface ProxyOptions {
   onMissing?: (request: Request) => Response | Promise<Response>;
+  deferToPage?: boolean;
 }
 
 export function createPublicationProxy(
@@ -10,6 +11,17 @@ export function createPublicationProxy(
 ) {
   return async function proxy(request: Request, options?: ProxyOptions) {
     const destination = new URL(request.url);
+    if (
+      options?.deferToPage &&
+      !options.onMissing &&
+      (request.method === "GET" || request.method === "HEAD") &&
+      !/[%A-Z]/.test(destination.pathname) &&
+      (!destination.search ||
+        (request.headers.get("rsc") === "1" &&
+          destination.searchParams.size === 1 &&
+          destination.searchParams.has("_rsc")))
+    )
+      return undefined;
     const path = destination.pathname.toLowerCase();
     if (
       [

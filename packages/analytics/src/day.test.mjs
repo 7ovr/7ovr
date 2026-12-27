@@ -5,6 +5,7 @@ import {
   daySpan,
   isDay,
   localDay,
+  previousPeriod,
   resolveRange,
   retentionCutoff,
   validateTimeZone,
@@ -83,4 +84,18 @@ test("ranges stay inside retained history and never reach the future", () => {
     assert.throws(() => resolveRange(range, today, retained), RangeError);
   assert.throws(() => resolveRange({ preset: "yesterday" }, today, today), RangeError);
   assert.equal(resolveRange({ preset: "today" }, today, today).from, today);
+});
+
+test("previous periods use whole local dates across DST, leap days and retention boundaries", () => {
+  for (const [from, to, first, last] of [
+    ["2026-03-08", "2026-03-14", "2026-03-01", "2026-03-07"],
+    ["2026-03-29", "2026-03-30", "2026-03-27", "2026-03-28"],
+    ["2026-10-25", "2026-10-26", "2026-10-23", "2026-10-24"],
+    ["2024-03-01", "2024-03-01", "2024-02-29", "2024-02-29"],
+    ["2026-01-01", "2026-01-03", "2025-12-29", "2025-12-31"],
+  ]) {
+    assert.deepEqual(previousPeriod({ from, to }, first), { from: first, to: last });
+    assert.equal(previousPeriod({ from, to }, addDays(first, 1)), null);
+  }
+  assert.equal(localDay(new Date("2026-10-25T23:15:00Z"), "Europe/Warsaw"), "2026-10-26");
 });

@@ -105,6 +105,8 @@ The basic form displays JSON on errors. For inline feedback, [Show Errors Beside
 
 ## Mount the Inbox
 
+If the inbox returns `503` during setup, check server warnings for missing settings, the canonical origin and sign-in configuration. Also verify the database connection and migrations. The browser receives a generic error.
+
 The built-in inbox calls these exact API paths. Exclude `/api/` and `/admin` from public rewrites and caching.
 
 `src/app/api/crm/inbox/route.ts` for both setups
@@ -162,7 +164,7 @@ The URL restores the folder, filters, sort order, page, page size and open recor
 
 For shareable searches, explicitly set `<Admin searchInUrl />`. Then `/admin/contacts?q=maya&type=enquiry&status=read` opens matching contacts with path routing. Query values can appear in browser history, request logs and analytics. Set the HTTP header `Referrer-Policy: no-referrer` on all admin pages and exclude them from analytics.
 
-The inbox supports English and Polish, the shared theme and a custom `brand`. Use `defaultLanguage="pl"` to start in Polish.
+The inbox supports English and Polish, the shared theme and a custom `brand`. Use `defaultLanguage="pl"` to start in Polish. For a combined admin, wrap the pages in `<AdminPreferences namespace="cms" defaultLanguage="pl" documentLanguage fallback="Studio">{children}</AdminPreferences>` from `@7ovr/ui/provider`. Use the same UI release across products. This applies the CMS language and theme while the inbox is still loading. Without the wrapper, the inbox starts with CRM preferences and switches to CMS preferences when the server confirms shared access.
 
 ## Browse Contacts
 
@@ -181,3 +183,5 @@ A contact record does not establish newsletter consent. Check the [Consent Field
 1. Start the site and open `/contact` on the exact origin in `SITE_URL`. Send a message and check that the thank-you heading appears.
 2. Open `/admin/inbox` and sign in. The new message should be unread. Open it to mark it read, then archive it. Choose **Archived** in the status filter and restore the message.
 3. Sign out. Opening `/api/crm/inbox` should return HTTP 401. On a shared site, signing out also ends the CMS session.
+
+Once the inbox works, you can [Set Up Owner Email Alerts](../forms/owner-alerts.md) without changing the contact form or its confirmation.

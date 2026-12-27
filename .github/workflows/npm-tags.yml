@@ -1,0 +1,52 @@
+name: Sync npm next tags
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview tag changes only
+        type: boolean
+        default: true
+  release:
+    types: [published]
+  schedule:
+    - cron: "37 5 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-next-tags
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: >-
+      github.repository == '7ovr/7ovr' &&
+      github.repository_id == '1476025771' &&
+      github.actor_id == '109145288' &&
+      github.triggering_actor == 'olewandowski1' &&
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/develop')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: develop
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm install --global --ignore-scripts npm@12.2.3 pnpm@12.30.1
+      - run: pnpm install --filter 7ovr-workspace --frozen-lockfile --ignore-scripts
+      - name: Check trusted connections without changing tags
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+        run: |
+          for package in core ui cms crm analytics; do
+            echo "@7ovr/$package"
+            npm dist-tag ls "@7ovr/$package" --registry=https://registry.npmjs.org/
+          done
+      - run: npm run sync:next -- ${{ inputs.dry_run && '--dry-run' || '' }}

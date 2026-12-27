@@ -54,10 +54,17 @@ export function visitorCookieName(secure: boolean) {
   return secure ? "__Host-7ovr-analytics" : "7ovr-analytics";
 }
 
-export function issueVisitor(keys: SigningKeys, now: number, lifetimeDays: number) {
-  const visitor = randomUUID();
-  const expires = Math.floor(now / 1000) + lifetimeDays * 86400;
-  const payload = visitor + "." + expires;
+export function issueVisitor(
+  keys: SigningKeys,
+  now: number,
+  lifetimeDays: number,
+  version = 1,
+  previous?: Grant,
+) {
+  // A repeated Allow cannot erase history or extend an existing token's lifetime.
+  const visitor = previous?.visitor ?? randomUUID();
+  const expires = previous?.expires ?? Math.floor(now / 1000) + lifetimeDays * 86400;
+  const payload = [visitor, expires, Math.floor(now / 1000), version].join(".");
   return { visitor, expiresAt: expires * 1000, value: payload + "." + sign(keys.visitor, payload) };
 }
 
@@ -71,16 +78,31 @@ export function readCookie(header: string | null, name: string) {
   return undefined;
 }
 
-export function verifyVisitor(keys: SigningKeys, value: string | undefined, now: number) {
+// Pre-receipt cookies are accepted for erasure only.
+export function readGrant(keys: SigningKeys, value: string | undefined, now: number) {
   if (!value || value.length > 128) return undefined;
-  const [visitor, expires, signature, extra] = value.split(".");
-  if (extra !== undefined || !visitor || !expires || !uuidPattern.test(visitor)) return undefined;
-  if (!/^\d{1,12}$/.test(expires) || Number(expires) * 1000 <= now) return undefined;
-  const payload = visitor + "." + expires;
-  return matches(keys.visitor, payload, signature) ||
-    (keys.previousVisitor !== undefined && matches(keys.previousVisitor, payload, signature))
-    ? visitor
-    : undefined;
+  const fields = value.split(".");
+  const signature = fields.pop();
+  if (fields.length !== 2 && fields.length !== 4) return undefined;
+  const [visitor, expiry, issued, revision] = fields;
+  if (!visitor || !uuidPattern.test(visitor) || !expiry || !/^\d{1,12}$/.test(expiry))
+    return undefined;
+  const expires = Number(expiry);
+  if (expires * 1000 <= now) return undefined;
+  const payload = fields.join(".");
+  if (
+    !matches(keys.visitor, payload, signature) &&
+    !(keys.previousVisitor && matches(keys.previousVisitor, payload, signature))
+  )
+    return undefined;
+  return { visitor, expires, grantedAt: Number(issued ?? 0), version: Number(revision ?? 0) };
+}
+
+export type Grant = NonNullable<ReturnType<typeof readGrant>>;
+
+export function verifyVisitor(keys: SigningKeys, value: string | undefined, now: number) {
+  const grant = readGrant(keys, value, now);
+  return grant?.version ? grant.visitor : undefined;
 }
 
 export function visitorCookie(name: string, value: string, maxAge: number, secure: boolean) {

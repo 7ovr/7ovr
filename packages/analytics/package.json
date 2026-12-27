@@ -1,6 +1,6 @@
 {
   "name": "@7ovr/analytics",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Consent-based page view and unique visitor counts for Next.js and React sites.",
   "license": "MIT",
   "repository": {
@@ -16,6 +16,7 @@
   "files": [
     "dist",
     "fonts",
+    "THIRD_PARTY_NOTICES",
     "docs"
   ],
   "type": "module",
@@ -46,7 +47,8 @@
     "access": "public"
   },
   "scripts": {
-    "build": "pnpm run clean && tsc && tsc-alias --resolve-full-paths && pnpm run build:css && node -e \"require('node:fs').cpSync('../ui/fonts','fonts',{recursive:true})\"",
+    "build": "pnpm run clean && tsc && tsc-alias --resolve-full-paths && pnpm run build:client && pnpm run build:css && node -e \"require('node:fs').cpSync('../ui/fonts','fonts',{recursive:true})\"",
+    "build:client": "esbuild dist/client.js dist/react/index.js --allow-overwrite --outdir=dist --target=es2022 --charset=utf8 --minify",
     "test": "pnpm build && node --test \"src/**/*.test.mjs\"",
     "typecheck": "tsc --noEmit",
     "prepack": "pnpm --filter @7ovr/core --filter @7ovr/ui build && pnpm run build && node ../../scripts/build-docs.mjs",
@@ -56,15 +58,17 @@
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
-    "@7ovr/core": "0.0.2",
-    "@7ovr/ui": "0.0.2",
+    "@7ovr/core": "0.0.3",
+    "@7ovr/ui": "0.0.3",
     "lucide-react": "^1.83.0",
+    "recharts": "^3.11.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.3.5",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
+    "esbuild": "0.28.2",
     "tailwindcss": "^4.3.5",
     "tsc-alias": "^1.9.12",
     "typescript": "7.0.2"
@@ -80,5 +84,14 @@
     "react-dom": {
       "optional": true
     }
+  },
+  "sevenOvrMigrations": {
+    "analytics": [
+      "001-page-views.sql",
+      "002-consent.sql"
+    ],
+    "analytics_auth": [
+      "001-admin.sql"
+    ]
   }
 }

@@ -1,13 +1,25 @@
-import { defineConfig, createRouteIndex, read, type ContentValues } from "@7ovr/cms";
+import {
+  defineFields,
+  type ModelName,
+  type PublishedContent,
+  defineConfig,
+  createRouteIndex,
+  read,
+  type ContentValues,
+} from "@7ovr/cms";
 import { openStore } from "@7ovr/cms/postgres";
 import { openEditor } from "@7ovr/cms/editor";
 import { renderMarkdown } from "@7ovr/cms/markdown";
 
+const meta = defineFields({
+  category: { type: "select", options: [{ label: "Update", value: "update" }] },
+});
 const site = defineConfig({
   locales: ["de", "fr"],
   defaultLocale: "de",
   posts: {
     article: {
+      ...meta,
       title: { type: "text", required: true, localized: true },
       priority: { type: "number" },
       details: { type: "group", fields: { heading: { type: "text", required: true } } },
@@ -26,10 +38,17 @@ export type RejectsUnknownRowField = AssertFalse<
 export type RejectsTextPriority = AssertFalse<
   { title: string; priority: string } extends Article ? true : false
 >;
+export type RejectsUnknownCategory = AssertFalse<
+  { title: string; category: "missing" } extends PublishedContent<typeof site, "posts.article">
+    ? true
+    : false
+>;
+export type RejectsUnknownModel = AssertFalse<
+  "posts.missing" extends ModelName<typeof site> ? true : false
+>;
 export { minimal, openEditor };
 const routes = createRouteIndex(site, []);
 type Resolution = ReturnType<typeof routes.resolve>;
-export const missing: Resolution = { status: 404, location: undefined, route: undefined };
 export type RejectsRedirectWithoutLocation = AssertFalse<
   { status: 308 } extends Resolution ? true : false
 >;

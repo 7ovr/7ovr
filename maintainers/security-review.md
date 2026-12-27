@@ -41,6 +41,12 @@ This review covers CMS, CRM, Analytics, Core and UI in standalone and shared con
 - **Storage.** Each product owns its migration history. Core serializes migrations, checks applied SQL fingerprints and discards a connection after failed rollback. Consumers that inject a pool own its lifetime. Run the CMS media index and CRM directory migrations before upgrading. The CRM migration uses a brief schema lock, batched updates and concurrent index creation. Use a direct or session-pooled connection with verified TLS for remote hosts. Back up first.
 - **UI.** The shared provider persists language and theme preferences. Admin search state uses the URL. Sign-out does not erase browser history. The count badge hides on failure. CMS-only sites have no dependency on the CRM. Both products currently depend on matching Core and UI releases. Keeping one UI provider instance matters for language and theme, and shared authorization uses Core's error class.
 
+## Owner Email Alerts
+
+The [Owner Email Alerts](../packages/crm/docs/forms/owner-alerts.md) integration sends a private link to a fixed address. The provider receives the sender and recipient, site name and enquiry ID. Treat the ID as private in logs, analytics and referrer headers. The link identifies the enquiry and still requires an authorised session. Disable provider tracking and verify that the host protects the inbox and its API.
+
+The scheduler can send real email. Authenticate it separately from the contact form and monitor missed runs, suppressed jobs and terminal failures. Enquiry storage can continue during a missing migration or a permissions problem without queuing an alert. Check both the saved record and the job in a controlled test. The notification switch cancels pending work, but cannot recall a message already in flight.
+
 ## Before a Client Launch
 
 1. **Check the deployed origin and forwarding rules.** Only trust a client address provided by the hosting layer. Verify the [Vercel Request Headers](https://vercel.com/docs/headers/request-headers#x-vercel-forwarded-for) or configure `clientAddress` from your own trusted proxy. Without a trusted address, only the shared site allowance applies. Origin checks cannot identify a human visitor. Apply traffic controls at the hosting layer for sustained load since PostgreSQL counters still require database work.

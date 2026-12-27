@@ -6,5 +6,5 @@ export const metadata = { robots: { index: false, follow: false } };
 export default async function Preview({ params, searchParams }) {
   const { entryId } = await searchParams;
   const { locale } = await params;
-  return <Document page={await cms.preview({ locale, entryId })} />;
+  return <Document editing page={await cms.preview({ locale, entryId })} />;
 }

@@ -1,6 +1,6 @@
 {
   "name": "@7ovr/crm",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Typed forms and a private submission inbox for Next.js sites.",
   "license": "MIT",
   "repository": {
@@ -22,6 +22,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./resend": {
+      "types": "./dist/resend.d.ts",
+      "import": "./dist/resend.js"
     },
     "./forms": {
       "types": "./dist/forms.d.ts",
@@ -45,8 +49,8 @@
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
-    "@7ovr/core": "0.0.2",
-    "@7ovr/ui": "0.0.2",
+    "@7ovr/core": "0.0.3",
+    "@7ovr/ui": "0.0.3",
     "lucide-react": "^1.83.0",
     "zod": "^4.6.7"
   },
@@ -61,5 +65,20 @@
   "peerDependencies": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
+  },
+  "sevenOvrMigrations": {
+    "crm": [
+      "001-inbox.sql",
+      "002-directory.sql",
+      "003-retention.sql",
+      "004-owner-alerts.sql",
+      "005-alert-reporting.sql"
+    ],
+    "crm_followup": [
+      "001-follow-up.sql"
+    ],
+    "crm_auth": [
+      "001-admin.sql"
+    ]
   }
 }

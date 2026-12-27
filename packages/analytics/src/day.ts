@@ -85,3 +85,9 @@ export function resolveRange(input: RangeInput, today: string, retainedFrom: str
 export function retentionCutoff(today: string, retentionDays: number) {
   return addDays(today, 1 - retentionDays);
 }
+
+export function previousPeriod(range: { from: string; to: string }, retainedFrom: string) {
+  const from = addDays(range.from, -daySpan(range.from, range.to));
+  if (from < retainedFrom) return null;
+  return { from, to: addDays(range.from, -1) };
+}

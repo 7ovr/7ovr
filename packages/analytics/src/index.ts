@@ -1,3 +1,4 @@
+import { analyticsSetting } from "@7ovr/core/limits";
 import { z } from "zod";
 import { createAdminAuth, type AuthorizeAdmin } from "@7ovr/core/auth";
 import { openDatabase, type Pool } from "@7ovr/core/postgres";
@@ -13,12 +14,15 @@ import {
   type TrafficPolicy,
 } from "@7ovr/core/security";
 import type { AnalyticsPage } from "@/client";
+import { reportCsv, exportLimit } from "@/report-csv";
 import { localPathLimit, reportQuery, type Report } from "@/contract";
 import { createCollector, storageState } from "@/collector";
 import { defaultPreset, localDay, resolveRange, retentionCutoff, validateTimeZone } from "@/day";
 import { canonicalPath, excludedPathList, isExcluded } from "@/path";
 import {
   bounded,
+  eraseVisitor,
+  visitorDigest,
   recordMeasuredView,
   purgeBefore,
   createReportReader,
@@ -27,6 +31,7 @@ import {
   within,
   type RetentionCleanup,
   type RetentionResult,
+  type View,
 } from "@/postgres";
 import {
   deriveKeys,
@@ -35,7 +40,8 @@ import {
   signaturePattern,
   signPage,
   verifyPage,
-  verifyVisitor,
+  readGrant,
+  type Grant,
   visitorCookie,
   visitorCookieName,
   type SigningKeys,
@@ -65,6 +71,7 @@ export type AnalyticsOptions = {
   timeZone?: string;
   retentionDays?: number;
   consentDays?: number;
+  consentVersion?: number;
   storageBudgetMb?: number;
   enabled?: boolean;
   excludedPaths?: readonly `/${string}`[];
@@ -91,24 +98,6 @@ export function isLikelyBot(userAgent: string) {
   return !userAgent.trim() || botPattern.test(userAgent);
 }
 
-function required(value: string | undefined, name: string) {
-  if (!value) throw new Error("Missing " + name);
-  return value;
-}
-
-function integerSetting(
-  value: number | undefined,
-  variable: string,
-  fallback: number,
-  min: number,
-  max: number,
-) {
-  const raw = value ?? (process.env[variable] ? Number(process.env[variable]) : fallback);
-  if (!Number.isSafeInteger(raw) || raw < min || raw > max)
-    throw new RangeError(`Expected ${variable} between ${min} and ${max}`);
-  return raw;
-}
-
 function boundedSetting(value: number | undefined, name: string, fallback: number, max: number) {
   const raw = value ?? fallback;
   if (!Number.isSafeInteger(raw) || raw < 100 || raw > max)
@@ -120,7 +109,10 @@ const viewInput = z.strictObject({
   path: z.string().min(1).max(512),
   signature: z.string().regex(signaturePattern),
 });
-const consentInput = z.strictObject({ decision: z.literal("granted") });
+const consentInput = z.strictObject({
+  decision: z.literal("granted"),
+  version: z.number().int().positive().default(1),
+});
 
 function empty(status: number, headers: Record<string, string> = {}) {
   return new Response(null, {
@@ -148,10 +140,9 @@ function crossSite(request: Request) {
 }
 
 function prefetch(request: Request) {
-  const purpose = (request.headers.get("sec-purpose") ?? request.headers.get("purpose") ?? "")
-    .toLowerCase()
-    .trim();
-  return purpose.startsWith("prefetch") || purpose.startsWith("prerender");
+  return ["sec-purpose", "purpose"].some((name) =>
+    /(?:^|[,;])\s*(?:prefetch|prerender)\s*(?:[,;]|$)/i.test(request.headers.get(name) ?? ""),
+  );
 }
 
 export function createAnalytics(options: AnalyticsOptions = {}) {
@@ -166,17 +157,19 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
   if (!options.authorizeAdmin && options.authNamespace !== undefined)
     throw new Error("authNamespace requires authorizeAdmin");
   const timeZone = validateTimeZone(options.timeZone ?? process.env.ANALYTICS_TIME_ZONE ?? "UTC");
-  const retentionDays = integerSetting(
-    options.retentionDays,
+  const retentionDays = analyticsSetting(
     "ANALYTICS_RETENTION_DAYS",
-    365,
-    1,
-    3650,
+    process.env,
+    options.retentionDays,
   );
-  const consentDays = integerSetting(options.consentDays, "ANALYTICS_CONSENT_DAYS", 365, 1, 400);
+  const consentDays = analyticsSetting("ANALYTICS_CONSENT_DAYS", process.env, options.consentDays);
+  const consentVersion = analyticsSetting(
+    "ANALYTICS_CONSENT_VERSION",
+    process.env,
+    options.consentVersion,
+  );
   const budgetBytes =
-    integerSetting(options.storageBudgetMb, "ANALYTICS_STORAGE_BUDGET_MB", 250, 1, 1048576) *
-    1048576;
+    analyticsSetting("ANALYTICS_STORAGE_BUDGET_MB", process.env, options.storageBudgetMb) * 1048576;
   const collectionMs = boundedSetting(
     options.timeouts?.collectionMs,
     "timeouts.collectionMs",
@@ -216,6 +209,13 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     warn(message);
   }
 
+  function required(value: string | undefined, name: string) {
+    if (!value) {
+      warnOnce("7Ovr Analytics: configure " + name + " on the server.");
+      throw new Error("Missing " + name);
+    }
+    return value;
+  }
   let database: ReturnType<typeof openDatabase> | undefined;
   function pool() {
     database ??= openDatabase(
@@ -230,7 +230,12 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     return required(options.origin ?? process.env.SITE_URL ?? fallback, "SITE_URL");
   }
   function secret() {
-    return required(options.secret ?? process.env.BETTER_AUTH_SECRET, "BETTER_AUTH_SECRET");
+    const value = required(options.secret ?? process.env.BETTER_AUTH_SECRET, "BETTER_AUTH_SECRET");
+    if (value.length < 32) {
+      warnOnce("7Ovr Analytics: set BETTER_AUTH_SECRET to at least 32 characters.");
+      throw new Error("Expected a secret of at least 32 characters");
+    }
+    return value;
   }
   let cached: { secret: string; previous: string | undefined; keys: SigningKeys } | undefined;
   function keys() {
@@ -243,7 +248,14 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
   let guard: { origin: string; check: (request: Request) => void } | undefined;
   function checkOrigin(request: Request) {
     const site = origin();
-    if (guard?.origin !== site) guard = { origin: site, check: createOriginGuard(site) };
+    if (guard?.origin !== site) {
+      try {
+        guard = { origin: site, check: createOriginGuard(site) };
+      } catch (error) {
+        warnOnce("7Ovr Analytics: set SITE_URL to the canonical origin without a path.");
+        throw error;
+      }
+    }
     guard.check(request);
     return site;
   }
@@ -252,7 +264,9 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
   }
   let standalone: ReturnType<typeof createAdminAuth> | undefined;
   function auth() {
-    return (standalone ??= createAdminAuth(pool(), {
+    if (standalone) return standalone;
+    const connection = pool();
+    const settings = {
       namespace: "analytics",
       ...(options.loginTraffic && { traffic: options.loginTraffic }),
       ...(options.clientAddress && { clientAddress: options.clientAddress }),
@@ -262,7 +276,14 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
         options.passwordHash ?? process.env.ANALYTICS_ADMIN_PASSWORD_HASH,
         "ANALYTICS_ADMIN_PASSWORD_HASH",
       ),
-    }));
+    };
+    try {
+      standalone = createAdminAuth(connection, settings);
+    } catch (error) {
+      warnOnce("7Ovr Analytics: check SITE_URL, ANALYTICS_ADMIN_PASSWORD_HASH and login limits.");
+      throw error;
+    }
+    return standalone;
   }
   const authorizeAdmin: AuthorizeAdmin = (request, method) =>
     options.authorizeAdmin
@@ -293,15 +314,36 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     }
   }
 
-  async function record(day: string, path: string, visitor: string, hold: HoldWork) {
-    const view = { day, path, visitor };
+  let pending: { day: string; views: View[]; result: Promise<Response> } | undefined;
+
+  async function record(day: string, path: string, grant: Grant, hold: HoldWork) {
+    const view = { day, path, ...grant, digest: visitorDigest(grant.visitor) };
+    if (pending?.day === day) {
+      pending.views.push(view);
+      return (await pending.result).clone();
+    }
+    const views = [view];
+    const result = flush(day, views, hold);
+    pending = { day, views, result };
+    try {
+      return await result;
+    } finally {
+      if (pending?.views === views) pending = undefined;
+    }
+  }
+
+  async function flush(day: string, views: View[], hold: HoldWork) {
+    function sealBatch() {
+      if (pending?.views === views) pending = undefined;
+      return views.map((view) => view.digest);
+    }
     let recorded = false;
     const reason = await collector.admit(Date.now(), day, async (gaps) => {
       const measurement = await bounded(
         pool(),
         Date.now() + collectionMs,
-        (client) => recordMeasuredView(client, view, gaps, budgetBytes),
-        { hold },
+        (client) => recordMeasuredView(client, views, gaps, budgetBytes),
+        { hold, visitorLock: sealBatch },
       );
       recorded = measurement.used < budgetBytes;
       return measurement;
@@ -316,10 +358,12 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     }
     const gaps = collector.takeGaps();
     try {
-      // Followers share the first check, then get their own bounded write.
-      await bounded(pool(), Date.now() + collectionMs, (client) => recordView(client, view, gaps), {
-        hold,
-      });
+      await bounded(
+        pool(),
+        Date.now() + collectionMs,
+        (client) => recordView(client, views, gaps),
+        { hold, visitorLock: sealBatch },
+      );
       collector.succeeded();
       return empty(204);
     } catch {
@@ -346,12 +390,13 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     if (!isJson(request)) return empty(415);
     if (prefetch(request)) return empty(204);
     const now = Date.now();
-    const visitor = verifyVisitor(
+    const visitor = readGrant(
       signing,
       readCookie(request.headers.get("cookie"), visitorCookieName(secure(site))),
       now,
     );
-    if (!visitor) return empty(204, { [consentSignal]: "consent-required" });
+    if (!visitor || visitor.version !== consentVersion)
+      return empty(204, { [consentSignal]: "consent-required" });
     if (isBot(request.headers.get("user-agent") ?? "")) return empty(204);
     const day = localDay(new Date(now), timeZone);
     const response = await admitView(request, async () => {
@@ -381,7 +426,7 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     return overloaded(response, request, day);
   }
 
-  function withdraw(request: Request) {
+  async function withdraw(request: Request) {
     let site: string | undefined;
     try {
       site = checkOrigin(request);
@@ -390,7 +435,27 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     }
     if (crossSite(request)) return empty(403);
     const https = secure(site ?? new URL(request.url).origin);
-    return empty(204, { "set-cookie": visitorCookie(visitorCookieName(https), "", 0, https) });
+    const name = visitorCookieName(https);
+    const clear = () => empty(204, { "set-cookie": visitorCookie(name, "", 0, https) });
+    const value = readCookie(request.headers.get("cookie"), name);
+    if (!value) return clear();
+    try {
+      if (!site) return empty(503);
+      const grant = readGrant(keys(), value, Date.now());
+      if (!grant) return clear();
+      return await runWork(
+        "view",
+        async (hold) => {
+          await eraseVisitor(pool(), grant, hold);
+          return clear();
+        },
+        () => empty(429),
+      );
+    } catch {
+      // Keep the lookup credential until erasure commits. The browser has
+      // already stopped tracking and will retry on reconnect or the next visit.
+      return empty(503);
+    }
   }
 
   async function consentHandler(request: Request): Promise<Response> {
@@ -409,32 +474,25 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
     return admitConsent(request, async () => {
       try {
         const body = await readBody(request, maxBodyBytes, collectionMs);
-        consentInput.parse(JSON.parse(body.toString("utf8")));
+        const input = consentInput.parse(JSON.parse(body.toString("utf8")));
+        if (input.version !== consentVersion) return empty(409);
       } catch (error) {
         if (error instanceof BodyTooLargeError) return empty(413);
         if (error instanceof BodyTimeoutError) return empty(408);
         return empty(400);
       }
-      if (!enabled()) {
-        const response = json({
-          consent: "granted",
-          expiresAt: Date.now() + consentDays * 86400000,
-        });
-        response.headers.set(consentSignal, "paused");
-        response.headers.set(
-          "set-cookie",
-          visitorCookie(visitorCookieName(secure(site)), "", 0, secure(site)),
-        );
-        return response;
-      }
-      const issued = issueVisitor(signing, Date.now(), consentDays);
+      if (!enabled()) return paused(disabledRetrySeconds * 1000, 503);
+      const now = Date.now();
+      const current = readCookie(request.headers.get("cookie"), visitorCookieName(secure(site)));
+      const previous = readGrant(signing, current, now);
+      const issued = issueVisitor(signing, now, consentDays, consentVersion, previous);
       const response = json({ consent: "granted", expiresAt: issued.expiresAt });
       response.headers.set(
         "set-cookie",
         visitorCookie(
           visitorCookieName(secure(site)),
           issued.value,
-          consentDays * 86400,
+          Math.floor(issued.expiresAt / 1000) - Math.floor(now / 1000),
           secure(site),
         ),
       );
@@ -447,10 +505,6 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
 
   async function report(request: Request, hold: HoldWork): Promise<Response> {
     const deadline = Date.now() + reportMs;
-    const authorization = Promise.resolve().then(() => authorizeAdmin(request, "GET"));
-    hold(authorization);
-    if ((await within(authorization, deadline)) !== undefined) throw new AccessError(403);
-    if (request.signal.aborted) return empty(204);
     const query = reportQuery.parse(
       Object.fromEntries(new URL(request.url).searchParams.entries()),
     );
@@ -463,18 +517,26 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
       current,
       retainedFrom,
     );
+    if (request.signal.aborted) return empty(204);
+    const authorization = Promise.resolve().then(() => authorizeAdmin(request, "GET"));
+    hold(authorization);
+    if ((await within(authorization, deadline)) !== undefined) throw new AccessError(403);
+    if (request.signal.aborted) return empty(204);
     const data = await bounded(
       pool(),
       deadline,
       (client) =>
         readReport(client, {
+          retainedFrom,
           from: range.from,
           to: range.to,
           sort: query.sort,
           direction: query.direction,
           pageSize: query.pageSize,
           offset: (query.page - 1) * query.pageSize,
-          localLimit: localPathLimit,
+          filter: query.filter?.trim(),
+          comparePages: query.comparePages === "1" || query.format === "csv",
+          localLimit: query.format === "csv" ? exportLimit : localPathLimit,
           budgetBytes,
         }),
       { readOnly: true, hold },
@@ -489,6 +551,7 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
       retainedFrom,
       range,
       totals: data.totals,
+      comparison: data.comparison,
       days: data.days,
       paths: data.paths,
       gaps: data.gaps,
@@ -499,6 +562,23 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
         state: storageState(data.storage.used, budgetBytes),
       },
     };
+    if (query.format === "csv") {
+      if (!data.paths.complete) return json({ error: "too_many_paths" }, 413);
+      if (request.signal.aborted) return empty(204);
+      const recheck = Promise.resolve().then(() => authorizeAdmin(request, "GET"));
+      hold(recheck);
+      if ((await within(recheck, deadline)) !== undefined) throw new AccessError(403);
+      if (request.signal.aborted) return empty(204);
+      return new Response(reportCsv(result), {
+        headers: {
+          "cache-control": "private, no-store",
+          "content-type": "text/csv; charset=utf-8",
+          "content-disposition":
+            'attachment; filename="analytics-' + range.from + "-" + range.to + '.csv"',
+          "x-content-type-options": "nosniff",
+        },
+      });
+    }
     return json(result);
   }
 
@@ -560,6 +640,7 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
       timeZone,
       retentionDays,
       consentDays,
+      consentVersion,
       budgetBytes,
       excludedPaths,
       timeouts: { collectionMs, reportMs },

@@ -13,11 +13,20 @@ Before releasing a product, pack any new dependency from the tested checkout. In
 | Core    | `npm run pack:core` | `npm publish ./packages/core/7ovr-core-0.0.2.tgz --access public --registry=https://registry.npmjs.org` | `npm view @7ovr/core@0.0.2 version` |
 | UI      | `npm run pack:ui`   | `npm publish ./packages/ui/7ovr-ui-0.0.2.tgz --access public --registry=https://registry.npmjs.org`     | `npm view @7ovr/ui@0.0.2 version`   |
 
-Use `--tag next` for prereleases. The CMS prerelease command checks both pins against npm before packaging, so publish Core 0.0.2 and UI 0.0.2 before running it.
+Use `--tag next` for prereleases. The CMS-only prerelease command checks both exact pins against npm before packaging. Use it when both dependencies are already published.
 
-## Release Order
+## Shared Admin Preferences Preview
 
-CMS 0.0.2 is already on npm and depends on UI 0.0.1. Published versions are immutable, so the CMS that depends on UI 0.0.2 is released as 0.0.3. Publish in this order and confirm each version with `npm view` before the next step.
+The workspace targets Core 0.0.3, UI 0.0.3, CMS 0.0.4, CRM 0.0.3 and Analytics 0.0.2. Publish matching previews together so that all panels use one preference context.
+
+1. Start from the tested `develop` commit. Pack the five packages and unpack each archive into its own temporary directory. Append the same `-next.<timestamp>.g<commit>` suffix to each workspace version in those copies.
+2. Set the exact `@7ovr/core` and `@7ovr/ui` dependencies in all three temporary product manifests to the matching previews. Repack with `npm pack --ignore-scripts`. Verify the five archives together in a fresh consumer and rehearse each with `npm publish <archive> --access public --tag next --dry-run`.
+3. Publish the tested Core and UI archives first with `--access public --tag next`. Verify both versions before publishing the three dependent archives with the same flags. Check all five `next` tags and confirm that `latest` stayed unchanged.
+4. Install the matching versions in a test site. Check that `npm ls @7ovr/ui` resolves a single version. Verify loading, sign-in and navigation with both a saved preference and a fresh browser.
+
+## Previous Stable Releases
+
+These versions shipped together. Check the registry and package manifests before preparing a new release. Never republish an existing version.
 
 | Step | Package           | Version | Needs on npm first                                       |
 | ---- | ----------------- | ------- | -------------------------------------------------------- |
@@ -29,15 +38,35 @@ CMS 0.0.2 is already on npm and depends on UI 0.0.1. Published versions are immu
 
 Test the five archives together in CI before publishing any of them.
 
-## CRM Releases
+## CRM 0.0.3 From Develop
 
-Pack with `npm run pack:crm`. Verify the exact Core and UI pins in the CRM manifest are already on npm. Check the CRM archive in a standalone site with `crm-migrate` and in a CMS site with `crm-migrate --shared-auth`. Publish the tested CRM archive by filename. The `publish:next` script below targets only the CMS.
+This release adds optional [Owner Email Alerts](../packages/crm/docs/forms/owner-alerts.md) and migrations 004 and 005. Alerts start off. Existing sites can keep saving enquiries without a mail provider. Include the migration and rollback instructions in the release notes.
+
+1. Merge the reviewed changes into `develop`. Start from a clean checkout matching `origin/develop` with green CI. Check `npm view @7ovr/crm dist-tags`. The workspace targets 0.0.3. Confirm that version is still available before stable publication.
+2. Run `pnpm install --frozen-lockfile` and `npm run pack:crm`. Compare the built Core and UI code with the published 0.0.2 packages. Inspect the archive for the `@7ovr/crm/resend` entry point, types, admin assets, license and rendered owner guide.
+3. Install the archive by absolute path in a clean consumer with the published dependencies. Run `crm-migrate` and `crm-migrate --shared-auth` on separate disposable databases. Check upgrades from 003 and 004, an empty queue with alerts off, and one owner alert per new enquiry with a fake transport. Include duplicates, spam traps, retries and the private link.
+4. For a preview, give a temporary copy a unique version such as `0.0.3-next.<timestamp>.g<commit>` before packing. Verify the archive and rehearse with `npm publish <archive> --access public --tag next --dry-run`. The workspace `publish:next` command only packages the CMS. Publish the exact tested preview only when authorised, then verify the `next` tag and test a fresh install.
+5. For stable publication, follow the release merge process below. Build and verify the stable CRM archive at the merged commit. Publish the tested file with `--tag latest` and verify the registry and an independent install. Keep a newer preview on `next`.
+
+For existing sites, back up first and use the same authentication mode as before. Migrate before deploying. Keep alerts off until the recipient, privacy notice, private link and scheduled recovery are verified. Disable alerts before a rollback, leave the schema in place and never rerun the previous migrator on the upgraded database.
 
 ## Analytics Releases
 
 Pack with `npm run pack:analytics`. Verify the exact Core and UI pins in the analytics manifest are already on npm. Check the archive in a standalone site with `analytics-migrate` and in a CMS site with `analytics-migrate --shared-auth`. Shared CRM installs need the CRM release that exposes `crm.authorizeAdmin`. Publish the tested archive by filename.
 
-## Test With next
+## Keep next up to date
+
+The [tag workflow](../.github/workflows/npm-tags.yml) checks Core, UI, CMS, CRM and Analytics after a GitHub release is published. A daily check at 05:37 UTC also covers manual npm releases. It creates a missing `next` tag or advances a stale one to the stable `latest` version. A newer preview such as `0.0.4-next.1` stays ahead of `0.0.3`. Once `0.0.4` ships, both tags point to it.
+
+Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) on each package under Settings. Choose GitHub Actions, organization `7ovr`, repository `7ovr`, workflow filename `npm-tags.yml` and leave the environment blank. Enable **Allow npm dist-tag** and leave **Allow npm publish** unchecked. npm includes staging access. The workflow only updates `next` and uses short-lived OIDC credentials. Direct publication remains manual. Restrict changes to this workflow and its script because npm grants tag management across all tags on each package.
+
+Only `olewandowski1` can start or rerun the tag job in the original repository. The job checks the repository and actor IDs and the triggering account before requesting npm access. Keep the GitHub branch and tag rules restricted to the owner. A change to the schedule or default branch can change the scheduled actor. If the job is skipped, check the actor and repository settings. Review npm team access before adding members to the organization.
+
+After adding a connection, run **Sync npm next tags** on `develop` in GitHub Actions with the default preview enabled. This runs `npm dist-tag ls` through OIDC even for packages whose tags are already aligned. Check for **Valid** in each package's trusted publisher settings within two days. Public tag reads can succeed without authentication, so check the status on npm even when the job succeeds.
+
+Clear the preview checkbox to apply changes. If a tag changed during a run, inspect the new versions and rerun. No npm token is needed in GitHub. Locally, run `npm run sync:next -- --dry-run` with dependencies installed. Omitting `--dry-run` uses your npm account and may prompt for verification per package.
+
+## Test a CMS-Only Change With next
 
 After CI passes, run `npm run publish:next` from a clean, up-to-date `develop` checkout with dependencies installed. Add `-- --dry-run` to rehearse. The command builds the package and assigns a unique prerelease version in a temporary directory. Only the `next` tag moves. Check both tags with `npm view @7ovr/cms dist-tags`.
 

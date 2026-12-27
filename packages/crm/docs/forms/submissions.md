@@ -40,6 +40,8 @@ Show the message in a status region. Connect each input to its error with `aria-
 
 ## Response Codes
 
+Use a successful response to show the visitor a confirmation. Spam traps and suppressed duplicates can return the same response without saving a message. For [Owner Email Alerts](owner-alerts.md), let the CRM queue the alert when it saves the enquiry. Sending an email from the response handler can create false or duplicate alerts.
+
 | HTTP status | Meaning                                                         | Client action                                                                    |
 | ----------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | 202         | `{"accepted":true}`                                             | Show a confirmation                                                              |
@@ -70,11 +72,32 @@ export const crm = createCrm(forms, {
 });
 ```
 
-The limits apply across forms and server instances using the same tables. Invalid answers, duplicates and spam traps consume attempts. Requests blocked by the client limit do not use up the site allowance. These settings leave admin login limits unchanged. If you have no trusted address source, only the site limit applies.
+The limits apply across forms and server instances using the same tables. Invalid answers and duplicates consume attempts. The origin, traffic and concurrency checks run before the bounded body read. Malformed bodies and filled spam traps skip PostgreSQL entirely. Requests blocked by the client limit do not use up the site allowance. These settings leave admin login limits unchanged. If you have no trusted address source, only the site limit applies.
 
 ## Protect public endpoints
 
 Keep a single CRM instance for the site so its forms share a concurrency limit. Configure a trusted proxy and rate-limit each public form path before it reaches the app. You can also pass a `traffic.allow` callback to consult a shared limiter before consuming a request body. [Protect Public Routes](https://unpkg.com/@7ovr/core/dist/docs/security/request-guards.html#protect-public-routes-before-database-access)
+
+## Retain enquiries by last contact
+
+After backing up and running `crm-migrate` with the existing authentication mode, enable only the forms you want to clean up. Existing and new submissions are in scope. Review older records and protect project correspondence **before** the first applied run.
+
+```ts
+const crm = createCrm(forms, {
+  pool,
+  authorizeAdmin: cms.authorizeAdmin,
+  retentionMonths: { contact: 12 },
+});
+
+const preview = await crm.purgeExpired("contact");
+// In an authenticated maintenance job after reviewing the preview
+const batch = await crm.purgeExpired("contact", { apply: true, limit: 100 });
+```
+
+- The default is preview. The result gives `matched`, `deleted` and `more`. Limits range from 1 to 1,000. Run a bounded number of batches and alert if work remains. Locked rows are skipped during deletion and can be picked up on the next run. Schedule this alongside existing daily maintenance to share a database wake-up. No timer runs inside CRM.
+- The configured number of calendar months runs from the latest submission or recorded external contact in UTC. The first configured sender address groups submissions within a form using the same normalized email as Contacts. A row without an address is assessed independently. Another person using the same address can extend the period. Review changes to form email fields before applying cleanup.
+- Inbox, unread and archived messages all qualify. In the message details choose **Record reply now** when corresponding outside CRM. This uses the current server time. CRM cannot read your mailbox. Delete mailbox copies separately and document backup expiry. Choose **Protect message** for each record you need to keep. Protected messages survive both automatic cleanup methods. **Resume auto-delete** restores eligibility using the original contact history. Manual deletion still works.
+- Set reminders before a promised deadline and allow for job delays. This is permanent deletion. Keep a separate retention policy for project records and other legal obligations. Do not mix this schedule with an earlier archive-age rule for the same records.
 
 ## Expire archived submissions
 
@@ -88,3 +111,11 @@ const preview = await crm.purgeArchived(policy);
 ```
 
 Choose the retention period for your client, including any need to retain consent evidence. Valid ages range from 1 to 36,500 days and batches from 1 to 1,000 records. After reviewing the preview, call `crm.purgeArchived({ ...policy, apply: true })` to permanently remove one eligible batch and its consent data. The operation rechecks current records, skips locked rows and returns matched and deleted counts. Schedule repeated small batches outside peak traffic. Never expose this method directly to visitors.
+
+## Follow Up in the Inbox
+
+Run `crm-migrate` with the site's usual authentication mode before deploying. A separate `crm_followup` ledger adds a flag to each enquiry. Leave it in place when rolling back.
+
+Use **Follow-up** to flag a submission. The Follow-up filter lists active flagged submissions. Archived submissions retain their flags when restored. **No reply recorded** shows active submissions without a recorded reply, including forms that may need no response. Both filters apply to the current search and exports. **Reply by email** opens the local mail app without sending or recording a reply. Choose **Record reply now** only after contacting the sender. That date also affects inactivity retention when configured.
+
+Use Alt+Down and Alt+Up in a message to open the next or previous enquiry in the filtered list. **Undo archive** restores the last archived message in this panel. Archiving and flagging are independent.

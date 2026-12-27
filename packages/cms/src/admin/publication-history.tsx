@@ -8,7 +8,10 @@ import {
   ListFilterIcon,
   PencilLineIcon,
 } from "lucide-react";
-import { label } from "@/admin/client";
+import type { LinkTarget } from "@/admin/link-input";
+import { fieldLabel } from "@/admin/client";
+import { fieldIndex } from "@/admin/field-tools";
+import { linkedEntryId } from "@/url";
 import { ImagePreview } from "@/admin/content-field";
 import { useAdminLanguage } from "@/admin/i18n";
 import { changedContentFields, fieldValue } from "@/admin/merge-draft";
@@ -25,23 +28,78 @@ import {
 } from "@7ovr/ui/select";
 import { Skeleton } from "@7ovr/ui/skeleton";
 import type { Draft, Publication } from "@/postgres/index";
-import type { Fields, ImageValue } from "@/schema";
+import type { Field, Fields, ImageValue } from "@/schema";
 
 type Value = unknown;
 interface FieldChange {
+  field?: Field | undefined;
   key: string;
   title: string;
   before: Value;
   after: Value;
 }
 
-function HistoryValue({ value }: { value: Value }) {
+export function HistoryValue({
+  value,
+  field,
+  linkTargets = [],
+}: {
+  value: Value;
+  linkTargets?: readonly LinkTarget[];
+  field?: Field | undefined;
+}) {
   const { t } = useAdminLanguage();
   if (value == null || value === "")
     return <span className="text-muted-foreground">{t("Not set")}</span>;
+  if (typeof value === "boolean") return <>{t(value ? "Yes" : "No")}</>;
+  if (field?.type === "select")
+    return <>{field.options.find((o) => o.value === value)?.label ?? String(value)}</>;
+  if (field?.type === "link" && typeof value === "string" && linkedEntryId(value)) {
+    const target = linkTargets.find((target) => target.id === linkedEntryId(value));
+    return <>{target ? target.title + " / " + target.path : t("Unavailable in this language")}</>;
+  }
   if (typeof value !== "object") return <>{String(value)}</>;
-  if (!("alt" in value && "id" in value && typeof value.id === "string"))
-    return <pre className="whitespace-pre-wrap">{JSON.stringify(value, null, 2)}</pre>;
+  if (Array.isArray(value))
+    return value.length ? (
+      <ol className="grid gap-3">
+        {value.map((row, index) => (
+          <li key={index}>
+            <strong>{t("Item {{number}}", { number: index + 1 })}</strong>
+            <HistoryValue linkTargets={linkTargets} field={field} value={row} />
+          </li>
+        ))}
+      </ol>
+    ) : (
+      <>{t("Not set")}</>
+    );
+  if (
+    field?.type !== "image" &&
+    !(
+      !field &&
+      "alt" in value &&
+      typeof value.alt === "string" &&
+      "id" in value &&
+      typeof value.id === "string"
+    )
+  ) {
+    const children = field?.type === "array" || field?.type === "group" ? field.fields : {};
+    return (
+      <dl className="grid gap-2">
+        {Object.entries(value)
+          .filter(([key]) => key !== "id" || (!!field && field.type !== "array"))
+          .map(([key, v]) => (
+            <div key={key}>
+              <dt className="text-xs text-muted-foreground">
+                {children[key]?.label ?? t(fieldLabel(key))}
+              </dt>
+              <dd>
+                <HistoryValue linkTargets={linkTargets} field={children[key]} value={v} />
+              </dd>
+            </div>
+          ))}
+      </dl>
+    );
+  }
   const image = value as ImageValue;
   return (
     <div className="grid gap-1">
@@ -50,7 +108,7 @@ function HistoryValue({ value }: { value: Value }) {
         image={image}
         className="h-20 max-w-full object-contain object-left"
       />
-      <span className="text-xs text-muted-foreground">{image.id}</span>
+
       <span>
         {t("Alt text")}: {image.alt || t("Not set")}
       </span>
@@ -122,10 +180,19 @@ function ComparisonHeading({ side }: { side: "before" | "after" }) {
   );
 }
 
-function FieldComparison({ change }: { change: FieldChange }) {
+function FieldComparison({
+  change,
+  linkTargets,
+}: {
+  change: FieldChange;
+  linkTargets: readonly LinkTarget[];
+}) {
   const parts = useMemo(
-    () => textChanges(change.before, change.after),
-    [change.before, change.after],
+    () =>
+      change.field && change.field.type !== "text"
+        ? undefined
+        : textChanges(change.before, change.after),
+    [change.before, change.after, change.field],
   );
   return (
     <div className="min-w-0">
@@ -142,7 +209,7 @@ function FieldComparison({ change }: { change: FieldChange }) {
             {parts && change[side] != null && change[side] !== "" ? (
               <HighlightedText parts={parts} after={side === "after"} />
             ) : (
-              <HistoryValue value={change[side]} />
+              <HistoryValue linkTargets={linkTargets} value={change[side]} field={change.field} />
             )}
           </div>
         ))}
@@ -161,6 +228,7 @@ export function PublicationHistory({
   onRestore,
   scope,
   scopePicker,
+  linkTargets,
   failure,
 }: {
   versions: Publication[] | null;
@@ -172,16 +240,19 @@ export function PublicationHistory({
   onRestore: (version: Publication) => void;
   scope: string;
   scopePicker: ReactNode;
+  linkTargets: readonly LinkTarget[];
   failure: ReactNode;
 }) {
   const { t, uiLanguage } = useAdminLanguage();
   const [revision, setRevision] = useState<number | null>(null);
   const selected = versions?.find((item) => item.revision === revision) ?? versions?.[0];
+  const index = fieldIndex(fields, draft?.content ?? {}, t);
   const changes: FieldChange[] =
     draft && selected
       ? changedContentFields(draft, selected, fields).map((key) => ({
           key: "field-" + key,
-          title: fields[key]?.label ?? t(key.split(".").map(label).join(" / ")),
+          title: index.get(key)?.title ?? t(fieldLabel(key.split(".")[0]!)),
+          field: index.get(key)?.field,
           before: fieldValue(draft.content, key),
           after: fieldValue(selected.content, key),
         }))
@@ -319,7 +390,11 @@ export function PublicationHistory({
                     <>
                       <dl className="border-b">
                         {changes.map((change) => (
-                          <FieldComparison key={change.key} change={change} />
+                          <FieldComparison
+                            linkTargets={linkTargets}
+                            key={change.key}
+                            change={change}
+                          />
                         ))}
                       </dl>
                       <p className="pt-3 text-xs text-muted-foreground">

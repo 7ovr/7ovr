@@ -1,5 +1,5 @@
 import { transaction, type Pool, type PoolClient } from "@7ovr/core/postgres";
-import { publicationPath } from "@/routing";
+import { publicationPath, reconciledRoutes, type StoredRoute } from "@/routing";
 import { validatePublishedFields, type SiteConfig } from "@/schema";
 
 export async function lockRoutes(client: PoolClient) {
@@ -89,28 +89,11 @@ export function reconcileRoutes(pool: Pool, config: SiteConfig, apply = false) {
 }
 
 export async function assertRoutesReconciled(client: PoolClient, config: SiteConfig) {
-  const { rows } = await client.query<{
-    entryId: string;
-    locale: string;
-    kind: "pages" | "posts";
-    model: string;
-    path: string;
-    previous: string | null;
-  }>(
+  const { rows } = await client.query<StoredRoute>(
     `SELECT e.id AS "entryId",d.scope AS locale,e.kind,e.model,h.path,d.public_path AS previous
      FROM cms_drafts d JOIN cms_entries e ON e.id=d.entry_id
      JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision)
      WHERE d.scope<>'' AND NOT e.host_page`,
   );
-  for (const row of rows) {
-    const active =
-      config.locales.includes(row.locale) &&
-      Object.hasOwn(config[row.kind] ?? {}, row.model) &&
-      !(row.kind === "pages" && config.hostPages?.includes(row.model));
-    const next = active ? publicationPath(config, row) : null;
-    if (next !== row.previous)
-      throw new Error(
-        "Published paths differ from this site configuration. Run cms-routes <config-file> then cms-routes <config-file> --apply before publishing.",
-      );
-  }
+  reconciledRoutes(config, rows);
 }

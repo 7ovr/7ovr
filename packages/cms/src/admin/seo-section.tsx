@@ -12,11 +12,11 @@ import { Progress } from "@7ovr/ui/progress";
 import { Button } from "@7ovr/ui/button";
 import { Skeleton } from "@7ovr/ui/skeleton";
 import { FieldGroup } from "@7ovr/ui/field";
-import { fieldId, FieldShell, TextInput } from "@/admin/content-field";
-import type { Fields } from "@/schema";
+import { fieldId, FieldShell, LengthHint, TextInput } from "@/admin/content-field";
+import { characterCount, type Fields } from "@/schema";
 import { languageName } from "@/admin/client";
 import {
-  lengthGuides,
+  seoGuide,
   lengthVerdict,
   searchSnippet,
   type LengthVerdict,
@@ -45,11 +45,19 @@ const checkTone: Record<CheckTone, string> = {
   todo: "text-muted-foreground",
 };
 
-function LengthMeter({ name, value }: { name: SeoTextFieldName; value: string }) {
+function LengthMeter({
+  name,
+  value,
+  fields,
+}: {
+  name: SeoTextFieldName;
+  value: string;
+  fields: Fields;
+}) {
   const { t } = useAdminLanguage();
-  const guide = lengthGuides[name];
+  const guide = seoGuide(fields, name);
   const verdict = lengthVerdict(value, guide);
-  const length = value.trim().length;
+  const length = characterCount(value);
   return (
     <Progress
       data-verdict={verdict}
@@ -115,10 +123,10 @@ export function SeoSection({
   const snippet = searchSnippet(snippetInput);
   const language = languageName(snippetInput.locale, uiLanguage);
   const checks = names.map((name) => {
-    const guide = lengthGuides[name];
+    const guide = seoGuide(fields, name);
     const fallback =
       name === "seoTitle" && !snippetInput.seoTitle.trim() && snippetInput.title.trim();
-    const value = fallback || snippetInput[name].trim();
+    const value = fallback || snippetInput[name];
     const verdict = lengthVerdict(value, guide);
     const tone: CheckTone = verdict === "good" ? "done" : verdict === "empty" ? "todo" : "warn";
     const description =
@@ -128,7 +136,10 @@ export function SeoSection({
               ? "Add a title for this page."
               : "Summarize this page in one or two sentences.",
           )
-        : t("{{count}} characters / Suggested {{min}}–{{max}}", { count: value.length, ...guide });
+        : t("{{count}} characters / Suggested {{min}}–{{max}}", {
+            count: characterCount(value),
+            ...guide,
+          });
     return {
       key: String(name),
       title: t(name === "seoTitle" ? "SEO Title" : "SEO Description"),
@@ -177,9 +188,9 @@ export function SeoSection({
                   descriptionEnd={
                     loading ? (
                       <Skeleton className="h-4 w-10" />
-                    ) : (
+                    ) : seoGuide(fields, "seoTitle").min === 1 ? null : (
                       <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                        {snippetInput.seoTitle.trim().length}/{lengthGuides.seoTitle.max}
+                        {characterCount(snippetInput.seoTitle)}/{seoGuide(fields, "seoTitle").max}
                       </span>
                     )
                   }
@@ -187,7 +198,7 @@ export function SeoSection({
                     loading ? (
                       <Skeleton className="h-1 w-24" />
                     ) : (
-                      <LengthMeter name="seoTitle" value={snippetInput.seoTitle} />
+                      <LengthMeter fields={fields} name="seoTitle" value={snippetInput.seoTitle} />
                     )
                   }
                 >
@@ -200,6 +211,7 @@ export function SeoSection({
                     invalid={Boolean(errors.seoTitle)}
                     onChange={(value) => onChange("seoTitle", value)}
                   />
+                  {!loading && <LengthHint field={fields.seoTitle} value={snippetInput.seoTitle} />}
                 </FieldShell>
               )}
               {names.includes("seoDescription") && fields.seoDescription && (
@@ -211,16 +223,16 @@ export function SeoSection({
                   description={
                     fields.seoDescription.help ??
                     t("Summarize the page in `{{min}}–{{max}}` characters.", {
-                      ...lengthGuides.seoDescription,
+                      ...seoGuide(fields, "seoDescription"),
                     })
                   }
                   descriptionEnd={
                     loading ? (
                       <Skeleton className="h-4 w-10" />
-                    ) : (
+                    ) : seoGuide(fields, "seoDescription").min === 1 ? null : (
                       <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                        {snippetInput.seoDescription.trim().length}/
-                        {lengthGuides.seoDescription.max}
+                        {characterCount(snippetInput.seoDescription)}/
+                        {seoGuide(fields, "seoDescription").max}
                       </span>
                     )
                   }
@@ -228,7 +240,11 @@ export function SeoSection({
                     loading ? (
                       <Skeleton className="h-1 w-24" />
                     ) : (
-                      <LengthMeter name="seoDescription" value={snippetInput.seoDescription} />
+                      <LengthMeter
+                        fields={fields}
+                        name="seoDescription"
+                        value={snippetInput.seoDescription}
+                      />
                     )
                   }
                 >
@@ -241,6 +257,9 @@ export function SeoSection({
                     invalid={Boolean(errors.seoDescription)}
                     onChange={(value) => onChange("seoDescription", value)}
                   />
+                  {!loading && (
+                    <LengthHint field={fields.seoDescription} value={snippetInput.seoDescription} />
+                  )}
                 </FieldShell>
               )}
               {imageField}

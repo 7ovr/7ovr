@@ -19,6 +19,7 @@ export interface AnalyticsClientOptions {
   endpoint?: string;
   storageKey?: string;
   rejectionDays?: number;
+  consentVersion?: number;
 }
 
 export interface AnalyticsClient {
@@ -37,6 +38,7 @@ interface Stored {
   expiresAt: number;
   pending?: boolean;
   changedAt?: number;
+  version?: number;
 }
 
 export const serverSnapshot: ConsentSnapshot = Object.freeze({
@@ -67,6 +69,7 @@ function parse(raw: string | null | undefined): Stored | null {
       return {
         decision: value.decision,
         expiresAt: value.expiresAt,
+        version: "version" in value && typeof value.version === "number" ? value.version : 0,
         pending: "pending" in value && value.pending === true,
         changedAt:
           "changedAt" in value && typeof value.changedAt === "number" ? value.changedAt : 0,
@@ -79,6 +82,7 @@ export function createAnalyticsClient({
   endpoint = "/api/analytics",
   storageKey = "7ovr-analytics-consent",
   rejectionDays = 365,
+  consentVersion = 1,
 }: AnalyticsClientOptions = {}): AnalyticsClient {
   const listeners = new Set<() => void>();
   const pauseKey = storageKey + ":paused";
@@ -126,6 +130,7 @@ export function createAnalyticsClient({
 
   function stored() {
     const value = read();
+    if (value?.decision === "granted" && value.version !== consentVersion) return null;
     return value && value.expiresAt <= Date.now() ? null : value;
   }
 
@@ -326,7 +331,7 @@ export function createAnalyticsClient({
       const response = await request("/consent", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: '{"decision":"granted"}',
+        body: JSON.stringify({ decision: "granted", version: consentVersion }),
       });
       if (!response.ok) dirty = false;
       const body: unknown = await response.json();
@@ -338,12 +343,20 @@ export function createAnalyticsClient({
         typeof body.expiresAt === "number" &&
         body.expiresAt > Date.now()
       ) {
-        if (response.headers.get(signal) === "paused") pause(response.headers.get("retry-after"));
+        if (response.headers.get(signal) === "paused") {
+          dirty = false;
+          return false;
+        }
         const superseded =
           token !== revision || (mark() !== before && read()?.decision !== "granted");
         if (
           !superseded &&
-          store({ decision: "granted", expiresAt: body.expiresAt, changedAt: changedAt() })
+          store({
+            decision: "granted",
+            version: consentVersion,
+            expiresAt: body.expiresAt,
+            changedAt: changedAt(),
+          })
         ) {
           dirty = false;
           return true;
@@ -410,7 +423,13 @@ export function createAnalyticsClient({
         changedAt: changedAt(),
         pending,
       });
-      if (pending) await cleanup();
+      if (pending) {
+        await cleanup();
+        if (withdrawing()) {
+          open = true;
+          refresh();
+        }
+      }
     },
     reopen() {
       open = true;

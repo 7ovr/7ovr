@@ -9,9 +9,11 @@ import {
   uploadImage,
   cleanMedia,
   type MediaCleanup,
+  type MediaCleanupResult,
 } from "@/editor/media";
 import { createAdminHandler, unpublishPost } from "@/editor/handler";
 
+export type { MediaCleanup, MediaCleanupCandidate, MediaCleanupResult } from "@/editor/media";
 export { EditorAccessError, type EditorOptions, type PooledEditorOptions } from "@/editor/options";
 export { hashAdminPassword as hashEditorPassword } from "@7ovr/core/auth";
 
@@ -32,7 +34,8 @@ export function openEditor(config: SiteConfig, options: EditorOptions | PooledEd
       options.localMediaDirectory
         ? serveMedia(store, options, id)
         : Promise.resolve(new Response(null, { status: 404 })),
-    cleanMedia: (policy: MediaCleanup) => cleanMedia(pool, media(), policy),
+    cleanMedia: <P extends MediaCleanup>(policy: P): Promise<MediaCleanupResult<P>> =>
+      cleanMedia(pool, media(), policy),
     authHandler: auth.handler,
     authorizeAdmin: auth.authorize,
     adminHandler: createAdminHandler(
@@ -41,6 +44,8 @@ export function openEditor(config: SiteConfig, options: EditorOptions | PooledEd
       auth.authorize,
       (request) => uploadImage(pool, media(), request),
       options.onPublished,
+      options.draftRecovery === true,
+      options.publicOrigin,
     ),
     async listEntries(request: Request) {
       await auth.authorize(request, "GET");
@@ -51,13 +56,13 @@ export function openEditor(config: SiteConfig, options: EditorOptions | PooledEd
       await auth.authorize(request, "GET");
       return store.readDraft(scope);
     },
-    async readPreview(request: Request, scope: Scope) {
+    async readPreview(request: Request, scope: Scope, liveShared = false) {
       await auth.authorize(request, "GET");
-      return store.readPreview(scope);
+      return store.readPreview(scope, liveShared);
     },
-    async readPreviewDocument(request: Request, scope: Scope) {
+    async readPreviewDocument(request: Request, scope: Scope, liveShared = false) {
       await auth.authorize(request, "GET");
-      return store.readPreviewDocument(scope);
+      return store.readPreviewDocument(scope, liveShared);
     },
     async history(request: Request, scope: Scope) {
       await auth.authorize(request, "GET");

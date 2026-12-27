@@ -1,14 +1,27 @@
 "use client";
 
-import { createContext, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useSyncExternalStore,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { NavigationSheet } from "@/components/sheet";
 import { cn } from "cn";
-import { useAdminUI } from "@/components/provider";
+import { useSessionActive } from "@/components/session-boundary";
+import { SessionMask, useAdminUI } from "@/components/provider";
 
 export function AdminRoot({ className, ...props }: ComponentProps<"main">) {
   const { theme, lang } = useAdminUI();
+  const masked = useContext(SessionMask);
   return (
-    <main {...props} className={cn("ovr-root", className)} data-ovr-theme={theme} lang={lang} />
+    <main
+      {...props}
+      className={cn("ovr-root", masked && "ovr-masked", className)}
+      data-ovr-theme={theme}
+      lang={lang}
+    />
   );
 }
 export const MobileNavigation = createContext<ReactNode>(null);
@@ -36,6 +49,7 @@ export function WorkspaceRoot({
 }: ComponentProps<"main"> & {
   sidebar?: ReactNode;
 }) {
+  useSessionActive(!props.hidden);
   const mobile = useMobile();
   return (
     <AdminRoot

@@ -1,7 +1,16 @@
 import { createHmac } from "node:crypto";
 import { adminMigration } from "@7ovr/core/auth";
 import { openDatabase, runMigrations, consumeAttempts, type Pool } from "@7ovr/core/postgres";
-import type { Answer, Folder, Mutation, PageSize, DeleteContact, Sort } from "@/contract";
+import { alertMigration, reportingMigration, enqueueSql, schemaUnavailable } from "@/alert-store";
+import type {
+  Answer,
+  ExportOptions,
+  Folder,
+  Mutation,
+  PageSize,
+  DeleteContact,
+  Sort,
+} from "@/contract";
 
 const initial = {
   name: "001-inbox.sql",
@@ -75,13 +84,45 @@ const directory = {
   },
 };
 
+const retention = {
+  name: "003-retention.sql",
+  sql: `ALTER TABLE crm_submissions
+    ADD COLUMN retention_hold boolean NOT NULL DEFAULT false,
+    ADD COLUMN last_contact_at timestamptz(3);`,
+};
+
 export async function migrate(
   source: string | Pool,
   options: { sharedAuth?: boolean; progress?: (message: string) => void } = {},
 ) {
   const { pool, close } = openDatabase(source);
   try {
-    await runMigrations(pool, "crm", [initial, directory], options.progress);
+    await runMigrations(
+      pool,
+      "crm",
+      [initial, directory, retention, alertMigration, reportingMigration],
+      options.progress,
+    );
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await runMigrations(
+          pool,
+          "crm_followup",
+          [
+            {
+              name: "001-follow-up.sql",
+              sql: "SET LOCAL lock_timeout='500ms'; ALTER TABLE crm_submissions ADD COLUMN follow_up boolean NOT NULL DEFAULT false",
+            },
+          ],
+          options.progress,
+        );
+        break;
+      } catch (error) {
+        if (attempt >= 3 || !(error instanceof Error && "code" in error && error.code === "55P03"))
+          throw error;
+        await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+      }
+    }
     if (!options.sharedAuth) await runMigrations(pool, "crm_auth", [adminMigration("crm")]);
   } finally {
     await close();
@@ -120,17 +161,33 @@ export async function saveSubmission(
   form: string,
   label: string,
   answers: Answer[],
+  alerts?: { binding: string; dailyCap: number; unavailable: () => void },
 ) {
   const key = "duplicate:" + digest(secret, JSON.stringify([form, answers]));
-  await pool.query(
-    `WITH accepted AS (
+  const accepted = `WITH accepted AS (
       INSERT INTO crm_limits(key,attempts,expires_at) VALUES ($1,1,now()+interval '1 minute')
       ON CONFLICT(key) DO UPDATE SET expires_at=excluded.expires_at
       WHERE crm_limits.expires_at<=now() RETURNING key
-    )
-    INSERT INTO crm_submissions(form,label,answers) SELECT $2,$3,$4::jsonb FROM accepted`,
-    [key, form, label, JSON.stringify(answers)],
-  );
+    )`;
+  const insert = `INSERT INTO crm_submissions(form,label,answers) SELECT $2,$3,$4::jsonb FROM accepted`;
+  const params = [key, form, label, JSON.stringify(answers)];
+  if (alerts) {
+    try {
+      const result = await pool.query<{ submission_id: string | null; suppressed: boolean }>(
+        accepted + enqueueSql(insert),
+        [...params, alerts.binding, alerts.dailyCap],
+      );
+      const job = result.rows[0];
+      if (job?.suppressed) console.warn("CRM owner alert skipped: daily cap reached");
+      return job?.submission_id ?? undefined;
+    } catch (error) {
+      if (!(await schemaUnavailable(pool, error))) throw error;
+      alerts.unavailable();
+      console.error("CRM alert tables unavailable. Check migrations and database permissions.");
+    }
+  }
+  await pool.query(accepted + " " + insert, params);
+  return undefined;
 }
 
 const columns = `id,form,label,left(answers->0->>'value',140) AS preview,created_at AS "createdAt",is_read AS read,archived`;
@@ -159,7 +216,14 @@ function statusFlags(status: Exclude<Folder, "contacts">) {
   ] as const;
 }
 
-function pageOrder(sort: Sort, source: "senders" | "ranked") {
+function followUp(status: Exclude<Folder, "contacts">) {
+  return status === "flagged"
+    ? " AND follow_up"
+    : status === "awaiting"
+      ? " AND last_contact_at IS NULL"
+      : "";
+}
+function pageOrder(sort: Sort, source: "senders" | "ranked", locate: boolean) {
   const [time, id] = source === "ranked" ? ["$5", "$6"] : ["$4", "$5"];
   const direction = sort.direction === "asc" ? "ASC" : "DESC";
   const comparison = sort.direction === "asc" ? ">" : "<";
@@ -177,8 +241,59 @@ function pageOrder(sort: Sort, source: "senders" | "ranked") {
   const keys = field ? [field, "created_at", "id"] : ["created_at", "id"];
   const values = [time, id + "::uuid"];
   if (field) values.unshift(`(SELECT ${field} FROM ${source} WHERE id=${id}::uuid)`);
-  return `AND (${time}::timestamptz IS NULL OR (${keys.join(",")}) ${comparison} (${values.join(",")}))
-ORDER BY ${keys.map((key) => key + " " + direction).join(", ")} LIMIT $7`;
+  const predicate = `AND (${time}::timestamptz IS NULL OR (${keys.join(",")}) ${comparison} (${values.join(",")}))`;
+  const order = "ORDER BY " + keys.map((key) => key + " " + direction).join(", ");
+  const parameter = source === "ranked" ? "$10" : "$9";
+  if (!locate)
+    return { start: "", column: "", end: `${predicate} ${order} LIMIT $7 OFFSET ${parameter}` };
+  return {
+    start: ", numbered AS MATERIALIZED (",
+    column: `,row_number() OVER (${order})-1 AS position`,
+    end: `${predicate}
+    ), target_page AS (SELECT coalesce((SELECT position FROM numbered WHERE id=${parameter}::uuid),0)/($7::int-1) AS n)
+    SELECT numbered.*, n::int+1 AS "locatedPage" FROM numbered CROSS JOIN target_page
+    WHERE position>=n*($7::int-1) ORDER BY position LIMIT $7`,
+  };
+}
+
+function submissionQuery(
+  folder: Exclude<Folder, "contacts">,
+  form: string | undefined,
+  cursor: { time: string; id: string } | undefined,
+  search: string | undefined,
+  limit: number,
+  sort: Sort,
+  emailFields: Record<string, string[]>,
+  offset: number,
+  includeAnswers = false,
+  consentField?: string,
+  locate?: string,
+) {
+  const order = pageOrder(sort, "senders", !!locate);
+  const [archived, read] = statusFlags(folder);
+  return {
+    text: `WITH senders AS NOT MATERIALIZED (
+        SELECT id,form,label,created_at,is_read,archived,follow_up,${includeAnswers ? "answers," : ""}left(answers->0->>'value',140) AS preview,
+               sender_name AS sender, ${contactEmail("$8")} AS email FROM crm_submissions
+      WHERE ($1::boolean IS NULL OR archived=$1) AND ($2::text IS NULL OR form=$2)
+      AND ($3::boolean IS NULL OR is_read=$3) ${followUp(folder)}
+      ${consentField ? "AND answers @> jsonb_build_array(jsonb_build_object('name',$10::text,'value',true))" : ""}
+      ) ${order.start} SELECT id,form,label,${includeAnswers ? "answers," : ""}preview,created_at AS "createdAt",is_read AS read,archived,follow_up AS flagged,
+               sender AS "contactName",email AS "senderEmail" ${order.column}
+        FROM senders WHERE ($6::text IS NULL OR strpos(lower(sender),lower($6))>0 OR strpos(email,lower($6))>0) ${order.end}`,
+    values: [
+      archived,
+      form,
+      read,
+      cursor?.time,
+      cursor?.id,
+      search,
+      limit,
+      JSON.stringify(emailFields),
+      locate ?? offset,
+      ...(consentField ? [consentField] : []),
+    ],
+  };
 }
 
 export async function list(
@@ -191,32 +306,22 @@ export async function list(
   sort: Sort,
   emailFields: Record<string, string[]>,
   offset: number,
+  locate?: string,
 ) {
-  const [archived, read] = statusFlags(folder);
-  const [page, unread] = await Promise.all([
-    pool.query<Row>(
-      `WITH senders AS NOT MATERIALIZED (
-        SELECT id,form,label,created_at,is_read,archived,left(answers->0->>'value',140) AS preview,
-               sender_name AS sender, ${contactEmail("$8")} AS email FROM crm_submissions
-      WHERE ($1::boolean IS NULL OR archived=$1) AND ($2::text IS NULL OR form=$2)
-      AND ($3::boolean IS NULL OR is_read=$3)
-      ) SELECT id,form,label,preview,created_at AS "createdAt",is_read AS read,archived,
-               sender AS "contactName",email AS "senderEmail"
-        FROM senders WHERE ($6::text IS NULL OR strpos(lower(sender),lower($6))>0 OR strpos(email,lower($6))>0) ${pageOrder(sort, "senders")} OFFSET $9`,
-      [
-        archived,
-        form,
-        read,
-        cursor?.time,
-        cursor?.id,
-        search,
-        pageSize + 1,
-        JSON.stringify(emailFields),
-        offset,
-      ],
-    ),
-    countUnread(pool),
-  ]);
+  const query = submissionQuery(
+    folder,
+    form,
+    cursor,
+    search,
+    pageSize + 1,
+    sort,
+    emailFields,
+    offset,
+    false,
+    undefined,
+    locate,
+  );
+  const [page, unread] = await Promise.all([pool.query<Row>(query), countUnread(pool)]);
   return paginate(page.rows, unread, pageSize);
 }
 
@@ -300,9 +405,9 @@ async function recentContacts(
   const { rows } = await pool.query<Row & { submissions: number; complete: boolean }>(
     `
     WITH recent AS MATERIALIZED (
-      SELECT id,form,created_at,label,is_read,archived,email_candidates FROM crm_submissions
+      SELECT id,form,created_at,label,is_read,archived,follow_up,email_candidates FROM crm_submissions
       WHERE ($4::text IS NULL OR form=$4)
-        AND ($5::boolean IS NULL OR archived=$5) AND ($6::boolean IS NULL OR is_read=$6)
+        AND ($5::boolean IS NULL OR archived=$5) AND ($6::boolean IS NULL OR is_read=$6) ${followUp(status)}
       ORDER BY created_at DESC,id DESC LIMIT 512
     ), latest AS (
       SELECT DISTINCT ON (address) * FROM (SELECT *,${email} AS address FROM recent) candidates
@@ -311,7 +416,7 @@ async function recentContacts(
       SELECT * FROM latest ORDER BY created_at DESC,id DESC LIMIT $2 OFFSET $3
     )
     SELECT (SELECT count(*)<512 FROM recent) AS complete,p.id,p.form,p.label,p.address AS preview,p.address AS "senderEmail",
-      p.created_at AS "createdAt",p.is_read AS read,p.archived, NULL::text AS message,
+      p.created_at AS "createdAt",p.is_read AS read,p.archived,p.follow_up AS flagged, NULL::text AS message,
       stats.submissions,stats.sender AS "contactName" FROM page p
     CROSS JOIN LATERAL (
       SELECT count(*) OVER ()::int AS submissions, sender_name AS sender
@@ -330,40 +435,24 @@ async function recentContacts(
   });
 }
 
-export async function listContacts(
-  pool: Pool,
+function contactQuery(
   emailFields: Record<string, string[]>,
   messageFields: Record<string, string | null>,
   contact: string | undefined,
   form: string | undefined,
   cursor: { time: string; id: string } | undefined,
   search: string | undefined,
-  pageSize: PageSize,
+  limit: number,
   status: Exclude<Folder, "contacts">,
   sort: Sort,
   offset: number,
+  locate?: string,
 ) {
-  let knownUnread: number | undefined;
-  if (
-    !contact &&
-    !cursor &&
-    !search &&
-    sort.column === "received" &&
-    sort.direction === "desc" &&
-    offset + pageSize < 512
-  ) {
-    const [rows, unread] = await Promise.all([
-      recentContacts(pool, emailFields, pageSize, offset, form, status),
-      countUnread(pool),
-    ]);
-    if (rows) return paginate(rows, unread, pageSize);
-    knownUnread = unread;
-  }
-  const [page, unread] = await Promise.all([
-    pool.query<Row & { submissions: number; contactName: string | null }>(
-      `WITH target AS MATERIALIZED (SELECT ${contactEmail("$1")} AS email FROM crm_submissions WHERE id=$2::uuid),
+  const order = pageOrder(sort, "ranked", !!locate);
+  return {
+    text: `WITH target AS MATERIALIZED (SELECT ${contactEmail("$1")} AS email FROM crm_submissions WHERE id=$2::uuid),
        addresses AS NOT MATERIALIZED (
-        SELECT id, form, label, created_at, is_read, archived,
+        SELECT id, form, label, created_at, is_read, archived, follow_up,last_contact_at,
           CASE WHEN $2::uuid IS NOT NULL THEN left(answers->0->>'value',140) END AS preview,
           ${contactEmail("$1")} AS email,
           CASE WHEN $2::uuid IS NOT NULL THEN (
@@ -384,46 +473,129 @@ export async function listContacts(
       ), ranked AS ${cursor ? "" : "NOT MATERIALIZED"} (
         SELECT *, row_number() OVER (PARTITION BY email ORDER BY created_at DESC,id DESC) AS rank
         FROM contacts WHERE ($3::text IS NULL OR form=$3)
-          AND ($8::boolean IS NULL OR archived=$8) AND ($9::boolean IS NULL OR is_read=$9)
+          AND ($8::boolean IS NULL OR archived=$8) AND ($9::boolean IS NULL OR is_read=$9) ${followUp(status)}
           AND ($4::text IS NULL OR strpos(email,lower($4))>0 OR
                strpos(lower(CASE WHEN $2 IS NULL THEN contact_name ELSE sender END),lower($4))>0)
-      )
+      ) ${order.start}
       SELECT id, form, label, message, CASE WHEN $2 IS NULL THEN email ELSE preview END AS preview,
-        created_at AS "createdAt", is_read AS read, archived, submissions, email AS "senderEmail",
-        CASE WHEN $2 IS NULL THEN contact_name ELSE sender END AS "contactName"
+        created_at AS "createdAt", is_read AS read, archived,follow_up AS flagged, submissions, email AS "senderEmail",
+        CASE WHEN $2 IS NULL THEN contact_name ELSE sender END AS "contactName" ${order.column}
       FROM ranked WHERE ($2 IS NOT NULL OR rank=1)
-      ${pageOrder(sort, "ranked")} OFFSET $10`,
-      [
-        JSON.stringify(emailFields),
-        contact,
+      ${order.end}`,
+    values: [
+      JSON.stringify(emailFields),
+      contact,
+      form,
+      search,
+      cursor?.time,
+      cursor?.id,
+      limit,
+      ...statusFlags(status),
+      locate ?? offset,
+      JSON.stringify(messageFields),
+    ],
+  };
+}
+
+export type ExportRow =
+  | (Pick<Row, "id" | "form" | "label" | "createdAt" | "read" | "archived"> & { answers: Answer[] })
+  | (Pick<Row, "createdAt" | "contactName"> & { senderEmail: string; submissions: number });
+export function exportQuery(
+  options: ExportOptions,
+  emailFields: Record<string, string[]>,
+  limit: number,
+) {
+  const { status, form, query, direction } = options;
+  const sort = { column: options.sort, direction };
+  return options.kind === "contacts"
+    ? contactQuery(emailFields, {}, undefined, form, undefined, query, limit, status, sort, 0)
+    : submissionQuery(
+        status,
         form,
-        search,
-        cursor?.time,
-        cursor?.id,
-        pageSize + 1,
-        ...statusFlags(status),
-        offset,
-        JSON.stringify(messageFields),
-      ],
-    ),
+        undefined,
+        query,
+        limit,
+        sort,
+        emailFields,
+        0,
+        true,
+        options.kind === "consent" ? options.field : undefined,
+      );
+}
+
+export async function listContacts(
+  pool: Pool,
+  emailFields: Record<string, string[]>,
+  messageFields: Record<string, string | null>,
+  contact: string | undefined,
+  form: string | undefined,
+  cursor: { time: string; id: string } | undefined,
+  search: string | undefined,
+  pageSize: PageSize,
+  status: Exclude<Folder, "contacts">,
+  sort: Sort,
+  offset: number,
+  locate?: string,
+) {
+  let knownUnread: number | undefined;
+  if (
+    !contact &&
+    !cursor &&
+    !search &&
+    sort.column === "received" &&
+    sort.direction === "desc" &&
+    offset + pageSize < 512
+  ) {
+    const [rows, unread] = await Promise.all([
+      recentContacts(pool, emailFields, pageSize, offset, form, status),
+      countUnread(pool),
+    ]);
+    if (rows) return paginate(rows, unread, pageSize);
+    knownUnread = unread;
+  }
+  const query = contactQuery(
+    emailFields,
+    messageFields,
+    contact,
+    form,
+    cursor,
+    search,
+    pageSize + 1,
+    status,
+    sort,
+    offset,
+    locate,
+  );
+  const [page, unread] = await Promise.all([
+    pool.query<Row & { submissions: number }>(query),
     knownUnread ?? countUnread(pool),
   ]);
   return paginate(page.rows, unread, pageSize);
 }
 
 function paginate(rows: Row[], unread: number, pageSize: PageSize) {
-  const items = rows.slice(0, pageSize);
+  const located = rows as (Row & { locatedPage?: number; position?: string })[];
+  const locatedPage = located[0]?.locatedPage;
+  const items = located.slice(0, pageSize);
+  if (locatedPage)
+    for (const row of items) {
+      delete row.position;
+      delete row.locatedPage;
+    }
   const last = items.at(-1);
   return {
     items,
+    ...(locatedPage && { locatedPage }),
     unread,
     next: rows.length > pageSize && last ? last.createdAt.toISOString() + "_" + last.id : null,
   };
 }
 
 export async function get(pool: Pool, id: string, emailFields: Record<string, string[]>) {
-  const result = await pool.query<Row & { answers: Answer[] }>(
-    `SELECT ${columns},answers,sender_name AS "contactName",${contactEmail("$2")} AS "senderEmail" FROM crm_submissions WHERE id=$1`,
+  const result = await pool.query<
+    Row & { answers: Answer[]; retentionHold: boolean; lastContactAt: Date | null }
+  >(
+    `SELECT ${columns},follow_up AS flagged,answers,retention_hold AS "retentionHold",last_contact_at AS "lastContactAt",sender_name AS "contactName",${contactEmail("$2")} AS "senderEmail" FROM crm_submissions WHERE id=$1`,
     [id, JSON.stringify(emailFields)],
   );
   return result.rows[0];
@@ -431,6 +603,11 @@ export async function get(pool: Pool, id: string, emailFields: Record<string, st
 
 export async function change(pool: Pool, command: Mutation) {
   const statements = {
+    hold: "UPDATE crm_submissions SET retention_hold=true WHERE id=$1",
+    release: "UPDATE crm_submissions SET retention_hold=false WHERE id=$1",
+    flag: "UPDATE crm_submissions SET follow_up=true WHERE id=$1",
+    unflag: "UPDATE crm_submissions SET follow_up=false WHERE id=$1",
+    contacted: "UPDATE crm_submissions SET last_contact_at=clock_timestamp() WHERE id=$1",
     read: "UPDATE crm_submissions SET is_read=true WHERE id=$1",
     unread: "UPDATE crm_submissions SET is_read=false WHERE id=$1",
     archive:
@@ -461,7 +638,7 @@ export async function purgeArchived(
     typeof apply !== "boolean"
   )
     throw new RangeError("Invalid archive cleanup policy");
-  const eligible = `SELECT id FROM crm_submissions WHERE archived AND
+  const eligible = `SELECT id FROM crm_submissions WHERE archived AND NOT retention_hold AND
     archived_at < now() - $1::int * interval '24 hours' ORDER BY archived_at,id LIMIT $2`;
   const result = await pool.query(
     apply
@@ -471,4 +648,48 @@ export async function purgeArchived(
     [olderThanDays, limit],
   );
   return { matched: result.rows.length, deleted: apply ? result.rows.length : 0 };
+}
+
+export interface RetentionCleanup {
+  limit?: number;
+  apply?: boolean;
+}
+
+// Contact history groups by the first configured sender address, within one
+// form. A missing address must never group unrelated submissions together.
+export async function purgeExpired(
+  pool: Pool,
+  emailFields: Record<string, string[]>,
+  form: string,
+  months: number,
+  { limit = 100, apply = false }: RetentionCleanup,
+) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000 || typeof apply !== "boolean")
+    throw new RangeError("Invalid retention cleanup policy");
+  const latest = "greatest(created_at,last_contact_at)";
+  // Add months to the contact time (including leap-day and month-end clamping).
+  const due =
+    "((" +
+    latest +
+    " AT TIME ZONE 'UTC') + make_interval(months => $3::int)) AT TIME ZONE 'UTC' <= now()";
+  const eligible = `SELECT s.id FROM crm_submissions s
+      CROSS JOIN LATERAL (SELECT ${contactEmail("$1")} AS sender) who
+      WHERE s.form=$2 AND NOT s.retention_hold AND ${due}
+        AND (who.sender IS NULL OR NOT EXISTS (
+          SELECT 1 FROM crm_submissions recent
+          WHERE recent.form=$2
+            AND recent.email_candidates @> jsonb_build_array(jsonb_build_object('value',who.sender))
+            AND ${contactEmail("$1")}=who.sender AND NOT (${due})
+        ))
+      ORDER BY s.created_at,s.id LIMIT $4::int + 1`;
+  const result = await pool.query<{ matched: number; more: boolean }>(
+    `WITH candidates AS MATERIALIZED (${eligible} ${apply ? "FOR UPDATE OF s SKIP LOCKED" : ""}),
+      batch AS (SELECT id FROM candidates LIMIT $4)
+      ${apply ? ", removed AS (DELETE FROM crm_submissions WHERE id IN (SELECT id FROM batch) RETURNING id)" : ""}
+    SELECT (SELECT count(*) FROM ${apply ? "removed" : "batch"})::int AS matched,
+      (SELECT count(*) FROM candidates)>$4 AS more`,
+    [JSON.stringify(emailFields), form, months, limit],
+  );
+  const { matched, more } = result.rows[0]!;
+  return { matched, deleted: apply ? matched : 0, more };
 }

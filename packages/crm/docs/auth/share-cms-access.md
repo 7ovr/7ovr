@@ -2,6 +2,8 @@
 
 Use this setup when the editor, inbox and public forms share one origin. Your CMS version must expose `cms.authorizeAdmin`. Set `SITE_URL` to the canonical origin. When it is absent, shared forms follow the CMS fallback to `https://` plus `VERCEL_PROJECT_PRODUCTION_URL`, then `CMS_ORIGIN`. If you set `CMS_ORIGIN`, it must match the chosen site origin for this example. Standalone CRM installations still require `SITE_URL` or an explicit `origin`. The single administrator gains access to both products.
 
+**Save edits in all CMS tabs before signing out.** Signing out of any panel sharing the CMS login clears open panels, unsaved edits and recovery copies, even when recovery is disabled. A separate CRM or Analytics login is independent.
+
 Keep the existing `CMS_ADMIN_PASSWORD_HASH`, `BETTER_AUTH_SECRET` and CMS auth routes. Run `npx crm-migrate --shared-auth` to create the inbox and rate-limit tables. Continue running CMS migrations separately. Sharing the database alone keeps sign-ins independent.
 
 Use this version of `src/lib/crm.ts` with the forms and routes from [Define the Forms](../routing/next-integration.md#define-the-forms). Omit `/api/crm/auth/[...path]`.
@@ -18,6 +20,7 @@ For a shared sidebar, mount the CMS at `/admin`, `/admin/pages` and `/admin/post
 
 - On the CMS page, import `FolderLinks` from `@7ovr/crm/admin` and render `<Admin basePath="/admin" navigation={<FolderLinks />} />`. The Inbox badge fetches the unread count on mount, on return to the tab and once a minute while visible. Pass `unread={false}` for plain links without requests.
 - On the CRM page, import `CollectionLinks` from `@7ovr/cms/admin` and render `<Admin basePath="/admin" navigation={<CollectionLinks />} />`. If the site only has pages, pass `collections={["pages"]}` to `CollectionLinks`.
+- With Analytics installed, pass `afterFolders={<AnalyticsLink />}` to the CRM admin. Import `AnalyticsLink` from `@7ovr/analytics/admin`. This keeps Collections, Folders and Reports in the same order on every screen.
 - For a custom mount, pass the same `basePath` to the admin and the links.
 
 For single-page installs, keep the existing routes.

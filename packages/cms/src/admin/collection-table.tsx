@@ -1,6 +1,6 @@
 "use client";
 import { ConfirmDeleteDialog } from "@7ovr/ui/confirm-delete";
-import { TableToolbar } from "@7ovr/ui/table-toolbar";
+import { TableToolbar, TableToolbarFilters } from "@7ovr/ui/table-toolbar";
 import { WorkspaceContent } from "@7ovr/ui/workspace";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
@@ -13,7 +13,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@7ovr/ui/alert-dialog";
-import { pageSizes, type ListLocation } from "@/admin/collection-location";
+import {
+  pageSizes,
+  translationFilters,
+  type TranslationFilter,
+  type ListLocation,
+} from "@/admin/collection-location";
 import {
   Select,
   SelectTrigger,
@@ -40,13 +45,15 @@ import {
   Trash2Icon,
   FileTextIcon,
   LinkIcon,
+  LanguagesIcon,
+  ListFilterIcon,
   NewspaperIcon,
 } from "lucide-react";
 import { Button } from "@7ovr/ui/button";
 import { TableActions } from "@7ovr/ui/table-actions";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@7ovr/ui/dropdown-menu";
 import { useAdminLanguage } from "@/admin/i18n";
-import { label, languageName, type Kind } from "@/admin/client";
+import { label, languageName, type Kind, type PublicationState } from "@/admin/client";
 import { ListTable, TableBody, TableCell, ListTableHeader, ListTableRow } from "@7ovr/ui/table";
 import { SortableTableHead, TableSort } from "@7ovr/ui/table-sort";
 
@@ -54,25 +61,20 @@ import { EmptyState, EmptyTableRow } from "@7ovr/ui/empty-state";
 import { SearchInput } from "@7ovr/ui/search-input";
 import { Badge } from "@7ovr/ui/badge";
 import { StatusBadge } from "@/admin/status-badge";
+import { languageLabel } from "@/admin/language-select";
 import type { publicationSummary } from "@/admin/collection-index";
 interface DocumentItem {
   id: string;
   title: string;
-  translated: boolean;
+  fallbackTitle: boolean;
+  untitled: boolean;
   path: string;
   model: string;
   publication: string;
   publicationStatus: ReturnType<typeof publicationSummary>["label"];
-  languages: { code: string; name: string }[];
+  shared: PublicationState;
+  languages: { code: string; name: string; status: PublicationState }[];
   liveTranslations: { code: string; name: string; revision: number }[];
-}
-function languageHue(code: string) {
-  const [language] = code.toLowerCase().split("-");
-  if (language === "en") return 216;
-  if (language === "pl") return 271;
-  let hash = 0;
-  for (const character of code.toLowerCase()) hash = (hash * 31 + character.charCodeAt(0)) % 360;
-  return 215 + ((hash * 47) % 65);
 }
 const pageColumns: ColumnDef<DocumentItem>[] = [
   { accessorKey: "title" },
@@ -81,14 +83,65 @@ const pageColumns: ColumnDef<DocumentItem>[] = [
   {
     id: "languages",
     accessorFn: (item) =>
-      item.languages.map(({ name, code }) => name + " (" + code + ")").join(", "),
+      item.languages
+        .filter(({ status }) => status !== "Not started")
+        .map(({ name, code }) => name + " (" + code + ")")
+        .join(", "),
   },
 ];
 const postColumns: ColumnDef<DocumentItem>[] = [...pageColumns, { accessorKey: "publication" }];
+function TranslationSelect<T extends string>({
+  label,
+  value,
+  items,
+  onChange,
+  disabled,
+  language = false,
+}: {
+  label: string;
+  value: T;
+  items: { value: T; label: string }[];
+  onChange: (value: T) => void;
+  disabled: boolean;
+  language?: boolean;
+}) {
+  const Icon = language ? LanguagesIcon : ListFilterIcon;
+  return (
+    <Select<T>
+      items={items}
+      value={value}
+      disabled={disabled}
+      onValueChange={(next) => {
+        if (next !== null && next !== value) onChange(next);
+      }}
+    >
+      <SelectTrigger
+        aria-label={label}
+        className="min-w-0 max-w-64 flex-auto max-md:data-[size=default]:h-auto max-md:max-w-none max-sm:gap-1 max-sm:px-2"
+      >
+        <Icon aria-hidden="true" className="text-muted-foreground max-sm:hidden" />
+        <SelectValue className="min-w-0 flex-1 truncate text-left max-sm:whitespace-normal max-sm:wrap-anywhere max-sm:text-[0.8125rem]" />
+      </SelectTrigger>
+      <SelectContent alignItemWithTrigger={false}>
+        <SelectGroup>
+          {items.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  );
+}
+
 export function CollectionTable({
   data,
+  showModel,
   kind,
   locale,
+  locales,
+  changeLanguage,
   onOpen,
   onDelete,
   onUnpublish,
@@ -98,8 +151,11 @@ export function CollectionTable({
   onChange,
 }: {
   data: DocumentItem[];
+  showModel: boolean;
   kind: Kind;
   locale: string;
+  locales: readonly string[];
+  changeLanguage: (value: string) => void;
   onOpen: (id: string, view?: "preview") => void;
   onDelete: (id: string) => void;
   onUnpublish: (id: string, locale: string, revision: number) => void;
@@ -115,6 +171,14 @@ export function CollectionTable({
   );
   const target = unpublishing?.row.liveTranslations.find(({ code }) => code === unpublishing.code);
   const search = list.q;
+  const filtered = list.translation !== "all";
+  const labels: Record<TranslationFilter, string> = {
+    all: t("All statuses"),
+    missing: locales.length > 1 ? t("Missing translation") : t("Not started"),
+    draft: t("Draft"),
+    published: t("Published"),
+    changed: t("Unpublished changes"),
+  };
   const setSearch = (q: string) => onChange({ ...list, q, page: 1 }, true);
   const sorting = useMemo(
     () => (list.sort ? [{ id: list.sort.replace(/^-/, ""), desc: list.sort.startsWith("-") }] : []),
@@ -166,6 +230,30 @@ export function CollectionTable({
             onChange={setSearch}
           />
         }
+        filters={
+          <TableToolbarFilters>
+            {locales.length > 1 && (
+              <TranslationSelect
+                language
+                label={t("Language")}
+                value={locale}
+                items={locales.map((code) => ({
+                  value: code,
+                  label: languageLabel(code, uiLanguage),
+                }))}
+                disabled={busy}
+                onChange={changeLanguage}
+              />
+            )}
+            <TranslationSelect
+              label={t("Translation status")}
+              value={list.translation}
+              items={translationFilters.map((value) => ({ value, label: labels[value] }))}
+              disabled={busy}
+              onChange={(translation) => onChange({ ...list, translation, page: 1 })}
+            />
+          </TableToolbarFilters>
+        }
         sort={
           <TableSort
             columns={[
@@ -181,7 +269,7 @@ export function CollectionTable({
           />
         }
       />
-      <div className="min-w-0 lg:border-y">
+      <div className="min-w-0 @min-[47rem]/document-list:border-y">
         <ListTable data-collection={kind}>
           <colgroup>
             <col />
@@ -216,10 +304,13 @@ export function CollectionTable({
                     >
                       {row.title}
                     </Button>
-                    {!row.translated && (
+                    {showModel && !row.untitled && (
+                      <div className="text-xs text-muted-foreground wrap-anywhere">{row.model}</div>
+                    )}
+                    {row.fallbackTitle && (
                       <Badge
                         variant="secondary"
-                        className="max-w-full font-normal whitespace-normal text-muted-foreground lg:ml-2"
+                        className="max-w-full font-normal whitespace-normal text-muted-foreground @min-[47rem]/document-list:ml-2"
                       >
                         {t("No title in {{language}}", {
                           language: languageName(locale, uiLanguage),
@@ -243,29 +334,21 @@ export function CollectionTable({
                     </TableCell>
                   )}
                   <TableCell mobileLabel={t("Languages")}>
-                    {row.languages.length ? (
-                      <div className="flex flex-wrap gap-1">
-                        {row.languages.map(({ code, name }) => (
-                          <Badge key={code} variant="secondary" className="gap-1.5">
-                            <span
-                              aria-hidden="true"
-                              className="size-1.5 shrink-0"
-                              style={{
-                                backgroundColor: `hsl(${languageHue(code)} 92% 52%)`,
-                                borderRadius: "50%",
-                              }}
-                            />
-                            {name}
-                          </Badge>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-muted-foreground">-</span>
-                    )}
+                    <div className="flex min-w-0 flex-wrap gap-1 @max-[47rem]/document-list:justify-end">
+                      {row.languages.map(({ code, name, status }) => (
+                        <StatusBadge key={code} name={name} status={status} />
+                      ))}
+                      {(row.shared === "Changed" || row.shared === "Draft") && (
+                        <StatusBadge name={t("Shared fields")} status={row.shared} />
+                      )}
+                    </div>
                   </TableCell>
                   {kind === "posts" && (
                     <TableCell mobileLabel={t("Publication")} className="text-right">
-                      <StatusBadge status={row.publicationStatus} className="lg:mr-6">
+                      <StatusBadge
+                        status={row.publicationStatus}
+                        className="@min-[47rem]/document-list:mr-6"
+                      >
                         {row.publication}
                       </StatusBadge>
                     </TableCell>
@@ -309,26 +392,43 @@ export function CollectionTable({
             {!table.getRowModel().rows.length && (
               <EmptyTableRow columns={4}>
                 <EmptyState
-                  icon={search ? SearchIcon : kind === "pages" ? FileTextIcon : NewspaperIcon}
+                  icon={
+                    search || filtered
+                      ? SearchIcon
+                      : kind === "pages"
+                        ? FileTextIcon
+                        : NewspaperIcon
+                  }
                   title={
-                    search
+                    search || filtered
                       ? t("No matching documents")
                       : kind === "pages"
                         ? t("No pages yet")
                         : t("No posts yet")
                   }
                   description={
-                    search
-                      ? t("Try a different search term.")
-                      : kind === "pages"
-                        ? t("Pages added through your site setup appear here.")
-                        : t("Create the first one to start editing.")
+                    filtered
+                      ? t("Try a different status or clear the filters.")
+                      : search
+                        ? t("Try a different search term.")
+                        : kind === "pages"
+                          ? t("Pages added through your site setup appear here.")
+                          : t("Create the first one to start editing.")
                   }
                 >
-                  {search && (
-                    <Button variant="secondary" onClick={() => setSearch("")}>
-                      {t("Clear search")}
+                  {filtered ? (
+                    <Button
+                      variant="secondary"
+                      onClick={() => onChange({ ...list, translation: "all", page: 1, q: "" })}
+                    >
+                      {t("Clear filters")}
                     </Button>
+                  ) : (
+                    search && (
+                      <Button variant="secondary" onClick={() => setSearch("")}>
+                        {t("Clear search")}
+                      </Button>
+                    )
                   )}
                 </EmptyState>
               </EmptyTableRow>
