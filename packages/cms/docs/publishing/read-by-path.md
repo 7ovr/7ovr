@@ -8,6 +8,8 @@ Use the `cms` instance you created for your site. With the homepage model from t
 const { content, locale, alternates } = await cms.read("/pl", "pages", "home");
 ```
 
+With Cache Components, put published reads in the [Cached Page Reader](../routing/next-integration.md#cache-components) and resolve the route parameters before calling it.
+
 In an App Router page, pass `params` in place of `"/pl"` to read the requested URL. The helper handles redirects and missing pages through Next.js. If the route serves several models, use `cms.resolve(params)` and choose the page component by `kind` and `model`.
 
 ## Publication Dates
@@ -24,9 +26,18 @@ Saving a draft or publishing shared fields leaves both dates unchanged. Use a se
 Use the page model and an explicit locale when a section or link is optional. For example, a pricing page can borrow the homepage title and link back to its Polish translation.
 
 ```tsx
-const [home, href] = await Promise.all([cms.readPage("home", "pl"), cms.pathFor("home", "pl")]);
-return home && href ? <a href={href}>{home.title}</a> : null;
+import { cacheLife } from "next/cache";
+import { cms } from "@/lib/cms";
+
+export async function HomeLink() {
+  "use cache";
+  cacheLife("max");
+  const [home, href] = await Promise.all([cms.readPage("home", "pl"), cms.pathFor("home", "pl")]);
+  return home && href ? <a href={href}>{home.title}</a> : null;
+}
 ```
+
+Without Cache Components, omit `"use cache"` and the `cacheLife` import and call.
 
 - `readPage` returns the typed fields of a published page, including shared fields, or `null`. It also works for [Host-Rendered Pages](host-rendered-pages.md).
 - `pathFor` returns the current public pathname, including any locale prefix, or `undefined`. Host-rendered pages have no pathname.

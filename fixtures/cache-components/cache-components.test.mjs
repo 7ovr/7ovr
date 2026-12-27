@@ -32,6 +32,11 @@ test("Cache Components serve the first publication and refresh a prerendered hom
     assert.ok(html.includes("<title>" + title + "</title>"), "stale metadata");
     assert.ok(html.includes("<h1>" + title + "</h1>"), "stale heading");
   }
+  async function sitemap() {
+    const response = await fetch(origin + "/sitemap.xml");
+    assert.equal(response.status, 200);
+    return response.text();
+  }
   async function signIn() {
     const login = await fetch(origin + "/api/cms/auth/password", {
       method: "POST",
@@ -54,6 +59,7 @@ test("Cache Components serve the first publication and refresh a prerendered hom
   }
   const scope = await withSite(env, async () => {
     assert.equal((await fetch(origin)).status, 404);
+    assert.doesNotMatch(await sitemap(), /<loc>/);
     const scope = { entryId: await store.createEntry("pages", "home"), locale: "pl" };
     const revision = await store.saveDraft(scope, 0, { path: "/", content: { title: "First" } });
     assert.equal((await fetch(origin)).status, 404);
@@ -70,6 +76,7 @@ test("Cache Components serve the first publication and refresh a prerendered hom
     assert.doesNotMatch(await signedOut.text(), /First/);
     await publish(scope, revision, cookie);
     await live("First");
+    assert.ok((await sitemap()).includes("<loc>" + origin + "/</loc>"));
     const result = await fetch(origin + "/api/contact", {
       method: "POST",
       headers: { origin, accept: "text/html" },
@@ -82,6 +89,10 @@ test("Cache Components serve the first publication and refresh a prerendered hom
     return scope;
   });
   await withSite(env, async () => {
+    for (const path of ["/", "/sitemap.xml"]) {
+      const response = await fetch(origin + path);
+      assert.equal(response.headers.get("x-nextjs-cache"), "HIT", path);
+    }
     await live("First");
     const revision = await store.saveDraft(scope, 2, { path: "/", content: { title: "Updated" } });
     await live("First");
@@ -100,6 +111,7 @@ test("Cache Components serve the first publication and refresh a prerendered hom
     const translated = await fetch(origin + "/en");
     assert.equal(translated.status, 200);
     assert.match(await translated.text(), /<h1>Welcome<\/h1>/);
+    assert.ok((await sitemap()).includes("<loc>" + origin + "/en</loc>"));
     await live("Updated");
   });
 });

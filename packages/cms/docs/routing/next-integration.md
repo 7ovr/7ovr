@@ -49,18 +49,20 @@ Next.js files import this module as `@/lib/cms`. Node scripts, including the see
 
 Create `src/app/[[...cmsPath]]/page.tsx`. Move the layout and content of `src/app/page.tsx` into this route, then delete that file so the catch-all serves `/`. Next.js generates the `PageProps` type during `next dev`, `next build`, or `next typegen`.
 
-Check `next.config.ts` first. The route below uses Cache Components on Next.js 16.5. Keep `cacheComponents: true` and `partialPrefetching: true` if your starter sets them. **Without Cache Components**, omit both `export const instant = false` and the `"use cache"` line. The rest of the route stays the same.
+Check `next.config.ts` first. The route below uses Cache Components on Next.js 16.5. Keep `cacheComponents: true` and `partialPrefetching: true` if your starter sets them. **Without Cache Components**, omit the `instant` export, `"use cache"`, and the `cacheLife` import and call. The rest of the route stays the same.
 
 ```tsx
+import { cacheLife } from "next/cache";
 import { cms } from "@/lib/cms";
 
 type Props = PageProps<"/[[...cmsPath]]">;
 
 export const instant = false;
-export const generateStaticParams = cms.staticParams;
+export const generateStaticParams = cms.optionalCatchAllParams;
 
 async function home(params: Awaited<Props["params"]>) {
   "use cache";
+  cacheLife("max");
   return cms.read(params, "pages", "home");
 }
 
@@ -83,9 +85,11 @@ export default async function Page({ params }: Props) {
 
 The app owns the cache boundary. Resolve `params` before calling the shared reader from both `generateMetadata` and the page. Put any other published data reads, such as `cms.media`, inside that reader too. Keep cookies, editor sessions and draft previews outside it. Use this same pattern with `cms.resolve(params)` for a catch-all that serves several models.
 
-`cms.staticParams` supplies the root path for build validation when there are no published paths. This creates no content. The homepage stays unavailable until publication, and the sitemap stays empty. The page-level `instant = false` lets Next.js wait for paths added after the build, including new translations. Known pages can still prerender. Leave out `dynamic = "force-static"` and `dynamic = "force-dynamic"` when using Cache Components.
+For the optional `[[...cmsPath]]` catch-all, `cms.optionalCatchAllParams` supplies the root path for build validation when there are no published paths. This creates no content. The homepage stays unavailable until publication, and the sitemap stays empty. The page-level `instant = false` lets Next.js wait for paths added after the build, including new translations. Known pages can still prerender. Leave out `dynamic = "force-static"` and `dynamic = "force-dynamic"` when using Cache Components.
 
-The editor revalidates the root layout and sitemap on publication. Run `next build` on an empty migrated database, start the site, then publish the homepage. Verify the heading and metadata update without rebuilding. Next.js can stream a not-found screen with HTTP 200 after headers have been sent. If you need a strict HTTP 404 for missing pages, handle missing paths in the proxy before rendering.
+Keep `cms.staticParams` for routes that should list only published paths. It still returns an empty array before publication. A required `[...cmsPath]` cannot serve the root. With Cache Components, give that route a valid nonempty sample path for build validation or leave out `generateStaticParams` and render on demand.
+
+`cacheLife("max")` keeps public reads cached between visits. The editor revalidates the root layout and sitemap on publication. If you publish outside the editor, call `revalidatePath("/", "layout")` and `revalidatePath("/sitemap.xml")` in the Next.js app after publishing. Run `next build` on an empty migrated database, start the site, then publish the homepage. Verify the heading and metadata update without rebuilding. Next.js can stream a not-found screen with HTTP 200 after headers have been sent. If you need a strict HTTP 404 for missing pages, handle missing paths in the proxy before rendering.
 
 `cms.read` accepts route params or a literal pathname. Reads for the same path and model share work within a server render. Missing translations and model mismatches trigger the Next.js not-found page. To serve several models from one route, use `cms.resolve(params)` and switch on `kind` and `model`. List posts with `cms.paths("posts")`.
 
@@ -121,12 +125,17 @@ Use the same namespace for public rendering and the editor. Publishing expires t
 
 Keep `export const proxy = cms.proxy` if you use a custom missing-page response, depend on proxy-only redirects, disable on-demand routes or use an older Next.js version. In a production build on Next.js 16.4.6 we saw a duplicate Location header for a moved page without the proxy. After publishing a slug change, test the old URL with and without a query string. Both should return a single 308 to the current address. Cache misses, new paths, requests with campaign parameters and regeneration after publishing can still wake PostgreSQL.
 
-For a CMS-only sitemap, create `src/app/sitemap.ts`:
+For a CMS-only sitemap, create `src/app/sitemap.ts`. Without Cache Components, import `cms` and use `export default cms.sitemap;` instead.
 
 ```ts
+import { cacheLife } from "next/cache";
 import { cms } from "@/lib/cms";
 
-export default cms.sitemap;
+export default async function sitemap() {
+  "use cache";
+  cacheLife("max");
+  return cms.sitemap();
+}
 ```
 
 [Public Path Uniqueness](public-urls.md#public-path-uniqueness) / [Renamed Slugs](public-urls.md#renamed-slugs)

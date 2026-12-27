@@ -213,7 +213,6 @@ jobs:
           mkdir -p "$consumer/app/api" "$consumer/app/contact"
           cp -R fixtures/next-site/app/api/{cms,contact} "$consumer/app/api/"
           cp -R fixtures/next-site/app/contact/{page.jsx,sent} "$consumer/app/contact/"
-          cp fixtures/next-site/app/sitemap.js "$consumer/app/"
           cd "$consumer"
           npm install --ignore-scripts --no-audit --no-fund "$ANALYTICS_ARCHIVE" "$CRM_ARCHIVE" "$CMS_ARCHIVE" "$CORE_ARCHIVE" "$UI_ARCHIVE"
           node --test cache-components.test.mjs

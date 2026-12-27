@@ -77,20 +77,22 @@ If a proxy or middleware matcher runs on every path, exclude `api/` as the CMS m
 
 `analytics.page(pathname)` returns a small signed descriptor for one canonical pathname. Render it with `PageView`. Without a descriptor nothing is counted, so a forged request for an unknown path is rejected without a lookup.
 
-For CMS pages, call it after `cms.resolve` so only published routes are counted. Use this in the CMS catch-all and remove the starter `src/app/page.tsx` if it also handles `/`. Keep the CMS metadata function on the same published reader. The example uses Next.js 16.5 with Cache Components. Without Cache Components, omit `export const instant = false` and the `"use cache"` line.
+For CMS pages, call it after `cms.resolve` so only published routes are counted. Use this in the CMS catch-all and remove the starter `src/app/page.tsx` if it also handles `/`. Keep the CMS metadata function on the same published reader. The example uses Next.js 16.5 with Cache Components. Without Cache Components, omit the `instant` export, `"use cache"`, and the `cacheLife` import and call.
 
 ```tsx
 import { PageView } from "@7ovr/analytics/react";
 import { analytics } from "@/lib/analytics";
+import { cacheLife } from "next/cache";
 import { cms } from "@/lib/cms";
 
 type Props = PageProps<"/[[...cmsPath]]">;
 
 export const instant = false;
-export const generateStaticParams = cms.staticParams;
+export const generateStaticParams = cms.optionalCatchAllParams;
 
 async function published(params: Awaited<Props["params"]>) {
   "use cache";
+  cacheLife("max");
   return cms.resolve(params);
 }
 

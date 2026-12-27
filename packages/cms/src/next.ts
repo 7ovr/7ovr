@@ -218,6 +218,11 @@ export function createCms<const C extends SiteConfig>(
       return content as PageContent<C, M>;
     },
   );
+  async function staticParams() {
+    return (await routes()).paths.map((path) => ({
+      cmsPath: path.split("/").filter(Boolean).map(decodeURIComponent),
+    }));
+  }
   return {
     config,
     origin,
@@ -240,11 +245,10 @@ export function createCms<const C extends SiteConfig>(
     proxy: createPublicationProxy({ site: config, matchPath: (path) => store().matchPath(path) }),
     resolve: async (input: PathInput) => resolve(await pathnameOf(input)),
     read: readByPath,
-    async staticParams() {
-      const { paths } = await routes();
-      return (paths.length ? paths : ["/"]).map((path) => ({
-        cmsPath: path.split("/").filter(Boolean).map(decodeURIComponent),
-      }));
+    staticParams,
+    async optionalCatchAllParams() {
+      const params = await staticParams();
+      return params.length ? params : [{ cmsPath: [] }];
     },
     async alternates(path: string) {
       return (await routesForPath(path)).seo(origin()).forPath(path);

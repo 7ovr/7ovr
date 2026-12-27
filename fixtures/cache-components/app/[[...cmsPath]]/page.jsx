@@ -1,10 +1,12 @@
+import { cacheLife } from "next/cache";
 import { editor as cms } from "../../editor";
 
 export const instant = false;
-export const generateStaticParams = cms.staticParams;
+export const generateStaticParams = cms.optionalCatchAllParams;
 
 async function home(params) {
   "use cache";
+  cacheLife("max");
   return cms.read(params, "pages", "home");
 }
 

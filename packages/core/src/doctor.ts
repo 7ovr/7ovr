@@ -312,7 +312,7 @@ export function nextGuidance(selected: readonly Product[]) {
   const tips = [];
   if (selected.includes("cms"))
     tips.push(
-      'With Next.js 16.5 Cache Components, add "use cache" to the public reader shared by the page and metadata. For new paths, set "export const instant = false" on the catch-all page. Keep previews uncached.',
+      'With Next.js 16.5 Cache Components, use cms.optionalCatchAllParams for [[...cmsPath]] and add "use cache" to the public reader shared by the page and metadata. For new paths, set "export const instant = false" on the catch-all page. Keep previews uncached.',
     );
   if (selected.includes("crm"))
     tips.push(

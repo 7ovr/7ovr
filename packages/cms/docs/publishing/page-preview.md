@@ -29,6 +29,13 @@ async function Draft({ searchParams }: Pick<Props, "searchParams">) {
 }
 ```
 
+Without Cache Components, use a dynamic route so a signed-out request returns HTTP 404 before streaming starts. Keep the same `Draft` function, `Props` type and metadata. Remove the `Suspense` import and replace the default `Preview` component with these exports.
+
+```tsx
+export const dynamic = "force-dynamic";
+export default Draft;
+```
+
 The built-in editor preview, `cms.preview` and `cms.readPreview` combine the last saved translation with the currently published shared fields. Unpublished shared values are excluded, even before the first shared publication. A notice in Preview explains pending shared edits. Saving is manual.
 
 For a custom preview using `openEditor` or `openStore`, pass `true` as the final argument to `readPreview` or `readPreviewDocument` to use published shared fields. For example, use `editor.readPreviewDocument(request, scope, true)`. Existing low-level calls without this option still combine both saved drafts.

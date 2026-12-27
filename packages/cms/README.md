@@ -51,18 +51,20 @@ export const cms = createCms({
 
 Serve public pages from `src/app/[[...cmsPath]]/page.tsx`. If the site has `src/app/page.tsx`, move its UI into this route and delete it so only one route handles `/`.
 
-Check `next.config.ts` first. The route below uses Cache Components on Next.js 16.5. Keep `cacheComponents: true` and `partialPrefetching: true` if your starter sets them. **Without Cache Components**, omit both `export const instant = false` and the `"use cache"` line. The rest of the route stays the same.
+Check `next.config.ts` first. The route below uses Cache Components on Next.js 16.5. Keep `cacheComponents: true` and `partialPrefetching: true` if your starter sets them. **Without Cache Components**, omit the `instant` export, `"use cache"`, and the `cacheLife` import and call. The rest of the route stays the same.
 
 ```tsx
+import { cacheLife } from "next/cache";
 import { cms } from "@/lib/cms";
 
 type Props = PageProps<"/[[...cmsPath]]">;
 
 export const instant = false;
-export const generateStaticParams = cms.staticParams;
+export const generateStaticParams = cms.optionalCatchAllParams;
 
 async function home(params: Awaited<Props["params"]>) {
   "use cache";
+  cacheLife("max");
   return cms.read(params, "pages", "home");
 }
 
