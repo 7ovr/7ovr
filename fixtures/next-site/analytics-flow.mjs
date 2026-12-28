@@ -411,13 +411,23 @@ export async function checkAnalytics(origin, password, screenshots, history) {
     const apply = customRange.getByRole("button", { name: "Apply" });
     const refresh = page.getByRole("button", { name: "Refresh" });
     const shareLine = async (...controls) => {
-      const middles = await Promise.all(
-        controls.map(async (control) => {
-          const box = await control.boundingBox();
-          return box.y + box.height / 2;
-        }),
-      );
-      return Math.max(...middles) - Math.min(...middles) < 1;
+      const elements = await Promise.all(controls.map((control) => control.elementHandle()));
+      return page
+        .waitForFunction(
+          (targets) => {
+            const middles = targets.map((target) => {
+              const box = target.getBoundingClientRect();
+              return box.top + box.height / 2;
+            });
+            return Math.max(...middles) - Math.min(...middles) < 1;
+          },
+          elements,
+          { timeout: 5000 },
+        )
+        .then(
+          () => true,
+          () => false,
+        );
     };
     const rangeSelect = page.getByRole("combobox", { name: "Date range" });
     assert.ok(
