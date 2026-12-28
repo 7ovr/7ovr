@@ -543,6 +543,34 @@
     max-width: none;
   }
 }
+@media (48rem <= width < 64rem) {
+  .ovr-table-toolbar [data-slot="list-filters"] {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .ovr-table-toolbar [data-slot="input-group"]:has([role="searchbox"]) {
+    flex: 1 1 10rem;
+    width: auto;
+  }
+}
+@media (width >= 64rem) {
+  .ovr-table-toolbar [data-slot="list-filters"] {
+    display: contents;
+  }
+  .ovr-table-toolbar [data-slot="input-group"]:has([role="searchbox"]) {
+    flex: 1 1 10rem;
+    width: auto;
+    max-width: 18rem;
+  }
+  .ovr-table-toolbar [data-slot="list-filters"] [data-slot="select-trigger"] {
+    flex: 1 1 auto;
+    min-width: 9rem;
+    max-width: 17rem;
+  }
+  .ovr-table-toolbar [data-slot="list-action-group"] {
+    flex: none;
+  }
+}
 @media (width < 64rem), (pointer: coarse) {
   .ovr-table-toolbar {
     --list-height: max(48px, 2rem);
@@ -594,7 +622,7 @@
   min-height: 0;
 }
 .ovr-table-toolbar [data-slot="list-sort"] > :where([data-slot="button"]),
-.ovr-table-toolbar [data-slot="list-action-group"] > button:has(> svg:only-child) {
+.ovr-table-toolbar [data-slot="list-action-group"] > button[data-size="icon"] {
   width: var(--list-height);
 }
 .ovr-table-toolbar [data-slot="list-action-group"],

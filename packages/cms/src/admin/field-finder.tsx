@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { SearchIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogTrigger, DialogHeader, DialogTitle } from "@7ovr/ui/dialog";
 import { Button } from "@7ovr/ui/button";
+import { EmptyState } from "@7ovr/ui/empty-state";
 import { SearchInput } from "@7ovr/ui/search-input";
 import { fieldIndex } from "@/admin/field-tools";
 import { useAdminLanguage } from "@/admin/i18n";
@@ -62,12 +63,19 @@ export function FieldFinder({
         <SearchIcon />
       </DialogTrigger>
       <DialogContent finalFocus={() => !selected.current}>
-        <DialogHeader>
+        <DialogHeader className="max-md:pb-2">
           <DialogTitle>{label}</DialogTitle>
         </DialogHeader>
         <SearchInput value={query} label={label} onChange={setQuery} />
         <div className="grid max-h-[50dvh] min-w-0 overflow-y-auto">
-          {options.length === 0 && <p role="status">{t("No matching fields")}</p>}
+          {options.length === 0 && (
+            <EmptyState
+              compact
+              icon={SearchIcon}
+              title={t("No matching fields")}
+              description={t("Try a different search term.")}
+            />
+          )}
           {options.map((item) => (
             <Button
               key={item.name}

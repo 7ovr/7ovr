@@ -9,6 +9,30 @@ function Popover({ ...props }: PopoverPrimitive.Root.Props) {
   return <PopoverPrimitive.Root data-slot="popover" {...props} />;
 }
 
+function HoverPopover({ onOpenChange, ...props }: PopoverPrimitive.Root.Props) {
+  const openedByHover = React.useRef(false);
+  const pinned = React.useRef(false);
+  return (
+    <Popover
+      {...props}
+      onOpenChange={(open, details) => {
+        if (open) {
+          openedByHover.current = details.reason === "trigger-hover";
+          pinned.current = !openedByHover.current;
+        } else if (details.reason === "trigger-press" && openedByHover.current && !pinned.current) {
+          pinned.current = true;
+          details.cancel();
+          return;
+        } else if (details.reason === "trigger-hover" && pinned.current) {
+          details.cancel();
+          return;
+        }
+        onOpenChange?.(open, details);
+      }}
+    />
+  );
+}
+
 function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props) {
   return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />;
 }
@@ -75,4 +99,12 @@ function PopoverDescription({ className, ...props }: PopoverPrimitive.Descriptio
   );
 }
 
-export { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger };
+export {
+  HoverPopover,
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+};

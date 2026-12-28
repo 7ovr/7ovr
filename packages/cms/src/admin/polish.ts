@@ -69,7 +69,8 @@ export const polish = {
   "Preview uses published shared fields. Publish shared edits separately to show them here.":
     "Podgląd uwzględnia opublikowane pola wspólne. Aby zobaczyć tutaj zmiany tych pól, opublikuj je osobno.",
   "Dismiss recovery notice": "Zamknij komunikat o odzyskiwaniu",
-  "All statuses": "Wszystkie statusy",
+  All: "Wszystkie",
+  Status: "Status",
   "Translation status": "Status tłumaczenia",
   "Missing translation": "Brak tłumaczenia",
   "Try a different status or clear the filters.": "Wybierz inny status lub wyczyść filtry.",
@@ -330,6 +331,9 @@ export const polish = {
   "This version matches your current draft.": "Ta wersja jest zgodna z bieżącym szkicem.",
   "Nothing to restore": "Brak zmian do przywrócenia",
   "No published versions": "Brak opublikowanych wersji",
+  "Each time you publish, the version appears here.": "Tu zobaczysz każdą opublikowaną wersję.",
+  "All fields here are shared across languages.":
+    "Wszystkie pola są tu wspólne dla wszystkich języków.",
   "Each publication of this translation appears here.":
     "Tutaj pojawią się kolejne publikacje tego tłumaczenia.",
   "Shared field sections": "Sekcje pól wspólnych",
@@ -361,6 +365,7 @@ export const polish = {
   "SEO Description": "Opis SEO",
   "SEO description": "Opis SEO",
   "SEO image": "Obraz SEO",
+  "SEO Image": "Obraz SEO",
   "Uses the page title in search results": "W wynikach wyszukiwania pojawi się tytuł strony",
   "Add a title": "Dodaj tytuł",
   "Add a description": "Dodaj opis",
@@ -405,7 +410,9 @@ export const polish = {
   "Unpublish the {{language}} translation? Its draft and history will be kept.":
     "Wycofać tłumaczenie ({{language}})? Szkic i historia zostaną zachowane.",
   "Version {{revision}}": "Wersja {{revision}}",
-  "Showing saved field values.": "Podgląd pokazuje zapisane wartości pól.",
+  "Page preview is not connected": "Podgląd strony nie jest podłączony",
+  "Your saved content is listed below. To see the page itself, ask your site developer to connect the preview.":
+    "Poniżej znajdziesz zapisaną treść. Aby zobaczyć wygląd strony, poproś twórcę witryny o podłączenie podglądu.",
   "The saved {{language}} draft rendered by your site, before it goes live.":
     "Zapisany szkic ({{language}}) w układzie witryny przed publikacją.",
   "The saved {{language}} draft combined with the shared fields.":
@@ -425,7 +432,6 @@ export const polish = {
     "Wybierz wersję do porównania ze szkicem ({{scope}}). Możesz ją przywrócić do szkicu, a następnie opublikować.",
   "Retry {{scope}} refresh": "Ponów odświeżanie ({{scope}})",
   "Resolve {{scope}} {{field}}": "Rozwiąż konflikt: {{scope}}, {{field}}",
-  "(empty)": " (puste)",
   "{{subject}} has a good length": "Odpowiednia długość: {{subject}}",
   "{{subject}} is shorter than suggested": "Tekst krótszy niż zalecany: {{subject}}",
   "{{subject}} may be cut off": "Tekst może zostać skrócony: {{subject}}",

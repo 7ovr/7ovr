@@ -20,6 +20,7 @@ import {
 } from "@/admin/client";
 import { useAdminLanguage } from "@/admin/i18n";
 import { responses } from "@/admin/responses";
+import { Spinner } from "@7ovr/ui/spinner";
 import { HistoryValue } from "@/admin/publication-history";
 import { translatedValue, translationFields } from "@/admin/translation";
 import type { ContentObject, Fields } from "@/schema";
@@ -128,7 +129,13 @@ function Source({
         </Button>
       </div>
     );
-  if (!data) return <p role="status">{t("Loading")}</p>;
+  if (!data)
+    return (
+      <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Spinner aria-hidden="true" />
+        {t("Loading")}
+      </p>
+    );
   const rows = translationFields(fields, data.content, target);
   const missing = rows.filter((r) => r.compatible && !r.present);
   return (

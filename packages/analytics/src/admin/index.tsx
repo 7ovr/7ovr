@@ -4,7 +4,6 @@ import { notifySignOut } from "@7ovr/ui/cms-session";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   CalendarRangeIcon,
-  ChartAreaIcon,
   CircleAlertIcon,
   DatabaseIcon,
   GlobeIcon,
@@ -18,11 +17,10 @@ import { AdminProvider, useAdminPreferences, useAdminUI } from "@7ovr/ui/provide
 import { WorkspaceRoot } from "@7ovr/ui/shell";
 import { SignIn, AccountMenu } from "@7ovr/ui/account";
 import { Alert, AlertDescription, AlertTitle } from "@7ovr/ui/alert";
-import { EmptyState } from "@7ovr/ui/empty-state";
 import { Button } from "@7ovr/ui/button";
 import { Badge } from "@7ovr/ui/badge";
 import {
-  Popover,
+  HoverPopover,
   PopoverContent,
   PopoverDescription,
   PopoverTitle,
@@ -55,7 +53,7 @@ import {
   type AuthMode,
   type View,
 } from "@/admin/client";
-import { TrafficChart } from "@/admin/chart";
+import { NoTraffic, TrafficChart } from "@/admin/chart";
 import { PathsTable } from "@/admin/paths-table";
 import { RangeFilter } from "@/admin/range-filter";
 import { AnalyticsLink } from "@/admin/navigation";
@@ -424,18 +422,7 @@ function Dashboard({
               today={data.today}
             />
           ) : data.enabled && data.storage.state !== "full" ? (
-            <EmptyState
-              compact
-              icon={ChartAreaIcon}
-              title={t(
-                "No page views recorded in this range",
-                "Brak zarejestrowanych wyświetleń w tym okresie",
-              )}
-              description={t(
-                "Try another date range. Only visits with analytics consent are counted.",
-                "Wybierz inny okres. Liczymy tylko wizyty osób, które wyraziły zgodę na statystyki.",
-              )}
-            />
+            <NoTraffic />
           ) : null}
           {(data.paths.total > 0 || view.filter || previous || view.comparePages) && (
             <PathsTable
@@ -456,7 +443,7 @@ function Dashboard({
                 `Historia · ${data.retentionDays} ${data.retentionDays === 1 ? "dzień" : "dni"}`,
               )}
             </Badge>
-            <Popover>
+            <HoverPopover>
               <PopoverTrigger
                 openOnHover
                 render={
@@ -482,7 +469,7 @@ function Dashboard({
                   )}
                 </PopoverDescription>
               </PopoverContent>
-            </Popover>
+            </HoverPopover>
           </div>
         </WorkspaceContent>
       </WorkspacePane>

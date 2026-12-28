@@ -50,65 +50,71 @@ export function RangeFilter({
   ];
   const valid = validCustomRange(from, to, { min: data.retainedFrom, max: data.today });
   const label = t("Date range", "Zakres dat");
+  const refresh = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="max-lg:size-11"
+      aria-label={t("Refresh", "Odśwież")}
+      title={t("Refresh", "Odśwież")}
+      disabled={busy}
+      onClick={onRefresh}
+    >
+      {busy ? <Spinner /> : <RefreshCwIcon aria-hidden="true" />}
+    </Button>
+  );
   return (
-    <div className="flex min-w-0 flex-wrap items-center justify-center gap-2 max-sm:w-full">
-      <div className="flex min-w-0 items-center gap-2">
-        <Select
-          items={items}
-          value={custom ? "custom" : view.range}
-          disabled={busy}
-          onValueChange={(value) => {
-            if (value === "custom") {
-              setFrom(data.range.from);
-              setTo(data.range.to);
-              setCustom(true);
-              return;
-            }
-            const preset = rangePresets.find((item) => item === value);
-            if (preset) {
-              setCustom(false);
-              onChange({ ...view, range: preset, from: "", to: "", page: 1 });
-            }
-          }}
+    <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
+      <Select
+        items={items}
+        value={custom ? "custom" : view.range}
+        disabled={busy}
+        onValueChange={(value) => {
+          if (value === "custom") {
+            setFrom(data.range.from);
+            setTo(data.range.to);
+            setCustom(true);
+            return;
+          }
+          const preset = rangePresets.find((item) => item === value);
+          if (preset) {
+            setCustom(false);
+            onChange({ ...view, range: preset, from: "", to: "", page: 1 });
+          }
+        }}
+      >
+        <SelectTrigger
+          aria-label={label}
+          className={custom ? "min-w-44 max-sm:w-full" : "min-w-44 max-sm:flex-1"}
         >
-          <SelectTrigger aria-label={label} className="min-w-44 max-sm:flex-1">
-            <CalendarRangeIcon aria-hidden="true" className="text-muted-foreground" />
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent alignItemWithTrigger={false}>
-            <SelectGroup>
-              {items.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={t("Refresh", "Odśwież")}
-          title={t("Refresh", "Odśwież")}
-          disabled={busy}
-          onClick={onRefresh}
-        >
-          {busy ? <Spinner /> : <RefreshCwIcon aria-hidden="true" />}
-        </Button>
-      </div>
+          <CalendarRangeIcon aria-hidden="true" className="text-muted-foreground" />
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent alignItemWithTrigger={false}>
+          <SelectGroup>
+            {items.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
       {custom && (
         <form
-          className="flex min-w-0 flex-wrap items-end gap-2 max-sm:w-full"
+          className="flex min-w-0 flex-wrap items-center gap-2 max-sm:contents"
           aria-label={t("Custom range", "Własny zakres")}
           onSubmit={(event) => {
             event.preventDefault();
             if (valid) onChange({ ...view, range: "custom", from, to, page: 1 });
           }}
         >
-          <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground max-sm:flex-1">
+          <label className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground max-sm:flex-[1_1_calc(50%-0.3rem)] max-sm:flex-col max-sm:items-stretch max-sm:gap-1 max-sm:text-xs">
             {t("From", "Od")}
             <Input
               type="date"
+              className="max-lg:min-h-11"
               value={from}
               min={data.retainedFrom}
               max={to || data.today}
@@ -117,10 +123,11 @@ export function RangeFilter({
               onChange={(event) => setFrom(event.currentTarget.value)}
             />
           </label>
-          <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground max-sm:flex-1">
+          <label className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground max-sm:flex-[1_1_calc(50%-0.3rem)] max-sm:flex-col max-sm:items-stretch max-sm:gap-1 max-sm:text-xs">
             {t("To", "Do")}
             <Input
               type="date"
+              className="max-lg:min-h-11"
               value={to}
               min={from || data.retainedFrom}
               max={data.today}
@@ -129,16 +136,20 @@ export function RangeFilter({
               onChange={(event) => setTo(event.currentTarget.value)}
             />
           </label>
-          <Button
-            type="submit"
-            variant="secondary"
-            disabled={busy || !valid}
-            className="max-sm:w-full"
-          >
-            {t("Apply", "Zastosuj")}
-          </Button>
+          <div className="flex items-center gap-2 max-sm:w-full">
+            <Button
+              type="submit"
+              variant="secondary"
+              disabled={busy || !valid}
+              className="max-lg:min-h-11 max-sm:flex-1"
+            >
+              {t("Apply", "Zastosuj")}
+            </Button>
+            {refresh}
+          </div>
         </form>
       )}
+      {!custom && refresh}
     </div>
   );
 }

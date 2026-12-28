@@ -2,6 +2,7 @@
 import { lazy, Suspense, useState } from "react";
 import { ChartAreaIcon, ChevronLeftIcon, ChevronRightIcon, TableIcon } from "lucide-react";
 import { Button } from "@7ovr/ui/button";
+import { EmptyState } from "@7ovr/ui/empty-state";
 import { useAdminUI } from "@7ovr/ui/provider";
 import { ReportTable } from "@/admin/report-table";
 import type { Report } from "@/contract";
@@ -167,15 +168,28 @@ export function TrafficChart({
             )}
           </div>
         ) : (
-          <p className="px-3 py-4 text-sm text-muted-foreground sm:px-5">
-            {t(
-              "No page views recorded in this range",
-              "Brak zarejestrowanych wyświetleń w tym okresie",
-            )}
-          </p>
+          <NoTraffic />
         )}
       </div>
     </ReportPanel>
+  );
+}
+
+export function NoTraffic() {
+  const t = useCopy();
+  return (
+    <EmptyState
+      compact
+      icon={ChartAreaIcon}
+      title={t(
+        "No page views recorded in this range",
+        "Brak zarejestrowanych wyświetleń w tym okresie",
+      )}
+      description={t(
+        "Try another date range. Only visits with analytics consent are counted.",
+        "Wybierz inny okres. Liczymy tylko wizyty osób, które wyraziły zgodę na statystyki.",
+      )}
+    />
   );
 }
 

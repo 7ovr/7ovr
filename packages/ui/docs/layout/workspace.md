@@ -45,7 +45,7 @@ To link to a built-in product, call `workspacePath(basePath, section)` from `@7o
 
 ## Build a List
 
-Use `TableToolbar` from `@7ovr/ui/table-toolbar` for the title, search, optional filters, actions and mobile sort control. Use `SortableTableHead` from `@7ovr/ui/table-sort` for desktop columns. Pass the same sort state to both controls. Give each data cell a label for the phone layout.
+Use `TableToolbar` from `@7ovr/ui/table-toolbar` for the title, search, optional filters, actions and mobile sort control. Use `SortableTableHead` from `@7ovr/ui/table-sort` for desktop columns. Pass the same sort state to both controls. Place `TableFilter` from `@7ovr/ui/table-filter` inside `TableToolbarFilters` for each filter. It shows a short label beside the current value. Set `accessibleLabel` when the short label needs more context. Give each data cell a label for the phone layout.
 
 Use `TablePagination` from `@7ovr/ui/pagination` for navigation. Pass a one-based `page` and set `canNext` from the list result. For cursor pagination, omit `total`. The last page shows the final count once `canNext` is false. For a known page count, pass that count as `total`.
 

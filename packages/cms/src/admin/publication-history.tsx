@@ -15,6 +15,7 @@ import { linkedEntryId } from "@/url";
 import { ImagePreview } from "@/admin/content-field";
 import { useAdminLanguage } from "@/admin/i18n";
 import { changedContentFields, fieldValue } from "@/admin/merge-draft";
+import { EmptyState } from "@7ovr/ui/empty-state";
 import { StatePanel } from "@7ovr/ui/state-panel";
 import { Badge } from "@7ovr/ui/badge";
 import { Button } from "@7ovr/ui/button";
@@ -37,6 +38,13 @@ interface FieldChange {
   title: string;
   before: Value;
   after: Value;
+}
+
+export function fieldOrder(fields: object, value: object) {
+  return [
+    ...Object.keys(fields).filter((key) => Object.hasOwn(value, key)),
+    ...Object.keys(value).filter((key) => !Object.hasOwn(fields, key)),
+  ];
 }
 
 export function HistoryValue({
@@ -85,15 +93,19 @@ export function HistoryValue({
     const children = field?.type === "array" || field?.type === "group" ? field.fields : {};
     return (
       <dl className="grid gap-2">
-        {Object.entries(value)
-          .filter(([key]) => key !== "id" || (!!field && field.type !== "array"))
-          .map(([key, v]) => (
+        {fieldOrder(children, value)
+          .filter((key) => key !== "id" || (!!field && field.type !== "array"))
+          .map((key) => (
             <div key={key}>
               <dt className="text-xs text-muted-foreground">
                 {children[key]?.label ?? t(fieldLabel(key))}
               </dt>
               <dd>
-                <HistoryValue linkTargets={linkTargets} field={children[key]} value={v} />
+                <HistoryValue
+                  linkTargets={linkTargets}
+                  field={children[key]}
+                  value={(value as Record<string, Value>)[key]}
+                />
               </dd>
             </div>
           ))}
@@ -429,9 +441,11 @@ export function PublicationHistory({
                 </div>
               </>
             ) : (
-              <StatePanel
+              <EmptyState
+                compact
+                icon={HistoryIcon}
                 title={t("No published versions")}
-                media={<HistoryIcon aria-hidden="true" className="size-4" />}
+                description={t("Each time you publish, the version appears here.")}
               />
             ))}
         </section>

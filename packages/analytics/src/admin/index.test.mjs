@@ -17,6 +17,7 @@ import {
   viewUrl,
   visiblePaths,
 } from "../../dist/admin/client.js";
+import { PathsTable } from "../../dist/admin/paths-table.js";
 import { TrafficChart, DailyTable, trafficDays } from "../../dist/admin/chart.js";
 
 test("the dashboard opens with a branded, localized loading state", () => {
@@ -202,6 +203,38 @@ test("daily reports start with the latest five days and scale bars to the entire
   assert.match(markup, /width:50%/);
   assert.match(markup, /1–5 z 6 dni/);
   assert.match(markup, /Następna strona/);
+});
+
+test("an empty range explains why and drops the table without rows", () => {
+  const data = {
+    range: { from: "2026-01-01", to: "2026-01-03", clamped: false },
+    today: "2026-01-10",
+    totals: { visitors: 0, views: 0 },
+    days: [],
+    gaps: [],
+    paths: { items: [], total: 0, complete: true },
+  };
+  const paths = (view) =>
+    renderToStaticMarkup(element(PathsTable, { data, view, onChange() {}, onExport() {} }));
+  const empty = paths(initial);
+  assert.match(empty, /data-slot="empty".*No pages viewed in this range/);
+  assert.doesNotMatch(empty, /<table/);
+  assert.match(paths({ ...initial, filter: "/x" }), /No matching pages.*Clear filter/);
+  assert.match(
+    renderToStaticMarkup(
+      element(TrafficChart, {
+        ...data,
+        comparison: {
+          status: "available",
+          from: "2025-12-29",
+          to: "2025-12-31",
+          totals: { visitors: 0, views: 0 },
+          gaps: [],
+        },
+      }),
+    ),
+    /data-slot="empty".*No page views recorded in this range/,
+  );
 });
 
 test("the analytics link uses the configured workspace base", () => {

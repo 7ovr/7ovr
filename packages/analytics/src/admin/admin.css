@@ -10,5 +10,5 @@
 
 .ovr-report-table th button {
   @apply mr-0 h-auto max-w-full gap-1 py-2 wrap-anywhere whitespace-normal;
-  @apply max-sm:flex-col max-sm:gap-0 max-sm:text-xs;
+  @apply max-lg:flex-col max-lg:gap-0 max-lg:text-xs;
 }

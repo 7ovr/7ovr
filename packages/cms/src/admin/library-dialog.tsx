@@ -14,7 +14,7 @@ import { useAdminLanguage } from "@/admin/i18n";
 import { Button } from "@7ovr/ui/button";
 import { PaginationNext, PaginationPrevious } from "@7ovr/ui/pagination";
 import { SearchInput } from "@7ovr/ui/search-input";
-import { EmptyState, EmptyTableRow } from "@7ovr/ui/empty-state";
+import { EmptyState } from "@7ovr/ui/empty-state";
 import { DropdownMenuItem } from "@7ovr/ui/dropdown-menu";
 import { TableActions } from "@7ovr/ui/table-actions";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@7ovr/ui/table";
@@ -140,9 +140,18 @@ export function LibraryDialog(props: Props) {
         description={t(images ? "Loading available images." : "Loading deleted posts.")}
       />
     );
+  else if (!images && !result.items.length)
+    content = (
+      <EmptyState
+        compact
+        icon={Trash2Icon}
+        title={t("Trash is empty")}
+        description={t("Deleted posts will appear here.")}
+      />
+    );
   else if (!images)
     content = (
-      <div className={result.items.length ? "lg:border" : "flex min-h-full items-center"}>
+      <div className="lg:border">
         <Table className="ovr-document-table" data-collection="trash">
           <TableHeader className="bg-muted text-xs">
             <TableRow>
@@ -155,37 +164,25 @@ export function LibraryDialog(props: Props) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {result.items.length ? (
-              result.items.map((item) => (
-                <TableRow key={item.id}>
-                  <TableCell mobileLabel={t("Title")} className="px-3 whitespace-normal">
-                    <div className="flex items-center gap-2">
-                      <NewspaperIcon
-                        className="size-4 shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                      <span className="wrap-anywhere">{item.title || t("Untitled post")}</span>
-                    </div>
-                  </TableCell>
-                  <TableActions name={item.title || t("Untitled post")} disabled={restoring}>
-                    <DropdownMenuItem onClick={() => void pick(item)}>
-                      <RotateCcwIcon aria-hidden="true" />
-                      {t("Restore")}
-                    </DropdownMenuItem>
-                  </TableActions>
-                </TableRow>
-              ))
-            ) : (
-              <EmptyTableRow columns={2}>
-                <EmptyState
-                  compact
-                  tone="destructive"
-                  icon={Trash2Icon}
-                  title={t("Trash is empty")}
-                  description={t("Deleted posts will appear here.")}
-                />
-              </EmptyTableRow>
-            )}
+            {result.items.map((item) => (
+              <TableRow key={item.id}>
+                <TableCell mobileLabel={t("Title")} className="px-3 whitespace-normal">
+                  <div className="flex items-center gap-2">
+                    <NewspaperIcon
+                      className="size-4 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <span className="wrap-anywhere">{item.title || t("Untitled post")}</span>
+                  </div>
+                </TableCell>
+                <TableActions name={item.title || t("Untitled post")} disabled={restoring}>
+                  <DropdownMenuItem onClick={() => void pick(item)}>
+                    <RotateCcwIcon aria-hidden="true" />
+                    {t("Restore")}
+                  </DropdownMenuItem>
+                </TableActions>
+              </TableRow>
+            ))}
           </TableBody>
         </Table>
       </div>

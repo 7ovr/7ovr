@@ -118,13 +118,3 @@
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   }
 }
-
-@media (48rem <= width < 64rem) {
-  .cms-workspace [data-slot="list-filters"] {
-    order: 1;
-    flex-basis: 100%;
-  }
-  .cms-workspace [data-slot="list-controls"] > [data-slot="input-group"] {
-    max-width: none;
-  }
-}
