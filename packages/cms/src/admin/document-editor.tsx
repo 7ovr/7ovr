@@ -7,6 +7,7 @@ import { useDraftRecovery } from "@/admin/use-draft-recovery";
 import { responses } from "@/admin/responses";
 import { useAdminLanguage } from "@/admin/i18n";
 import { WarningAlert } from "@7ovr/ui/alert";
+import { EmptyState } from "@7ovr/ui/empty-state";
 import { StatePanel } from "@7ovr/ui/state-panel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -22,6 +23,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   HistoryIcon,
+  LanguagesIcon,
   LinkIcon,
   LockKeyholeIcon,
   PencilLineIcon,
@@ -63,7 +65,7 @@ import {
   livePagePath,
   publicationFields,
 } from "@/admin/publication";
-import { PublicationHistory } from "@/admin/publication-history";
+import { HistoryValue, PublicationHistory } from "@/admin/publication-history";
 import { PreviewPanel } from "@/admin/preview-panel";
 import { previewSource } from "@/admin/preview";
 import { TranslationPanel } from "@/admin/translation-panel";
@@ -1115,37 +1117,39 @@ function ScopeEditor(props: ScopeEditorProps) {
           </div>
           <div className="flex flex-wrap items-center gap-2 max-md:w-full max-md:[&>[role=status]]:mr-auto max-md:[&>[role=status]]:basis-full">
             {(view === "preview" || view === "history") && saveStatus}
-            {documentActions.map(({ label, icon: Icon, run }) => (
+            <div className="contents md:flex md:flex-wrap md:items-center md:gap-2">
+              {documentActions.map(({ label, icon: Icon, run }) => (
+                <Button
+                  key={label}
+                  aria-label={label}
+                  title={label}
+                  className="max-md:size-11 max-md:p-0"
+                  variant="destructive"
+                  disabled={props.busy || blocked}
+                  onClick={run}
+                >
+                  <Icon aria-hidden="true" />
+                  <span className="max-md:sr-only">{label}</span>
+                </Button>
+              ))}
               <Button
-                key={label}
-                aria-label={label}
-                title={label}
-                className="max-md:size-11 max-md:p-0"
-                variant="destructive"
-                disabled={props.busy || blocked}
-                onClick={run}
+                className="max-md:h-auto max-md:min-h-11 max-md:flex-1 max-md:whitespace-normal max-md:wrap-anywhere max-[370px]:[&_svg]:hidden"
+                variant="secondary"
+                disabled={props.busy || blocked || !dirty}
+                onClick={save}
               >
-                <Icon aria-hidden="true" />
-                <span className="max-md:sr-only">{label}</span>
+                {pending === "save" ? <Spinner /> : <SaveIcon />}
+                {t("Save")}
               </Button>
-            ))}
-            <Button
-              className="max-md:h-auto max-md:min-h-11 max-md:flex-1 max-md:whitespace-normal max-md:wrap-anywhere max-[370px]:[&_svg]:hidden"
-              variant="secondary"
-              disabled={props.busy || blocked || !dirty}
-              onClick={save}
-            >
-              {pending === "save" ? <Spinner /> : <SaveIcon />}
-              {t("Save")}
-            </Button>
-            <Button
-              className="max-md:h-auto max-md:min-h-11 max-md:flex-1 max-md:whitespace-normal max-md:wrap-anywhere max-[370px]:[&_svg]:hidden"
-              disabled={props.busy || blocked || !canPublish}
-              onClick={() => validate("local") && setPublishScope("local")}
-            >
-              {pending === "publish" ? <Spinner /> : <SendIcon />}
-              {t("Publish")}
-            </Button>
+              <Button
+                className="max-md:h-auto max-md:min-h-11 max-md:flex-1 max-md:whitespace-normal max-md:wrap-anywhere max-[370px]:[&_svg]:hidden"
+                disabled={props.busy || blocked || !canPublish}
+                onClick={() => validate("local") && setPublishScope("local")}
+              >
+                {pending === "publish" ? <Spinner /> : <SendIcon />}
+                {t("Publish")}
+              </Button>
+            </div>
           </div>
         </div>
       </div>
@@ -1202,9 +1206,13 @@ function ScopeEditor(props: ScopeEditorProps) {
                   >
                     {t(action)}
                   </Button>
-                  <span className="break-all">
-                    {typeof value === "string" ? value : (JSON.stringify(value) ?? t("(empty)"))}
-                  </span>
+                  <div className="min-w-0 flex-1 basis-40 whitespace-pre-wrap wrap-anywhere">
+                    <HistoryValue
+                      value={value}
+                      field={d.field ? fields[d.field] : undefined}
+                      linkTargets={props.linkTargets}
+                    />
+                  </div>
                 </div>
               ))}
             </div>
@@ -1217,7 +1225,14 @@ function ScopeEditor(props: ScopeEditorProps) {
                 disabled={editLocked}
                 loading={loading}
                 footer={sharedFields}
-                empty={<StatePanel title={t("No translated content fields")} />}
+                empty={
+                  <EmptyState
+                    compact
+                    icon={LanguagesIcon}
+                    title={t("No translated content fields")}
+                    description={t("All fields here are shared across languages.")}
+                  />
+                }
                 fields={fields}
                 names={localNames}
                 changes={localChanges}
@@ -1353,6 +1368,8 @@ function ScopeEditor(props: ScopeEditorProps) {
             }
             source={props.previewPath ? previewSource(props.previewPath, row.id, locale) : null}
             snapshot={snapshot}
+            fields={fields}
+            linkTargets={props.linkTargets}
             version={saved}
             hasDraft={Boolean(baseline.local?.revision)}
             dirty={localDirty}

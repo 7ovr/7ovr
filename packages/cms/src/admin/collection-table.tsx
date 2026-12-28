@@ -1,5 +1,7 @@
 "use client";
+import { cn } from "cn";
 import { ConfirmDeleteDialog } from "@7ovr/ui/confirm-delete";
+import { TableFilter } from "@7ovr/ui/table-filter";
 import { TableToolbar, TableToolbarFilters } from "@7ovr/ui/table-toolbar";
 import { WorkspaceContent } from "@7ovr/ui/workspace";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -46,7 +48,7 @@ import {
   FileTextIcon,
   LinkIcon,
   LanguagesIcon,
-  ListFilterIcon,
+  CircleDotIcon,
   NewspaperIcon,
 } from "lucide-react";
 import { Button } from "@7ovr/ui/button";
@@ -60,6 +62,7 @@ import { SortableTableHead, TableSort } from "@7ovr/ui/table-sort";
 import { EmptyState, EmptyTableRow } from "@7ovr/ui/empty-state";
 import { SearchInput } from "@7ovr/ui/search-input";
 import { Badge } from "@7ovr/ui/badge";
+import { LanguageStatus } from "@/admin/language-status";
 import { StatusBadge } from "@/admin/status-badge";
 import { languageLabel } from "@/admin/language-select";
 import type { publicationSummary } from "@/admin/collection-index";
@@ -90,50 +93,6 @@ const pageColumns: ColumnDef<DocumentItem>[] = [
   },
 ];
 const postColumns: ColumnDef<DocumentItem>[] = [...pageColumns, { accessorKey: "publication" }];
-function TranslationSelect<T extends string>({
-  label,
-  value,
-  items,
-  onChange,
-  disabled,
-  language = false,
-}: {
-  label: string;
-  value: T;
-  items: { value: T; label: string }[];
-  onChange: (value: T) => void;
-  disabled: boolean;
-  language?: boolean;
-}) {
-  const Icon = language ? LanguagesIcon : ListFilterIcon;
-  return (
-    <Select<T>
-      items={items}
-      value={value}
-      disabled={disabled}
-      onValueChange={(next) => {
-        if (next !== null && next !== value) onChange(next);
-      }}
-    >
-      <SelectTrigger
-        aria-label={label}
-        className="min-w-0 max-w-64 flex-auto max-md:data-[size=default]:h-auto max-md:max-w-none max-sm:gap-1 max-sm:px-2"
-      >
-        <Icon aria-hidden="true" className="text-muted-foreground max-sm:hidden" />
-        <SelectValue className="min-w-0 flex-1 truncate text-left max-sm:whitespace-normal max-sm:wrap-anywhere max-sm:text-[0.8125rem]" />
-      </SelectTrigger>
-      <SelectContent alignItemWithTrigger={false}>
-        <SelectGroup>
-          {items.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
-  );
-}
 
 export function CollectionTable({
   data,
@@ -173,7 +132,7 @@ export function CollectionTable({
   const search = list.q;
   const filtered = list.translation !== "all";
   const labels: Record<TranslationFilter, string> = {
-    all: t("All statuses"),
+    all: t("All"),
     missing: locales.length > 1 ? t("Missing translation") : t("Not started"),
     draft: t("Draft"),
     published: t("Published"),
@@ -223,7 +182,7 @@ export function CollectionTable({
         actions={children}
         search={
           <SearchInput
-            className="w-full min-w-0 bg-background md:max-w-xs md:flex-1"
+            className="w-full min-w-0 bg-background lg:max-w-xs lg:flex-1"
             label={t("Search documents")}
             placeholder={t("Search...")}
             value={search}
@@ -233,9 +192,10 @@ export function CollectionTable({
         filters={
           <TableToolbarFilters>
             {locales.length > 1 && (
-              <TranslationSelect
-                language
-                label={t("Language")}
+              <TableFilter
+                icon={LanguagesIcon}
+                label={uiLanguage === "pl" ? "Język" : "Language"}
+                accessibleLabel={t("Language")}
                 value={locale}
                 items={locales.map((code) => ({
                   value: code,
@@ -245,8 +205,10 @@ export function CollectionTable({
                 onChange={changeLanguage}
               />
             )}
-            <TranslationSelect
-              label={t("Translation status")}
+            <TableFilter<TranslationFilter>
+              icon={CircleDotIcon}
+              label={t("Status")}
+              accessibleLabel={t("Translation status")}
               value={list.translation}
               items={translationFilters.map((value) => ({ value, label: labels[value] }))}
               disabled={busy}
@@ -274,8 +236,8 @@ export function CollectionTable({
           <colgroup>
             <col />
             {kind === "pages" && <col className="w-1/4" />}
-            <col className="w-1/4" />
-            {kind === "posts" && <col className="w-1/5" />}
+            <col className="w-1/5" />
+            {kind === "posts" && <col className="w-1/4" />}
             <col className="w-20" />
           </colgroup>
           <ListTableHeader actionsLabel={t("Actions")}>
@@ -296,26 +258,36 @@ export function CollectionTable({
                   <TableCell mobileLabel={t("Title")} className="whitespace-normal">
                     <Button
                       variant="link"
-                      className="h-auto max-w-full justify-start px-0 text-left font-medium wrap-anywhere whitespace-normal max-md:text-pretty text-foreground hover:no-underline"
+                      className="h-auto max-w-full justify-start border-x-0 px-0 text-left font-medium wrap-anywhere whitespace-normal max-md:text-pretty text-foreground hover:no-underline"
                       onClick={(event) => {
                         event.stopPropagation();
                         onOpen(row.id);
                       }}
                     >
                       {row.title}
-                    </Button>
-                    {showModel && !row.untitled && (
-                      <div className="text-xs text-muted-foreground wrap-anywhere">{row.model}</div>
-                    )}
+                    </Button>{" "}
                     {row.fallbackTitle && (
                       <Badge
                         variant="secondary"
-                        className="max-w-full font-normal whitespace-normal text-muted-foreground @min-[47rem]/document-list:ml-2"
+                        className={cn(
+                          "max-w-full font-normal whitespace-normal text-muted-foreground @min-[47rem]/document-list:ml-1",
+                          !showModel && "@max-[47rem]/document-list:mb-2.5",
+                        )}
                       >
                         {t("No title in {{language}}", {
                           language: languageName(locale, uiLanguage),
                         })}
                       </Badge>
+                    )}
+                    {showModel && !row.untitled && (
+                      <div
+                        className={cn(
+                          "text-xs text-muted-foreground wrap-anywhere @max-[47rem]/document-list:pb-2.5",
+                          !row.fallbackTitle && "@max-[47rem]/document-list:-mt-1.5",
+                        )}
+                      >
+                        {row.model}
+                      </div>
                     )}
                   </TableCell>
                   {kind === "pages" && (
@@ -334,14 +306,7 @@ export function CollectionTable({
                     </TableCell>
                   )}
                   <TableCell mobileLabel={t("Languages")}>
-                    <div className="flex min-w-0 flex-wrap gap-1 @max-[47rem]/document-list:justify-end">
-                      {row.languages.map(({ code, name, status }) => (
-                        <StatusBadge key={code} name={name} status={status} />
-                      ))}
-                      {(row.shared === "Changed" || row.shared === "Draft") && (
-                        <StatusBadge name={t("Shared fields")} status={row.shared} />
-                      )}
-                    </div>
+                    <LanguageStatus languages={row.languages} shared={row.shared} />
                   </TableCell>
                   {kind === "posts" && (
                     <TableCell mobileLabel={t("Publication")} className="text-right">

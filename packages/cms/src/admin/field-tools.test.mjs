@@ -6,6 +6,7 @@ const { renderToStaticMarkup } = createRequire(import.meta.resolve("@7ovr/ui/but
   "react-dom/server",
 );
 import { duplicateRow, restoreRow, fieldIndex } from "../../dist/admin/field-tools.js";
+import { PreviewPanel } from "../../dist/admin/preview-panel.js";
 import { HistoryValue } from "../../dist/admin/publication-history.js";
 import { defineConfig, validateContent, validatePublishedFields } from "@7ovr/cms";
 import { publicationFields } from "../../dist/admin/publication.js";
@@ -82,4 +83,27 @@ test("history resolves internal links and the shared limit applies only when pub
   );
   assert.match(html, /News .*news/);
   assert.ok(!html.includes(target.id));
+});
+
+test("the fallback preview lists nested content by label without exposing stored JSON", () => {
+  const introFields = {
+    heading: { type: "text", label: "Heading" },
+    cta: { type: "text", label: "Button" },
+  };
+  const markup = renderToStaticMarkup(
+    h(PreviewPanel, {
+      source: null,
+      fields: { people: field, intro: { type: "group", label: "Intro", fields: introFields } },
+      linkTargets: [],
+      snapshot: {
+        path: "/team",
+        content: { people: [row], intro: { cta: "Join", heading: "Studio" } },
+      },
+    }),
+  );
+  assert.match(markup, /Page preview is not connected/);
+  assert.match(markup, /Intro/);
+  assert.match(markup, /Partner/);
+  assert.match(markup, /Heading.*Studio.*Button.*Join/);
+  assert.ok(!markup.includes("{") && !markup.includes("&quot;") && !markup.includes(row.id));
 });

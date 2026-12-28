@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { ExportDialog } from "@/admin/export-dialog";
+import { TableFilter } from "@7ovr/ui/table-filter";
 import { TableToolbar, TableToolbarActions, TableToolbarFilters } from "@7ovr/ui/table-toolbar";
 import {
   ArchiveIcon,
@@ -54,7 +55,7 @@ import {
   senderLabel,
   type Entry,
 } from "@/admin/presentation";
-import { InboxSearch, InboxFilter } from "@/admin/filters";
+import { InboxSearch } from "@/admin/filters";
 
 function RowActions({
   directory,
@@ -260,7 +261,7 @@ export function InboxTable({
         }
         filters={
           <TableToolbarFilters>
-            <InboxFilter
+            <TableFilter
               icon={ListFilterIcon}
               label={t("Type", "Typ")}
               value={page.form}
@@ -271,7 +272,7 @@ export function InboxTable({
               disabled={busy}
               onChange={(form) => go({ ...page, form, ...firstPage })}
             />
-            <InboxFilter<Page["status"]>
+            <TableFilter<Page["status"]>
               icon={CircleDotIcon}
               label={t("Status", "Status")}
               value={page.status}

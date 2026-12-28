@@ -17,13 +17,13 @@ Pages and Posts list every configured language. Open the language selector in a 
 | Published         | Visitors see the current saved revision.                                             |
 | Published + draft | Visitors see the previous publication. A newer draft is ready to review.             |
 
-The publication count includes only languages with a saved revision. If Polish is live and English has never been started, the post is published. Saving an English draft changes the summary to **1 of 2 live**. Editing Polish does not mark English as outdated. Pending shared fields have a separate badge because publishing them affects all live translations.
+The publication count includes only languages with a saved revision. If Polish is live and English has never been started, the post is published. Saving an English draft changes the summary to **1 of 2 live**. Editing Polish does not mark English as outdated. In the list, each language shows its code and a status icon. Hover over or select the badge to see the full names and statuses. Pending shared fields appear there separately because publishing them affects all live translations.
 
 ## Filter Pages and Posts
 
 Choose a content language, then filter by translation status. **Missing translation** finds entries with no draft in that language. **Draft** shows private translations, including those taken offline. **Published** includes all live translations. **Unpublished changes** finds live translations with pending edits in that language or in shared fields. On single-language sites, use **Not started** to find entries without a draft.
 
-Search and sorting work within the filtered results. Opening an entry takes you to the chosen language. Use **All statuses** to remove the status filter.
+Search and sorting work within the filtered results. Opening an entry takes you to the chosen language. Choose **All** to remove the status filter.
 
 ## Missing Translations
 

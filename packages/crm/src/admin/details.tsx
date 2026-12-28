@@ -247,38 +247,40 @@ export function Submission({
             </span>
           </Badge>
         </div>
-        <Button
-          variant="secondary"
-          className="max-sm:size-11"
-          title={t("Mark unread", "Oznacz jako nieprzeczytane")}
-          disabled={busy}
-          onClick={() => action("unread")}
-        >
-          <MailIcon data-icon="inline-start" />
-          <span className="max-sm:sr-only">{t("Mark unread", "Oznacz jako nieprzeczytane")}</span>
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={busy}
-          onClick={() => action(item.archived ? "restore" : "archive")}
-        >
-          {item.archived ? (
-            <ArchiveRestoreIcon data-icon="inline-start" />
-          ) : (
-            <ArchiveIcon data-icon="inline-start" />
-          )}
-          {item.archived ? t("Restore", "Przywróć") : t("Archive", "Archiwizuj")}
-        </Button>
-        <Button
-          disabled={busy}
-          variant="destructive"
-          aria-label={t("Delete", "Usuń")}
-          className="max-sm:size-11"
-          onClick={() => action("delete")}
-        >
-          <Trash2Icon data-icon="inline-start" />
-          <span className="max-sm:sr-only">{t("Delete", "Usuń")}</span>
-        </Button>
+        <div className="contents sm:ml-auto sm:flex sm:flex-wrap sm:items-center sm:gap-2">
+          <Button
+            variant="secondary"
+            className="max-sm:size-11"
+            title={t("Mark unread", "Oznacz jako nieprzeczytane")}
+            disabled={busy}
+            onClick={() => action("unread")}
+          >
+            <MailIcon data-icon="inline-start" />
+            <span className="max-sm:sr-only">{t("Mark unread", "Oznacz jako nieprzeczytane")}</span>
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={() => action(item.archived ? "restore" : "archive")}
+          >
+            {item.archived ? (
+              <ArchiveRestoreIcon data-icon="inline-start" />
+            ) : (
+              <ArchiveIcon data-icon="inline-start" />
+            )}
+            {item.archived ? t("Restore", "Przywróć") : t("Archive", "Archiwizuj")}
+          </Button>
+          <Button
+            disabled={busy}
+            variant="destructive"
+            aria-label={t("Delete", "Usuń")}
+            className="max-sm:size-11"
+            onClick={() => action("delete")}
+          >
+            <Trash2Icon data-icon="inline-start" />
+            <span className="max-sm:sr-only">{t("Delete", "Usuń")}</span>
+          </Button>
+        </div>
       </div>
       <div className="mx-auto w-full min-w-0 max-w-3xl px-4 pt-4 pb-6 md:px-8 md:py-8">
         <div className="mb-4 flex flex-wrap items-center gap-3 max-md:gap-y-1.5">
