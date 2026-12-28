@@ -403,6 +403,56 @@ export async function checkAnalytics(origin, password, screenshots, history) {
     await page.getByRole("button", { name: "Refresh" }).waitFor();
     if (screenshots)
       await page.screenshot({ path: screenshots + "/analytics-desktop.png", fullPage: true });
+    await page.getByRole("combobox", { name: "Date range" }).click();
+    await page.getByRole("option", { name: "Custom range" }).click();
+    const customRange = page.getByRole("form", { name: "Custom range" });
+    const fromDate = customRange.getByLabel("From");
+    const toDate = customRange.getByLabel("To");
+    const apply = customRange.getByRole("button", { name: "Apply" });
+    const refresh = page.getByRole("button", { name: "Refresh" });
+    const shareLine = async (...controls) => {
+      const elements = await Promise.all(controls.map((control) => control.elementHandle()));
+      return page
+        .waitForFunction(
+          (targets) => {
+            const middles = targets.map((target) => {
+              const box = target.getBoundingClientRect();
+              return box.top + box.height / 2;
+            });
+            return Math.max(...middles) - Math.min(...middles) < 1;
+          },
+          elements,
+          { timeout: 5000 },
+        )
+        .then(
+          () => true,
+          () => false,
+        );
+    };
+    const rangeSelect = page.getByRole("combobox", { name: "Date range" });
+    assert.ok(
+      await shareLine(rangeSelect, fromDate, toDate, apply, refresh),
+      "Date controls share one line",
+    );
+    for (const width of [768, 640, 600, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await shareLine(fromDate, toDate), "Dates share a line at " + width);
+      assert.ok(await shareLine(apply, refresh), "Apply and Refresh share a line at " + width);
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    assert.ok(
+      await page.locator('[data-slot="card-header"]').evaluateAll((headers) =>
+        headers.every((header) => {
+          const card = header.parentElement.getBoundingClientRect();
+          const middle = (card.top + header.nextElementSibling.getBoundingClientRect().top) / 2;
+          return [...header.children].every((child) => {
+            const box = child.getBoundingClientRect();
+            return Math.abs(box.top + box.height / 2 - middle) < 1.5;
+          });
+        }),
+      ),
+      "Card headers stay vertically centred",
+    );
     await page.setViewportSize({ width: 320, height: 720 });
     await page.reload();
     await page.getByRole("heading", { name: "Analytics", level: 1 }).waitFor();
@@ -426,6 +476,12 @@ export async function checkAnalytics(origin, password, screenshots, history) {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(origin + "/admin/analytics?range=365d");
     await page.getByText(/previous period extends beyond retained history/).waitFor();
+    await page.getByRole("searchbox", { name: "Search paths" }).fill("no-such-path");
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    await page.getByText("No matching pages", { exact: true }).waitFor();
+    assert.equal(await table.count(), 0);
+    await page.getByRole("button", { name: "Clear filter", exact: true }).click();
+    await table.waitFor();
     await page.getByRole("combobox", { name: "Date range" }).click();
     await page.getByRole("option", { name: "Last 7 days" }).click();
     await page.waitForURL(/range=7d/);

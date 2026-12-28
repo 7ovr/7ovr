@@ -16,14 +16,16 @@ import {
 } from "lucide-react";
 import { StatusBadge } from "@/admin/status-badge";
 import { Button, buttonVariants } from "@7ovr/ui/button";
-import { Card, CardContent } from "@7ovr/ui/card";
+import { Alert, AlertDescription, AlertTitle } from "@7ovr/ui/alert";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@7ovr/ui/empty";
+import { EmptyState } from "@7ovr/ui/empty-state";
 import { Skeleton } from "@7ovr/ui/skeleton";
 import { Spinner } from "@7ovr/ui/spinner";
-import { ImagePreview } from "@/admin/content-field";
-import { label } from "@/admin/client";
+import { fieldOrder, HistoryValue } from "@/admin/publication-history";
+import type { LinkTarget } from "@/admin/link-input";
+import { fieldLabel } from "@/admin/client";
 import type { Snapshot } from "@/postgres/index";
-import type { ImageValue } from "@/schema";
+import type { Fields } from "@/schema";
 
 type Device = "desktop" | "mobile";
 
@@ -38,6 +40,8 @@ interface PreviewPanelProps {
   publicUrl: string;
   source: string | null;
   snapshot: Snapshot | null | undefined;
+  fields: Fields;
+  linkTargets: readonly LinkTarget[];
   version: number;
   hasDraft: boolean;
   loading: boolean;
@@ -78,19 +82,13 @@ export function PreviewPanel(props: PreviewPanelProps) {
       )}
       {props.source && !props.loading && !props.hasDraft ? (
         <div className="grid min-h-[75dvh] flex-1 place-items-center p-4 xl:min-h-0">
-          <Empty className="border">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <MonitorIcon aria-hidden="true" />
-              </EmptyMedia>
-              <EmptyTitle>{t("Nothing to preview yet")}</EmptyTitle>
-              <EmptyDescription>
-                {t("Save the {{language}} draft to see the page as visitors will.", {
-                  language: props.language,
-                })}
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <EmptyState
+            icon={MonitorIcon}
+            title={t("Nothing to preview yet")}
+            description={t("Save the {{language}} draft to see the page as visitors will.", {
+              language: props.language,
+            })}
+          />
         </div>
       ) : props.source ? (
         <PageFrame
@@ -101,7 +99,13 @@ export function PreviewPanel(props: PreviewPanelProps) {
           version={props.version}
         />
       ) : (
-        props.failure || <SnapshotPreview snapshot={props.snapshot} />
+        props.failure || (
+          <SnapshotPreview
+            snapshot={props.snapshot}
+            fields={props.fields}
+            linkTargets={props.linkTargets}
+          />
+        )
       )}
     </div>
   );
@@ -275,64 +279,63 @@ function PageFrame({
   );
 }
 
-function SnapshotPreview({ snapshot }: { snapshot: Snapshot | null | undefined }) {
+function SnapshotPreview({
+  snapshot,
+  fields,
+  linkTargets,
+}: Pick<PreviewPanelProps, "snapshot" | "fields" | "linkTargets">) {
   const { t } = useAdminLanguage();
+  const content = snapshot?.content ?? {};
+  if (snapshot === null)
+    return (
+      <EmptyState
+        icon={MonitorIcon}
+        title={t("Nothing to preview yet")}
+        description={t("Save a draft to preview it.")}
+      />
+    );
   return (
-    <>
-      <p className="px-4 pt-4 flex items-start gap-2 text-sm text-muted-foreground">
-        <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        <span>{t("Showing saved field values.")}</span>
-      </p>
-      {snapshot === undefined ? (
-        <div
-          role="status"
-          aria-label={t("Loading preview…")}
-          className="mx-auto grid w-full max-w-[38rem] gap-4 p-4"
-        >
+    <div className="mx-auto grid w-full max-w-4xl gap-4 px-4 py-6 md:px-8">
+      <Alert role="note">
+        <InfoIcon aria-hidden="true" />
+        <AlertTitle>{t("Page preview is not connected")}</AlertTitle>
+        <AlertDescription>
+          {t(
+            "Your saved content is listed below. To see the page itself, ask your site developer to connect the preview.",
+          )}
+        </AlertDescription>
+      </Alert>
+      {snapshot ? (
+        <dl className="divide-y border-y text-sm">
+          <SnapshotRow label={t("Path")}>{snapshot.path ?? t("Not set")}</SnapshotRow>
+          {fieldOrder(fields, content).map((key) => (
+            <SnapshotRow key={key} label={fields[key]?.label ?? t(fieldLabel(key))}>
+              <HistoryValue
+                linkTargets={linkTargets}
+                field={fields[key]}
+                value={snapshot.content[key]}
+              />
+            </SnapshotRow>
+          ))}
+        </dl>
+      ) : (
+        <div role="status" aria-label={t("Loading preview…")} className="grid gap-4">
           <Skeleton className="h-5 w-32" />
           <Skeleton className="h-8 w-full" />
           <Skeleton className="h-16 w-full" />
         </div>
-      ) : snapshot ? (
-        <Card>
-          <CardContent>
-            <dl className="grid gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
-              <dt className="text-sm text-muted-foreground">{t("Path")}</dt>
-              <dd className="text-sm">{snapshot.path ?? t("Not set")}</dd>
-              {Object.entries(snapshot.content).map(([key, value]) => (
-                <SnapshotValue key={key} name={key} value={value} />
-              ))}
-            </dl>
-          </CardContent>
-        </Card>
-      ) : (
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <MonitorIcon aria-hidden="true" />
-            </EmptyMedia>
-            <EmptyTitle>{t("Nothing to preview yet")}</EmptyTitle>
-            <EmptyDescription>{t("Save a draft to preview it.")}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
       )}
-    </>
+    </div>
   );
 }
 
-function SnapshotValue({ name, value }: { name: string; value: unknown }) {
+function SnapshotRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <>
-      <dt className="text-sm text-muted-foreground">{label(name)}</dt>
-      <dd className="text-sm whitespace-pre-wrap">
-        {typeof value === "object" && value !== null && "alt" in value && "id" in value ? (
-          <ImagePreview image={value as ImageValue} />
-        ) : typeof value === "object" ? (
-          JSON.stringify(value, null, 2)
-        ) : (
-          String(value)
-        )}
+    <div className="grid gap-x-6 gap-y-1 py-4 sm:grid-cols-[11rem_minmax(0,1fr)]">
+      <dt className="font-medium text-muted-foreground wrap-anywhere">{label}</dt>
+      <dd className="min-w-0 whitespace-pre-wrap wrap-anywhere [&_dl_dl]:mt-1 [&_dl_dl]:border-l [&_dl_dl]:pl-3 [&_li>dl]:mt-1 [&_li>dl]:border-l [&_li>dl]:pl-3">
+        {children}
       </dd>
-    </>
+    </div>
   );
 }

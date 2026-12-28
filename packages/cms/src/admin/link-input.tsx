@@ -239,7 +239,12 @@ function DestinationSearch({
             </Button>
           ))}
           {!matches.length && (
-            <EmptyState compact icon={SearchIcon} title={t("No matching destinations")}>
+            <EmptyState
+              compact
+              icon={SearchIcon}
+              title={t("No matching destinations")}
+              description={search ? t("Try a different search term.") : undefined}
+            >
               {search && (
                 <Button
                   variant="secondary"

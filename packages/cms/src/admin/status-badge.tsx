@@ -3,32 +3,38 @@ import { cn } from "cn";
 import { Badge } from "@7ovr/ui/badge";
 import type { PublicationState } from "@/admin/client";
 import type { publicationSummary } from "@/admin/collection-index";
-import { CheckIcon, CircleDashedIcon, MinusIcon, PencilIcon, CircleDotIcon } from "lucide-react";
+import { CheckIcon, CircleDashedIcon, EyeOffIcon, PencilIcon, CircleDotIcon } from "lucide-react";
 
 type Status = PublicationState | ReturnType<typeof publicationSummary>["label"];
 const icons = {
   "Not started": [CircleDashedIcon, "text-muted-foreground"],
-  Draft: [MinusIcon, "text-warning"],
+  Draft: [EyeOffIcon, "text-warning"],
   Changed: [PencilIcon, "text-info"],
   "Unpublished changes": [PencilIcon, "text-info"],
   "{{live}} of {{total}} live": [CircleDotIcon, "text-info"],
   Published: [CheckIcon, "text-success"],
 } as const;
 
+export function useStatusText() {
+  const { t } = useAdminLanguage();
+  return (status: Status) => (status === "Changed" ? t("Published + draft") : t(status));
+}
+
+export function StatusIcon({ status, className }: { status: Status; className?: string }) {
+  const [Icon, tone] = icons[status];
+  return <Icon aria-hidden="true" className={cn(tone, className)} />;
+}
+
 export function StatusBadge({
   status,
   className,
   children,
-  name,
 }: {
   status: Status;
   children?: string;
-  name?: string;
   className?: string;
 }) {
-  const { t } = useAdminLanguage();
-  const [Icon, tone] = icons[status];
-  const text = children ?? (status === "Changed" ? t("Published + draft") : t(status));
+  const statusText = useStatusText();
   return (
     <Badge
       variant="secondary"
@@ -39,8 +45,8 @@ export function StatusBadge({
         className,
       )}
     >
-      <Icon aria-hidden="true" className={tone} />
-      <span className="min-w-0 wrap-anywhere">{name ? name + " · " + text : text}</span>
+      <StatusIcon status={status} />
+      <span className="min-w-0 wrap-anywhere">{children ?? statusText(status)}</span>
     </Badge>
   );
 }

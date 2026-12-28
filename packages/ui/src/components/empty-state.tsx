@@ -20,7 +20,7 @@ export function EmptyState({
 }: {
   icon: LucideIcon;
   title: string;
-  description?: string;
+  description?: string | undefined;
   children?: ReactNode;
   tone?: "neutral" | "success" | "destructive";
   compact?: boolean;

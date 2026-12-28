@@ -1,6 +1,6 @@
 {
   "name": "@7ovr/analytics",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Consent-based page view and unique visitor counts for Next.js and React sites.",
   "license": "MIT",
   "repository": {
@@ -59,7 +59,7 @@
   },
   "dependencies": {
     "@7ovr/core": "0.0.4",
-    "@7ovr/ui": "0.0.3",
+    "@7ovr/ui": "0.0.4",
     "lucide-react": "^1.83.0",
     "recharts": "^3.11.3",
     "zod": "^4.6.7"

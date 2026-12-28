@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Spinner } from "@7ovr/ui/spinner";
 import { useSessionSignal } from "@7ovr/ui/session-boundary";
 import { api, endpoint, languageName, message } from "@/admin/client";
 import { responses } from "@/admin/responses";
@@ -86,7 +87,10 @@ export function ImageUsage({ id, filename }: { id: string; filename?: string | n
         {error ? (
           <p role="alert">{t(error)}</p>
         ) : !data ? (
-          <p role="status">{t("Loading")}</p>
+          <p className="flex items-center gap-2 text-muted-foreground">
+            <Spinner aria-hidden="true" />
+            {t("Loading")}
+          </p>
         ) : (
           <ul className="grid gap-2 pb-2">
             {data.items.length === 0 && <li>{t("No saved uses found.")}</li>}

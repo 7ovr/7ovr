@@ -1,6 +1,6 @@
 # Preview a Saved Draft
 
-Set `previewPath="/cms-preview"` on `<Admin />`, add `"/cms-preview"` to `reservedPaths` in your CMS config, and create `src/app/cms-preview/page.tsx`. The editor sends the entry ID and language when it opens this route.
+Set `previewPath="/cms-preview"` on `<Admin />`, add `"/cms-preview"` to `reservedPaths` in your CMS config, and create `src/app/cms-preview/page.tsx`. The editor sends the entry ID and language when it opens this route. Without `previewPath`, the Preview tab lists the saved field values and tells the editor that the page view is not connected.
 
 ```tsx
 import { Suspense } from "react";

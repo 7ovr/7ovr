@@ -3,6 +3,15 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
+function translationStatus(root, status) {
+  const [name, state] = status.replace("+", "\\+").split(" · ");
+  return root.getByRole("button", {
+    name: new RegExp(
+      "^(?:Languages|Języki): (?:.*, )?" + name + "(?: \\([A-Z-]+\\))? · " + state + "(?:,|$)",
+    ),
+  });
+}
+
 export async function checkAdmin(origin, password, publishWithRefreshFailure) {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -114,8 +123,8 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.setViewportSize({ width: 320, height: 740 });
     await checkCards(["Title", "Path", "Languages", "Actions"]);
     const home = page.getByRole("row").filter({ hasText: "Studio home" });
-    await home.getByText("Polish · Published").waitFor();
-    await home.getByText("English · Published").waitFor();
+    await translationStatus(home, "Polish · Published").waitFor();
+    await translationStatus(home, "English · Published").waitFor();
     const menuButton = page.getByRole("button", { name: "Open menu" });
     await menuButton.click();
     const sheet = page.getByRole("dialog", { name: "Navigation" });
@@ -688,8 +697,8 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.waitForFunction(() => document.title === "Posts - 7Ovr");
     await page.reload();
     const single = page.locator("tbody tr").filter({ hasText: "From the editor" });
-    await single.getByText("English · Not started").waitFor();
-    await single.getByText("Polish · Published").waitFor();
+    await translationStatus(single, "English · Not started").waitFor();
+    await translationStatus(single, "Polish · Published").waitFor();
     await single.getByText("Published", { exact: true }).waitFor();
     await retry.click();
     await retry.waitFor({ state: "hidden" });
@@ -829,8 +838,8 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     const row = page
       .getByRole("row")
       .filter({ has: page.getByRole("button", { name: "English draft", exact: true }) });
-    await row.getByText("English · Draft").waitFor();
-    await row.getByText("Polish · Published + draft").waitFor();
+    await translationStatus(row, "English · Draft").waitFor();
+    await translationStatus(row, "Polish · Published + draft").waitFor();
     await row.getByRole("button", { name: "English draft", exact: true }).click();
     const recoveryToggle = page.getByRole("checkbox", { name: "Recover edits after a refresh" });
     const slowKey = "**/api/cms/auth/recovery-key";
@@ -1009,14 +1018,14 @@ async function checkTranslations(page, origin) {
     .filter({ hasText: "News" })
     .getByText("Artykuł", { exact: true })
     .waitFor();
-  await note.getByText("Polski · Nierozpoczęte").waitFor();
-  await note.getByText("Angielski · Szkic").waitFor();
-  await note.getByText("Pola wspólne · Szkic").waitFor();
+  await translationStatus(note, "Polski · Nierozpoczęte").waitFor();
+  await translationStatus(note, "Angielski · Szkic").waitFor();
+  await translationStatus(note, "Pola wspólne · Szkic").waitFor();
   assert.equal(await note.getByText(/Brak tytułu/).count(), 0);
   for (const lang of ["pl", "en"]) {
     if (lang === "en") {
       await interfaceLanguage(page, false);
-      await page.getByText("English · Draft", { exact: true }).first().waitFor();
+      await translationStatus(page, "English · Draft").first().waitFor();
     }
     for (const theme of process.env.CMS_SCREENSHOTS ? ["light", "dark"] : ["light"]) {
       await page.emulateMedia({ colorScheme: theme });
@@ -1054,7 +1063,7 @@ async function checkTranslations(page, origin) {
   await missingNote.waitFor();
   assert.equal(await page.getByRole("button", { name: "News", exact: true }).count(), 0);
   await choose(statusFilter, "Unpublished changes");
-  await page.getByText("Polish · Published + draft", { exact: true }).first().waitFor();
+  await translationStatus(page, "Polish · Published + draft").first().waitFor();
   await page.getByRole("searchbox").fill("no-results-in-this-language");
   await page.getByRole("button", { name: "Clear filters" }).click();
   assert.equal(new URL(page.url()).searchParams.has("translation"), false);
@@ -1063,15 +1072,51 @@ async function checkTranslations(page, origin) {
   const news = page
     .locator("tbody tr")
     .filter({ has: page.getByRole("button", { name: "News", exact: true }) });
-  await news.getByText("English · Published").waitFor();
+  await translationStatus(news, "English · Published").waitFor();
+  const statuses = translationStatus(news, "English · Published");
+  const popup = page.getByRole("dialog", { name: "Languages" });
+  await statuses.hover();
+  await popup.getByText("Published", { exact: true }).first().waitFor();
+  await page.mouse.move(0, 0);
+  await popup.waitFor({ state: "hidden" });
+  await statuses.hover();
+  await popup.waitFor();
+  await page.waitForTimeout(600);
+  await statuses.click();
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(400);
+  await popup.getByText("English", { exact: true }).click();
+  assert.equal(new URL(page.url()).searchParams.has("entry"), false);
+  await page.keyboard.press("Escape");
+  await popup.waitFor({ state: "hidden" });
+  const toolbar = page.locator(".ovr-table-toolbar");
+  await page.setViewportSize({ width: 1700, height: 840 });
+  const filterWidths = await toolbar
+    .locator('[data-slot="list-filters"] [data-slot="select-trigger"]')
+    .evaluateAll((filters) => filters.map((filter) => filter.offsetWidth));
+  assert.equal(filterWidths.length, 2);
+  assert.ok(Math.max(...filterWidths) <= 272, "Filters keep a capped width on wide screens");
+  await page.setViewportSize({ width: 1280, height: 840 });
+  const create = toolbar.getByRole("button", { name: "Create Post" });
+  assert.ok(
+    await create.evaluate((button) => {
+      const single = button.cloneNode(true);
+      single.lastElementChild.remove();
+      button.after(single);
+      const fits = single.scrollWidth <= single.clientWidth;
+      single.remove();
+      return fits;
+    }),
+    "An action with one icon and a label keeps its full width",
+  );
   await news.getByRole("button", { name: "Actions for News" }).click();
   await page.getByRole("menuitem", { name: "Unpublish", exact: true }).click();
   await page
     .getByRole("alertdialog")
     .getByRole("button", { name: "Unpublish", exact: true })
     .click();
-  await news.getByText("English · Draft").waitFor();
-  await news.getByText("Polish · Published").waitFor();
+  await translationStatus(news, "English · Draft").waitFor();
+  await translationStatus(news, "Polish · Published").waitFor();
   await news.getByRole("button", { name: "News", exact: true }).click();
   await page.getByRole("textbox", { name: "Title", exact: true }).waitFor();
   await page.getByRole("combobox", { name: "Language", exact: true }).click();
