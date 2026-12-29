@@ -206,17 +206,21 @@ function Inbox({
       }
     }
     let opened: Detail | undefined;
+    let newlyRead = false;
     if (submission) {
       try {
         const record = await readSubmission(submission, sessionSignal);
-        if (next.contact ? record.senderEmail === next.contact.email : next.folder === "inbox")
+        if (next.contact ? record.senderEmail === next.contact.email : next.folder === "inbox") {
           opened = await markSubmissionRead(record, sessionSignal);
+          newlyRead = !record.read;
+        }
       } catch (reason) {
         if (!(reason instanceof RequestError && reason.status === 404)) throw reason;
       }
     }
     if (
       opened &&
+      !newlyRead &&
       sequence.get(next.number)?.ids.includes(opened.id) &&
       next.folder === page.folder &&
       next.status === page.status &&

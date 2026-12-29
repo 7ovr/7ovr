@@ -86,7 +86,7 @@ export function RowItems({ entry, open, action }: { entry: Entry; open: () => vo
       <DropdownMenuItem onClick={() => action(entry.lastContactAt ? "uncontacted" : "contacted")}>
         {entry.lastContactAt ? <Undo2Icon /> : <CheckCheckIcon />}
         {entry.lastContactAt
-          ? t("Mark as not replied", "Cofnij zapis odpowiedzi")
+          ? t("Mark as unanswered", "Cofnij zapis odpowiedzi")
           : t("Mark as replied", "Oznacz jako odpowiedziane")}
       </DropdownMenuItem>
       <DropdownMenuItem onClick={() => action(entry.flagged ? "unflag" : "flag")}>

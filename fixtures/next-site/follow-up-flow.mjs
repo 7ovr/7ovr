@@ -116,6 +116,17 @@ export async function checkFollowUp(origin, password, client, schema) {
     await page.keyboard.press("Alt+ArrowUp");
     await page.getByText("Question 10", { exact: true }).waitFor();
     await checkSteadyActions(page);
+    const read = page.getByRole("switch", { name: "Read", exact: true });
+    const badge = page.getByRole("link", { name: /^Inbox/ });
+    const unread = await badge.innerText();
+    await read.click();
+    await read.and(page.locator("[aria-checked=false][aria-disabled=false]")).waitFor();
+    assert.notEqual(await badge.innerText(), unread);
+    await page.keyboard.press("Alt+ArrowUp");
+    await page.getByText("Question 9", { exact: true }).waitFor();
+    await page.goBack();
+    await page.getByText("Question 10", { exact: true }).waitFor();
+    assert.equal(await badge.innerText(), unread, "Going back leaves a stale unread count");
     await flagSwitch(page).focus();
     await page.keyboard.press("Enter");
     await flagSwitch(page, true).waitFor();

@@ -76,7 +76,7 @@ test("an enquiry shows its message once and keeps every answer missing from the 
   );
 });
 
-test("status switches map to reversible changes and warn before an overdue cleanup", () => {
+test("status switches map to reversible changes and warn before an overdue cleanup", (t) => {
   const item = { read: true, flagged: false, retentionHold: false, lastContactAt: null };
   assert.equal(applyAction(item, "unread").read, false);
   assert.equal(applyAction(item, "flag").flagged, true);
@@ -91,6 +91,10 @@ test("status switches map to reversible changes and warn before an overdue clean
   assert.equal(overdue(old), true);
   assert.equal(overdue({ ...old, lastContactAt: now }), false);
   assert.equal(overdue({ ...old, retentionMonths: undefined }), false);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-02-28T09:00:00.000Z") });
+  const monthEnd = { createdAt: "2026-01-31T09:00:00.000Z", retentionMonths: 1 };
+  assert.equal(overdue(monthEnd), true);
+  assert.equal(overdue({ ...monthEnd, createdAt: "2026-01-31T09:00:00.001Z" }), false);
 });
 
 test("submission dates use the active admin language across renders", () => {

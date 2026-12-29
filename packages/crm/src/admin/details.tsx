@@ -181,7 +181,9 @@ export function Submission({
             <h1 className="text-document-title min-w-0 wrap-anywhere max-md:text-balance">
               <bdi>{title}</bdi>
             </h1>
-            {item.flagged && <FlagMark />}
+            <span className={item.flagged ? undefined : "invisible"}>
+              <FlagMark />
+            </span>
           </div>
           {item.senderEmail && (
             <div className="text-sm text-muted-foreground">
@@ -195,7 +197,8 @@ export function Submission({
           <Button
             size="icon"
             variant="secondary"
-            disabled={!previous || busy}
+            disabled={!previous}
+            aria-disabled={busy}
             title={t("Previous enquiry", "Poprzednie zgłoszenie") + " (Alt+↑)"}
             aria-label={t("Previous enquiry", "Poprzednie zgłoszenie")}
             aria-keyshortcuts="Alt+ArrowUp"
@@ -206,7 +209,8 @@ export function Submission({
           <Button
             size="icon"
             variant="secondary"
-            disabled={!next || busy}
+            disabled={!next}
+            aria-disabled={busy}
             title={t("Next enquiry", "Następne zgłoszenie") + " (Alt+↓)"}
             aria-label={t("Next enquiry", "Następne zgłoszenie")}
             aria-keyshortcuts="Alt+ArrowDown"

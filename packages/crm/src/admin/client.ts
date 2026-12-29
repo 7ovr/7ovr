@@ -293,8 +293,10 @@ export function overdue(entry: Detail) {
   const due = new Date(
     Math.max(Date.parse(entry.createdAt), Date.parse(entry.lastContactAt ?? entry.createdAt)),
   );
+  const day = due.getUTCDate();
   due.setUTCMonth(due.getUTCMonth() + entry.retentionMonths);
-  return due.getTime() < Date.now();
+  if (due.getUTCDate() !== day) due.setUTCDate(0);
+  return due.getTime() <= Date.now();
 }
 
 export function applyAction(entry: Detail, action: Mutation["action"]): Detail | undefined {

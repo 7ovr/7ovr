@@ -267,7 +267,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       const unread = selected
         .getByRole("combobox", { name: "Status" })
         .getByText("Nieprzeczytane", { exact: true });
-      const type = selected.getByRole("combobox", { name: "Typ", exact: true });
+      const type = selected.getByRole("combobox", { name: "Formularz", exact: true });
       await unread.waitFor();
       await type.getByText(longLabel, { exact: true }).waitFor();
       await selected.evaluate(() => document.fonts.ready.then(() => undefined));
