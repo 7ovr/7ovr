@@ -1,6 +1,61 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
+async function checkSavedTheme(browser, origin, storageState) {
+  for (const [colorScheme, theme] of [
+    ["light", "dark"],
+    ["dark", "light"],
+  ]) {
+    const context = await browser.newContext({ colorScheme, storageState });
+    context.setDefaultTimeout(20000);
+    await context.addInitScript((saved) => {
+      localStorage.setItem("7ovr-cms-theme", saved);
+      const canvas = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+      const shade = (element) => {
+        canvas.fillStyle = getComputedStyle(element).backgroundColor;
+        canvas.fillRect(0, 0, 1, 1);
+        return canvas.getImageData(0, 0, 1, 1).data[0] > 127 ? "light" : "dark";
+      };
+      window.shades = new Set();
+      window.fallbacks = 0;
+      const watch = () => {
+        const root = document.querySelector(".ovr-root");
+        if (root) {
+          if (root.textContent === "7Ovr") window.fallbacks++;
+          for (const element of [document.documentElement, root]) window.shades.add(shade(element));
+        }
+        requestAnimationFrame(watch);
+      };
+      watch();
+    }, theme);
+    await context.route("**/_next/static/**/*.js*", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await route.continue();
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    for (const [path, name] of [
+      ["posts", "Posts"],
+      ["inbox", "Inbox"],
+      ["analytics", "Analytics"],
+    ]) {
+      await page.goto(origin + "/admin/" + path);
+      await page.getByRole("heading", { level: 1, name, exact: true }).waitFor();
+      const { shades, fallbacks, left } = await page.evaluate(() => ({
+        shades: [...window.shades],
+        fallbacks: window.fallbacks,
+        left: document.querySelectorAll('meta[name="ovr-theme"]').length,
+      }));
+      assert.ok(fallbacks > 0, "The loading screen was never painted");
+      assert.deepEqual(shades, [theme], path + " flashes before the saved theme applies");
+      assert.equal(left, 0);
+    }
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+}
+
 export async function checkSwitches(origin, password, entryId) {
   const browser = await chromium.launch();
   try {
@@ -14,16 +69,7 @@ export async function checkSwitches(origin, password, entryId) {
       assert.equal(login.status(), 200);
     };
     await signIn();
-    await context.addInitScript(() => {
-      localStorage.setItem("7ovr-cms-theme", "dark");
-      window.schemes = [];
-      const watch = () => {
-        if (document.querySelector("main"))
-          window.schemes.push(getComputedStyle(document.documentElement).colorScheme);
-        requestAnimationFrame(watch);
-      };
-      watch();
-    });
+    await checkSavedTheme(browser, origin, await context.storageState());
     const page = await context.newPage();
     let documents = 0;
     page.on("load", () => documents++);
@@ -44,7 +90,6 @@ export async function checkSwitches(origin, password, entryId) {
       });
     await page.goto(origin + "/admin/posts");
     await heading("Posts");
-    assert.deepEqual(await page.evaluate(() => [...new Set(window.schemes)]), ["dark"]);
 
     await sidebarStays();
     const gate = Promise.withResolvers();

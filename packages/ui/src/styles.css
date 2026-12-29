@@ -95,6 +95,14 @@
 [data-ovr-theme="dark"] {
   color-scheme: dark;
 }
+:root:has(> head > meta[name="ovr-theme"][content="light"]),
+:root:has(> head > meta[name="ovr-theme"][content="light"]) :is(.ovr-root, .ovr-portal) {
+  color-scheme: light;
+}
+:root:has(> head > meta[name="ovr-theme"][content="dark"]),
+:root:has(> head > meta[name="ovr-theme"][content="dark"]) :is(.ovr-root, .ovr-portal) {
+  color-scheme: dark;
+}
 
 :where(.ovr-root, .ovr-portal, .ovr-root *, .ovr-portal *),
 :where(.ovr-root *, .ovr-portal *)::before,

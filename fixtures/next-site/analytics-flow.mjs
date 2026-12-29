@@ -494,6 +494,7 @@ export async function checkAnalytics(origin, password, screenshots, history) {
     await page.keyboard.press("Enter");
     const shift = page.getByRole("button", { name: "Show up to yesterday" });
     await shift.waitFor();
+    await page.getByRole("dialog", { name: "About today's numbers", exact: true }).waitFor();
     await page.keyboard.press("Escape");
     await shift.waitFor({ state: "detached" });
     await page.waitForFunction(
