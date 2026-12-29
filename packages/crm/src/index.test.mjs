@@ -337,6 +337,13 @@ test(
     assert.equal((await (await get("?folder=awaiting&form=contact")).json()).items.length, 1);
     assert.equal((await change("contacted", id)).status, 200);
     assert.equal((await (await get("?folder=awaiting&form=contact")).json()).items.length, 0);
+    const listed = async () =>
+      (await (await get("?form=contact")).json()).items.find((row) => row.id === id);
+    assert.ok(Date.parse((await listed()).lastContactAt));
+    assert.equal((await change("uncontacted", id)).status, 200);
+    assert.equal((await listed()).lastContactAt, null);
+    assert.equal((await (await get("?folder=awaiting&form=contact")).json()).items.length, 1);
+    assert.equal((await change("contacted", id)).status, 200);
     for (const action of ["read", "unread", "archive"]) {
       assert.equal((await change(action, id)).status, 200);
       assert.equal(

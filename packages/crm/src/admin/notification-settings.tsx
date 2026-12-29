@@ -29,6 +29,7 @@ import {
 } from "@7ovr/ui/dialog";
 import { notifications, RequestError } from "@/admin/client";
 import { useCopy } from "@/admin/presentation";
+import { Switch } from "@/admin/switch";
 import type { AlertSettings } from "@/contract";
 
 const statusColor = {
@@ -247,26 +248,14 @@ function NotificationSettings({
                     {busy ? updating : status[value.status]}
                   </span>
                 </div>
-                <Button
-                  type="button"
-                  className="static size-11 shrink-0 p-0 after:absolute after:inset-0"
-                  variant="ghost"
-                  role="switch"
+                <Switch
+                  checked={value.enabled}
                   aria-label={label}
                   aria-describedby={statusId}
-                  aria-checked={value.enabled}
                   aria-busy={busy}
                   disabled={busy}
                   onClick={() => void update(value)}
-                >
-                  <span
-                    aria-hidden="true"
-                    className="ovr-notification-switch"
-                    data-on={value.enabled}
-                  >
-                    <span />
-                  </span>
-                </Button>
+                />
               </Field>
               <Separator />
               <div className="flex min-w-0 items-center gap-3 bg-muted/50 px-4 py-3">

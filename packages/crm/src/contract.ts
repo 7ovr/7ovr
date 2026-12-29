@@ -43,6 +43,7 @@ export const mutation = z.strictObject({
     "hold",
     "release",
     "contacted",
+    "uncontacted",
     "flag",
     "unflag",
   ]),
@@ -123,13 +124,14 @@ export const summary = z.object({
   read: z.boolean(),
   archived: z.boolean(),
   flagged: z.boolean().optional(),
+  lastContactAt: z.iso.datetime().nullable().optional(),
+  retentionMonths: z.number().optional(),
+  retentionHold: z.boolean().optional(),
 });
 export const detail = summary.extend({
   answers: z.array(answer),
   phoneFields: z.array(z.string()).optional(),
-  retentionMonths: z.number().optional(),
-  retentionHold: z.boolean().optional(),
-  lastContactAt: z.iso.datetime().nullable().optional(),
+  messageField: z.string().nullable().optional(),
 });
 export type Detail = z.infer<typeof detail>;
 export const listing = z.object({

@@ -316,6 +316,7 @@ export function createCrm<const F extends Forms>(
         return json({
           ...data,
           phoneFields,
+          messageField: messageFields[item.form] ?? null,
           lastContactAt,
           ...(retentionMonths && { retentionMonths, retentionHold }),
         });
@@ -389,8 +390,18 @@ export function createCrm<const F extends Forms>(
               offset,
               locate,
             );
+      const directory = selectedFolder === "contacts" && !contact;
       return json({
         ...page,
+        items: page.items.map(({ retentionHold, lastContactAt, ...item }) => {
+          if (directory) return item;
+          const retentionMonths = retention.get(item.form);
+          return {
+            ...item,
+            lastContactAt,
+            ...(retentionMonths && { retentionMonths, retentionHold }),
+          };
+        }),
         ...(alerts() && { ownerAlerts: true }),
         auth: mode,
         forms: formList,

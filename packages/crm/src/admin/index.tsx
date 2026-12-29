@@ -4,10 +4,10 @@ import { notifySignOut } from "@7ovr/ui/cms-session";
 import type { AdminBrand } from "@7ovr/ui/brand";
 import { maxPasswordLength } from "@7ovr/core/limits";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { UserRoundIcon, Trash2Icon } from "lucide-react";
+import { Trash2Icon, Undo2Icon, XIcon } from "lucide-react";
 import { AdminProvider, useAdminPreferences } from "@7ovr/ui/provider";
 import { WorkspaceRoot } from "@7ovr/ui/shell";
-import { Button, buttonVariants } from "@7ovr/ui/button";
+import { Button } from "@7ovr/ui/button";
 import { SignIn, AccountMenu } from "@7ovr/ui/account";
 import {
   useSearchPrivacy,
@@ -23,8 +23,10 @@ import {
 import { type WorkspaceBase } from "@7ovr/ui/workspace-path";
 import { type Listing, type Detail, type Mutation } from "@/contract";
 import {
+  applyAction,
   entries,
   EnquirySequence,
+  leftFilter,
   restoreListing,
   defaultStatus,
   firstPage,
@@ -204,17 +206,21 @@ function Inbox({
       }
     }
     let opened: Detail | undefined;
+    let newlyRead = false;
     if (submission) {
       try {
         const record = await readSubmission(submission, sessionSignal);
-        if (next.contact ? record.senderEmail === next.contact.email : next.folder === "inbox")
+        if (next.contact ? record.senderEmail === next.contact.email : next.folder === "inbox") {
           opened = await markSubmissionRead(record, sessionSignal);
+          newlyRead = !record.read;
+        }
       } catch (reason) {
         if (!(reason instanceof RequestError && reason.status === 404)) throw reason;
       }
     }
     if (
       opened &&
+      !newlyRead &&
       sequence.get(next.number)?.ids.includes(opened.id) &&
       next.folder === page.folder &&
       next.status === page.status &&
@@ -432,37 +438,42 @@ function Inbox({
       await show(entry.id, next, result);
     });
   }
+  async function update(previous: Detail, next: Detail, action: Mutation["action"]) {
+    const { id } = previous;
+    setItem(next);
+    try {
+      await change({ id, action });
+    } catch (reason) {
+      if (!sessionSignal?.aborted) setItem(previous);
+      throw reason;
+    }
+    if (sessionSignal?.aborted || restorePending.current) return;
+    const left = leftFilter(page.status, next);
+    const wasLeft = leftFilter(page.status, previous);
+    if (left && !wasLeft) sequence.leave(id);
+    if (action === "unread") sequence.stay(id);
+    if (!left && wasLeft && !sequence.rejoin(id)) {
+      await load(page, true, next, id);
+      return;
+    }
+    const unread = next.archived || next.read === previous.read ? 0 : next.read ? -1 : 1;
+    const { read, flagged, lastContactAt, retentionHold } = next;
+    setData({
+      ...data!,
+      unread: Math.max(0, data!.unread + unread),
+      items: data!.items.map((row) =>
+        row.id === id ? { ...row, read, flagged, lastContactAt, retentionHold } : row,
+      ),
+    });
+  }
   function mutate(entry: Entry, action: Mutation["action"]) {
     void run(async () => {
+      const next = item && applyAction(item, action);
+      if (item && next) return update(item, next, action);
       await change({ id: entry.id, action });
       if (sessionSignal?.aborted || restorePending.current) return;
-      if (
-        (page.status === "awaiting" && action === "contacted") ||
-        (page.status === "flagged" && action === "unflag")
-      )
-        sequence.leave(entry.id);
-      if (page.status === "flagged" && action === "flag" && item && !sequence.rejoin(entry.id)) {
-        const flagged = { ...item, flagged: true };
-        setItem(flagged);
-        await load(page, true, flagged, entry.id);
-        return;
-      }
       if (action === "archive" && !entry.archived) setArchived(entry.id);
       else if (archived === entry.id) setArchived(undefined);
-      if ((action === "flag" || action === "unflag") && item) {
-        setItem({ ...item, flagged: action === "flag" });
-        setData({
-          ...data!,
-          items: data!.items.map((row) =>
-            row.id === entry.id ? { ...row, flagged: action === "flag" } : row,
-          ),
-        });
-        return;
-      }
-      if (action === "hold" || action === "release" || action === "contacted") {
-        setItem(await readSubmission(entry.id, sessionSignal));
-        return;
-      }
       if (page.contact && action === "delete") {
         await load(
           page.contact.id === entry.id
@@ -496,34 +507,14 @@ function Inbox({
     });
   }
   const contactId = item?.senderEmail ? (page.contact?.id ?? item.id) : undefined;
-  const contactLink = contactId && (
-    <a
-      className={buttonVariants({
-        variant: "secondary",
-        className: "max-md:min-h-11 max-[400px]:size-11 pointer-coarse:min-h-11",
-      })}
-      href={
-        busy
-          ? undefined
-          : pageUrl(
-              new URL(window.location.href),
-              { ...folderPage("contacts"), contact: { id: contactId } },
-              undefined,
-              basePath,
-            ).href
-      }
-      aria-disabled={busy || undefined}
-      onClick={(event) => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
-          return;
-        event.preventDefault();
-        if (!busy) openContact(contactId);
-      }}
-    >
-      <UserRoundIcon data-icon="inline-start" aria-hidden="true" />
-      <span className="max-[400px]:sr-only">{t("View contact", "Zobacz kontakt")}</span>
-    </a>
-  );
+  const contactHref =
+    contactId &&
+    pageUrl(
+      new URL(window.location.href),
+      { ...folderPage("contacts"), contact: { id: contactId } },
+      undefined,
+      basePath,
+    ).href;
   return (
     <WorkspaceRoot
       sidebar={
@@ -609,7 +600,7 @@ function Inbox({
             role="status"
             className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-sm"
           >
-            {t("Message archived", "Wiadomość zarchiwizowana")}
+            {t("Submission archived", "Zgłoszenie zarchiwizowane")}
             <Button
               variant="link"
               disabled={busy}
@@ -621,9 +612,11 @@ function Inbox({
                 })
               }
             >
+              <Undo2Icon data-icon="inline-start" />
               {t("Undo archive", "Cofnij archiwizację")}
             </Button>
             <Button variant="ghost" onClick={() => setArchived(undefined)}>
+              <XIcon data-icon="inline-start" />
               {t("Dismiss", "Zamknij")}
             </Button>
           </div>
@@ -646,7 +639,11 @@ function Inbox({
                 : undefined
             }
             item={item}
-            contactLink={contactLink}
+            contact={
+              contactId && contactHref
+                ? { href: contactHref, open: () => openContact(contactId) }
+                : undefined
+            }
             busy={busy}
             action={(action) => perform(item, action)}
           />

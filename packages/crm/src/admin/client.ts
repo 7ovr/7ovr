@@ -268,6 +268,57 @@ export function signOut(auth: "crm" | "cms") {
   return request("/api/" + auth + "/auth/sign-out", {});
 }
 
+export function answersOf(entry: Detail, title: string) {
+  const field = entry.answers.find((answer) => answer.name === entry.messageField)?.value;
+  const message = typeof field === "string" && field.trim() ? field : undefined;
+  const shown = new Set<string>();
+  for (const heading of [title, entry.senderEmail]) {
+    const match = entry.answers.find(
+      ({ name, value }) =>
+        name !== entry.messageField &&
+        typeof value === "string" &&
+        value.trim().toLowerCase() === heading?.trim().toLowerCase(),
+    );
+    if (match) shown.add(match.name);
+  }
+  if (message && entry.messageField) shown.add(entry.messageField);
+  return {
+    message,
+    rest: entry.answers.filter((answer) => !shown.has(answer.name)),
+  };
+}
+
+export function overdue(entry: Detail) {
+  if (!entry.retentionMonths) return false;
+  const due = new Date(
+    Math.max(Date.parse(entry.createdAt), Date.parse(entry.lastContactAt ?? entry.createdAt)),
+  );
+  const day = due.getUTCDate();
+  due.setUTCMonth(due.getUTCMonth() + entry.retentionMonths);
+  if (due.getUTCDate() !== day) due.setUTCDate(0);
+  return due.getTime() <= Date.now();
+}
+
+export function applyAction(entry: Detail, action: Mutation["action"]): Detail | undefined {
+  switch (action) {
+    case "read":
+    case "unread":
+      return { ...entry, read: action === "read" };
+    case "flag":
+    case "unflag":
+      return { ...entry, flagged: action === "flag" };
+    case "hold":
+    case "release":
+      return { ...entry, retentionHold: action === "hold" };
+    case "contacted":
+      return { ...entry, lastContactAt: new Date().toISOString() };
+    case "uncontacted":
+      return { ...entry, lastContactAt: null };
+    default:
+      return undefined;
+  }
+}
+
 export function leftFilter(status: Page["status"], entry: Detail) {
   switch (status) {
     case "all":
@@ -344,6 +395,9 @@ export class EnquirySequence {
   }
   move(id: string) {
     this.moved.add(id);
+  }
+  stay(id: string) {
+    this.moved.delete(id);
   }
   leave(id: string) {
     this.removed.add(id);
