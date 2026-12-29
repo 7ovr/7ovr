@@ -68,7 +68,7 @@ export function Admin({ defaultLanguage = "en", ...props }: AdminProps = {}) {
   );
   return (
     <AdminProvider lang={language} storageKey={themeKey}>
-      <SessionBoundary owner={mode}>
+      <SessionBoundary owner={mode} brand={props.brand}>
         <Inbox
           {...props}
           mode={mode ?? "crm"}

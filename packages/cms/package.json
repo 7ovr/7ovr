@@ -62,7 +62,7 @@
   },
   "dependencies": {
     "@7ovr/core": "0.0.5",
-    "@7ovr/ui": "0.0.4",
+    "@7ovr/ui": "0.0.5",
     "@tanstack/react-table": "^8.21.3",
     "@vercel/blob": "2.4.0",
     "cn": "^0.5.2",
