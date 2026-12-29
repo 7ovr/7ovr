@@ -310,10 +310,10 @@ export function CollectionTable({
             <col />
             {kind === "pages" && <col className="w-1/4" />}
             {collection?.columns.map(({ key }) => (
-              <col key={key} />
+              <col key={key} className="w-[11%]" />
             ))}
-            <col className="w-1/5" />
-            {kind !== "pages" && <col className={collection ? "w-1/6" : "w-1/4"} />}
+            <col className={collection ? "w-[17%]" : "w-1/5"} />
+            {kind !== "pages" && <col className={collection ? "w-[14%]" : "w-1/4"} />}
             {collection && <col className="w-24" />}
             <col className="w-20" />
           </colgroup>
