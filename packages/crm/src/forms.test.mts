@@ -8,6 +8,7 @@ const forms = defineForms({
     fields: {
       email: { type: "email", label: "Email", required: true },
       note: { type: "textarea", label: "Note" },
+      file: { type: "url", label: "Link to a file" },
     },
   },
   newsletter: {
@@ -41,6 +42,9 @@ export type RejectsFalseConsent = Assert<
   { email: string; optIn: false } extends Newsletter ? false : true
 >;
 export type RejectsNumbers = Assert<{ email: string; note: number } extends Contact ? false : true>;
+export type TypesLinksAsText = Assert<
+  { email: string; file: string } extends Contact ? true : false
+>;
 export type RejectsMixedAuth = Assert<
   { passwordHash: string; authorizeAdmin: () => Promise<void> } extends CrmOptions ? false : true
 >;

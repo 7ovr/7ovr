@@ -15,6 +15,7 @@ import { Admin } from "@7ovr/crm/admin";
 import { AdminProvider } from "@7ovr/ui/provider";
 import { Timestamp } from "../../dist/admin/presentation.js";
 import { InboxTable } from "../../dist/admin/inbox-table.js";
+import { Submission } from "../../dist/admin/details.js";
 
 test("the contact cell follows the inbox sender format without duplicating an address", () => {
   const email = "maya@example.test";
@@ -95,6 +96,37 @@ test("status switches map to reversible changes and warn before an overdue clean
   const monthEnd = { createdAt: "2026-01-31T09:00:00.000Z", retentionMonths: 1 };
   assert.equal(overdue(monthEnd), true);
   assert.equal(overdue({ ...monthEnd, createdAt: "2026-01-31T09:00:00.001Z" }), false);
+});
+
+test("only safe answers of link fields become clickable", () => {
+  const answer = (name, value) => ({ name, label: name, value });
+  const item = {
+    id: "1",
+    form: "quote",
+    label: "Quote",
+    preview: "Hello",
+    read: true,
+    archived: false,
+    createdAt: "2026-03-19T14:37:00.000Z",
+    messageField: "message",
+    linkFields: ["file", "script"],
+    answers: [
+      answer("message", "Hello"),
+      answer("file", "https://example.com/part.stl"),
+      answer("script", "javascript:alert(1)"),
+      answer("note", "https://example.com/plain"),
+    ],
+  };
+  const markup = renderToStaticMarkup(
+    createElement(AdminProvider, { lang: "en" }, createElement(Submission, { item, busy: false })),
+  );
+  const links = markup.match(/<a [^>]*>/g);
+  assert.equal(links.length, 1);
+  assert.match(links[0], /href="https:\/\/example\.com\/part\.stl"/);
+  assert.match(links[0], /target="_blank"/);
+  assert.match(links[0], /rel="noopener noreferrer nofollow"/);
+  assert.match(markup, /javascript:alert\(1\)/);
+  assert.match(markup, /https:\/\/example\.com\/plain/);
 });
 
 test("submission dates use the active admin language across renders", () => {

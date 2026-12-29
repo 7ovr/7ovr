@@ -826,6 +826,48 @@ test(
   },
 );
 
+test(
+  "link fields store a full web address and refuse anything else",
+  { skip: !database },
+  async (t) => {
+    const options = await isolated(t, true);
+    const crm = createCrm(
+      defineForms({
+        quote: {
+          label: "Quote",
+          fields: {
+            message: { type: "textarea", label: "Message" },
+            file: { type: "url", label: "Link to a file", maxLength: 60 },
+          },
+        },
+      }),
+      { ...options, authorizeAdmin: async () => {} },
+    );
+    const send = (file) => crm.submit("quote")(post({ message: "Print this", file }));
+    assert.equal((await send("example.com/part.stl")).status, 202);
+    for (const [file, code] of [
+      ["javascript:alert(1)", "invalid"],
+      ["no link", "invalid"],
+      ["https://example.com/" + "a".repeat(60), "too_long"],
+    ]) {
+      const refused = await send(file);
+      assert.equal(refused.status, 422);
+      assert.deepEqual((await refused.json()).fieldErrors, { file: code });
+    }
+    const inbox = await (await crm.adminHandler(new Request(origin + "/api/crm/inbox"))).json();
+    assert.equal(inbox.items.length, 1);
+    const item = await (
+      await crm.adminHandler(new Request(origin + "/api/crm/inbox?id=" + inbox.items[0].id))
+    ).json();
+    assert.deepEqual(item.linkFields, ["file"]);
+    assert.equal(
+      item.answers.find(({ name }) => name === "file").value,
+      "https://example.com/part.stl",
+    );
+    await crm.close();
+  },
+);
+
 test("retention needs an explicit per-form policy and validates cleanup options", async () => {
   const crm = createCrm(forms);
   await assert.rejects(crm.purgeExpired("contact", { apply: true }), /retentionMonths/);

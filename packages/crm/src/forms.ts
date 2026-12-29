@@ -8,7 +8,7 @@ const label = z
   .regex(/^[^\p{Cc}\ud800-\udfff]+$/u);
 const field = z.discriminatedUnion("type", [
   z.strictObject({
-    type: z.enum(["text", "email", "textarea", "tel"]),
+    type: z.enum(["text", "email", "textarea", "tel", "url"]),
     label,
     required: z.boolean().optional(),
     maxLength: z.number().int().min(1).max(10000).optional(),

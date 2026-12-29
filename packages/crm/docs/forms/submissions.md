@@ -2,7 +2,9 @@
 
 Use a same-origin POST with `application/json` or `application/x-www-form-urlencoded`. The body limit is 32 KiB. File uploads and multipart bodies are unsupported.
 
-Text, email, telephone (`tel`) and textarea fields accept strings. The server trims surrounding whitespace and rejects undeclared fields. Default lengths are 250 characters for text and telephone, 254 for email and 5,000 for textarea. Set `maxLength` to customize the limit up to 10,000. Email stays capped at 254. The inbox displays values as plain text.
+Text, email, telephone (`tel`), web address (`url`) and textarea fields accept strings. The server trims surrounding whitespace and rejects undeclared fields. Default lengths are 250 characters for text and telephone, 254 for email, 2,048 for web addresses and 5,000 for textarea. Set `maxLength` to customize the limit up to 10,000. Email stays capped at 254. The inbox displays values as plain text, except for web addresses.
+
+A `url` field accepts one `http` or `https` address, such as a link to a shared file. A missing protocol becomes `https`. Other protocols, embedded credentials and hosts without a dot return `invalid`. The inbox shows the full address as a link that opens in a new tab. Visitors choose the destination, so treat it like a link in an email from a stranger. Changing an existing text field to `url` also makes its valid saved addresses clickable.
 
 ## Show Errors Beside the Fields
 
@@ -116,6 +118,6 @@ Choose the retention period for your client, including any need to retain consen
 
 Run `crm-migrate` with the site's usual authentication mode before deploying. A separate `crm_followup` ledger adds a flag to each enquiry. Leave it in place when rolling back.
 
-Open a submission to read the message beside its **Details** and its **Status** switches: **Read**, **Replied** and **Flagged**. Details lists the received date, short answers and the form. Longer answers stay under the message. The list menu has the same actions. A flag appears next to the sender’s name, and the **Flagged** filter lists active flagged submissions. Archived submissions retain their flags when restored. **Unanswered** shows active submissions without a recorded reply, including forms that may need no response. Both filters apply to the current search and exports. **Reply** opens the local mail app without sending or recording a reply. Turn on **Replied** only after contacting the sender. That date also affects inactivity retention when configured.
+Open a submission to read the message beside its **Details** and its **Status** switches: **Read**, **Replied** and **Flagged**. Details lists the received date, short answers and the form. Links and longer answers stay under the message. The list menu has the same actions. A flag appears next to the sender’s name, and the **Flagged** filter lists active flagged submissions. Archived submissions retain their flags when restored. **Unanswered** shows active submissions without a recorded reply, including forms that may need no response. Both filters apply to the current search and exports. **Reply** opens the local mail app without sending or recording a reply. Turn on **Replied** only after contacting the sender. That date also affects inactivity retention when configured.
 
 Use Alt+Down and Alt+Up in a message to open the next or previous enquiry in the filtered list. **Undo archive** restores the last archived message in this panel. Archiving and flagging are independent.
