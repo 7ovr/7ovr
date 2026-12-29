@@ -10,7 +10,29 @@ export const cms = createCms({
     homepage: { title: { type: "text", required: true } },
   },
   posts: { article: { priority: { type: "number" } } },
+  collections: {
+    products: {
+      fields: {
+        name: { type: "text", localized: true, required: true },
+        setup: { type: "number" },
+        price: { type: "computed", operation: "sum", operands: ["setup"] },
+        volume: { type: "computed", operation: "product", operands: ["setup"] },
+        caption: { type: "computed", operation: "concat", operands: ["name"] },
+      },
+    },
+  },
 });
+
+export async function checkCollections() {
+  const [product] = await cms.readCollection("products", "en");
+  const one = await cms.readCollectionItem("products", "id", "en");
+  const id: string | undefined = product?.id;
+  const name: string | undefined = one?.name;
+  const price: number = product!.price;
+  const volume: number | undefined = product!.volume;
+  const caption: string | undefined = product!.caption;
+  return { id, name, price, volume, caption };
+}
 
 export async function checkFields() {
   const srcSet: string | undefined = (await cms.media([]))[0]?.srcSet;

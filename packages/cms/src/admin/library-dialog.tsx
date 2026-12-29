@@ -38,7 +38,7 @@ type Props = { disabled?: boolean } & (
       size: "sm" | "default";
       choose: (id: string) => void;
     }
-  | { view: "trash"; locale: string; refresh: () => Promise<unknown> }
+  | { view: "trash"; locale: string; collection?: string; refresh: () => Promise<unknown> }
 );
 interface LibraryItem {
   id: string;
@@ -71,12 +71,14 @@ export function LibraryDialog(props: Props) {
   const [restoring, setRestoring] = useState(false);
   const images = props.view === "images";
   const locale = props.view === "trash" ? props.locale : "";
+  const collection = props.view === "trash" ? (props.collection ?? "") : "";
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
     setResult(null);
     setError("");
     const query = new URLSearchParams({ view: props.view, locale, offset: String(page * 24) });
+    if (collection) query.set("collection", collection);
     const term = props.view === "images" ? search.trim() : "";
     const filtered = images && (term || filter !== "all");
     api<{ items: LibraryItem[]; more: boolean }>(
@@ -105,7 +107,7 @@ export function LibraryDialog(props: Props) {
         if (!controller.signal.aborted) setError(t(message(e)));
       });
     return () => controller.abort();
-  }, [open, props.view, locale, attempt, page, search, filter]);
+  }, [open, props.view, locale, collection, attempt, page, search, filter]);
 
   async function pick(item: LibraryItem) {
     if (props.view === "images") {
@@ -115,7 +117,10 @@ export function LibraryDialog(props: Props) {
     }
     setRestoring(true);
     try {
-      await post(responses.done, { operation: "recoverPost", entryId: item.id });
+      await post(responses.done, {
+        operation: collection ? "recoverItem" : "recoverPost",
+        entryId: item.id,
+      });
       await props.refresh();
       setOpen(false);
     } catch (e) {
@@ -137,7 +142,13 @@ export function LibraryDialog(props: Props) {
       <StatePanel
         media={<Spinner />}
         title={t("Loading")}
-        description={t(images ? "Loading available images." : "Loading deleted posts.")}
+        description={t(
+          images
+            ? "Loading available images."
+            : collection
+              ? "Loading deleted items."
+              : "Loading deleted posts.",
+        )}
       />
     );
   else if (!images && !result.items.length)
@@ -146,7 +157,9 @@ export function LibraryDialog(props: Props) {
         compact
         icon={Trash2Icon}
         title={t("Trash is empty")}
-        description={t("Deleted posts will appear here.")}
+        description={t(
+          collection ? "Deleted items will appear here." : "Deleted posts will appear here.",
+        )}
       />
     );
   else if (!images)

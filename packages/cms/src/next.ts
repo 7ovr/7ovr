@@ -15,7 +15,10 @@ import {
 } from "@/read";
 import {
   defineConfig,
+  kindFields,
   modelFields,
+  type CollectionItem,
+  type CollectionName,
   type Fields,
   type ContentValues,
   type SiteConfig,
@@ -169,7 +172,8 @@ export function createCms<const C extends SiteConfig>(
     const { entryId, locale } = match.route;
     const doc = await store().readPublishedDocument(match.route);
     if (!doc || doc.path !== match.route.path) return navigate({ status: 404 });
-    const fields = config[doc.kind]?.[doc.model];
+    if (doc.kind === "collections") return navigate({ status: 404 });
+    const fields = kindFields(config, doc.kind, doc.model);
     if (!fields) return navigate({ status: 404 });
     checkPublication(fields, doc.content, doc.kind + "." + doc.model, entryId, locale);
     return {
@@ -218,6 +222,15 @@ export function createCms<const C extends SiteConfig>(
       return content as PageContent<C, M>;
     },
   );
+  const collectionRows = publicRead("collection", (name: string, locale: string) =>
+    store().publishedItemRows(name, locale),
+  );
+  const collectionItems = cache(async (name: string, locale: string) => {
+    if (!Object.hasOwn(config.collections ?? {}, name))
+      throw new Error("Unknown collection: " + name);
+    const rows = config.locales.includes(locale) ? await collectionRows(name, locale) : [];
+    return rows.map((row) => store().publishedItem(name, locale, row));
+  });
   async function staticParams() {
     return (await routes()).paths.map((path) => ({
       cmsPath: path.split("/").filter(Boolean).map(decodeURIComponent),
@@ -241,6 +254,21 @@ export function createCms<const C extends SiteConfig>(
     },
     async pathFor(name: PageName<C>, locale: string) {
       return (await pageFor(name, locale))?.pathname ?? undefined;
+    },
+    async readCollection<N extends CollectionName<C>>(
+      name: N,
+      locale: string,
+    ): Promise<CollectionItem<C, N>[]> {
+      return (await collectionItems(name, locale)) as CollectionItem<C, N>[];
+    },
+    async readCollectionItem<N extends CollectionName<C>>(
+      name: N,
+      id: string,
+      locale: string,
+    ): Promise<CollectionItem<C, N> | null> {
+      const key = id.toLowerCase();
+      const item = (await collectionItems(name, locale)).find((entry) => entry.id === key);
+      return (item as CollectionItem<C, N> | undefined) ?? null;
     },
     proxy: createPublicationProxy({ site: config, matchPath: (path) => store().matchPath(path) }),
     resolve: async (input: PathInput) => resolve(await pathnameOf(input)),

@@ -50,13 +50,27 @@ import {
   LanguagesIcon,
   CircleDotIcon,
   NewspaperIcon,
+  ListIcon,
+  ArrowUpIcon,
+  ArrowDownIcon,
+  CheckIcon,
 } from "lucide-react";
+import type { Field } from "@/schema";
+import type { CollectionValues } from "@/admin/collection-values";
+import { computedText } from "@/admin/computed-field";
 import { Button } from "@7ovr/ui/button";
 import { TableActions } from "@7ovr/ui/table-actions";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@7ovr/ui/dropdown-menu";
 import { useAdminLanguage } from "@/admin/i18n";
 import { label, languageName, type Kind, type PublicationState } from "@/admin/client";
-import { ListTable, TableBody, TableCell, ListTableHeader, ListTableRow } from "@7ovr/ui/table";
+import {
+  ListTable,
+  TableBody,
+  TableCell,
+  TableHead,
+  ListTableHeader,
+  ListTableRow,
+} from "@7ovr/ui/table";
 import { SortableTableHead, TableSort } from "@7ovr/ui/table-sort";
 
 import { EmptyState, EmptyTableRow } from "@7ovr/ui/empty-state";
@@ -78,6 +92,26 @@ interface DocumentItem {
   shared: PublicationState;
   languages: { code: string; name: string; status: PublicationState }[];
   liveTranslations: { code: string; name: string; revision: number }[];
+  values?: Readonly<Record<string, unknown>>;
+}
+interface CollectionColumn {
+  key: string;
+  field: Field;
+  label: string;
+}
+export interface CollectionList {
+  plural: string;
+  singular: string;
+  columns: CollectionColumn[];
+  values: CollectionValues | null;
+  order: string[];
+  onReorder: (ids: string[]) => void;
+}
+function cellText(field: Field, value: unknown, language: string) {
+  if (field.type === "select")
+    return field.options.find((option) => option.value === value)?.label ?? "";
+  if (field.type === "checkbox") return value === true ? "true" : "";
+  return computedText(value, language);
 }
 const pageColumns: ColumnDef<DocumentItem>[] = [
   { accessorKey: "title" },
@@ -93,6 +127,8 @@ const pageColumns: ColumnDef<DocumentItem>[] = [
   },
 ];
 const postColumns: ColumnDef<DocumentItem>[] = [...pageColumns, { accessorKey: "publication" }];
+const numeric = (field: Field) =>
+  field.type === "number" || (field.type === "computed" && field.operation !== "concat");
 
 export function CollectionTable({
   data,
@@ -108,7 +144,9 @@ export function CollectionTable({
   children,
   list,
   onChange,
+  collection,
 }: {
+  collection?: CollectionList | undefined;
   data: DocumentItem[];
   showModel: boolean;
   kind: Kind;
@@ -147,9 +185,44 @@ export function CollectionTable({
     () => ({ pageIndex: list.page - 1, pageSize: list.pageSize }),
     [list.page, list.pageSize],
   );
+  const rows = useMemo(
+    () =>
+      collection
+        ? data.map((item) => ({ ...item, values: collection.values?.get(item.id) ?? {} }))
+        : data,
+    [data, collection?.values],
+  );
+  const columns = useMemo<ColumnDef<DocumentItem>[]>(() => {
+    if (!collection) return kind === "pages" ? pageColumns : postColumns;
+    const [title, ...rest] = postColumns;
+    return [
+      title!,
+      ...collection.columns.map(({ key, field }): ColumnDef<DocumentItem> => ({
+        id: key,
+        accessorFn: (item) =>
+          numeric(field)
+            ? (item.values?.[key] ?? null)
+            : cellText(field, item.values?.[key], uiLanguage),
+        sortUndefined: "last",
+      })),
+      ...rest,
+    ];
+  }, [collection?.columns.map(({ key }) => key).join("/"), kind, uiLanguage]);
+  const headings = new Map(collection?.columns.map((column) => [column.key, column]));
+  const heading = (id: string) => headings.get(id)?.label ?? t(label(id));
+  const reorderable = Boolean(collection) && !search.trim() && !filtered && !list.sort;
+  function move(id: string, offset: number) {
+    if (!collection) return;
+    const ids = collection.order.slice();
+    const from = ids.indexOf(id);
+    const to = from + offset;
+    if (from < 0 || to < 0 || to >= ids.length) return;
+    [ids[from], ids[to]] = [ids[to]!, ids[from]!];
+    collection.onReorder(ids);
+  }
   const table = useReactTable({
-    data,
-    columns: kind === "pages" ? pageColumns : postColumns,
+    data: rows,
+    columns,
     getRowId: (row) => row.id,
     state: {
       globalFilter: search.trim(),
@@ -178,7 +251,7 @@ export function CollectionTable({
   return (
     <WorkspaceContent>
       <TableToolbar
-        title={t(label(kind))}
+        title={collection?.plural ?? t(label(kind))}
         actions={children}
         search={
           <SearchInput
@@ -222,7 +295,7 @@ export function CollectionTable({
               { key: "", label: uiLanguage === "pl" ? "Domyślnie" : "Default" },
               ...table
                 .getFlatHeaders()
-                .map(({ column }) => ({ key: column.id, label: t(label(column.id)) })),
+                .map(({ column }) => ({ key: column.id, label: heading(column.id) })),
             ]}
             column={sorting[0]?.id ?? ""}
             descending={sorting[0]?.desc ?? false}
@@ -236,20 +309,30 @@ export function CollectionTable({
           <colgroup>
             <col />
             {kind === "pages" && <col className="w-1/4" />}
+            {collection?.columns.map(({ key }) => (
+              <col key={key} />
+            ))}
             <col className="w-1/5" />
-            {kind === "posts" && <col className="w-1/4" />}
+            {kind !== "pages" && <col className={collection ? "w-1/6" : "w-1/4"} />}
+            {collection && <col className="w-24" />}
             <col className="w-20" />
           </colgroup>
           <ListTableHeader actionsLabel={t("Actions")}>
             {table.getFlatHeaders().map(({ column }) => (
               <SortableTableHead
                 key={column.id}
-                label={t(label(column.id))}
+                label={heading(column.id)}
                 direction={column.getIsSorted()}
-                align={column.id === "publication" ? "right" : "left"}
+                align={
+                  column.id === "publication" ||
+                  (headings.has(column.id) && numeric(headings.get(column.id)!.field))
+                    ? "right"
+                    : "left"
+                }
                 onClick={(event) => column.getToggleSortingHandler()?.(event)}
               />
             ))}
+            {collection && <TableHead scope="col">{t("Order")}</TableHead>}
           </ListTableHeader>
           <TableBody>
             {table.getRowModel().rows.map(({ original: row }) => {
@@ -305,10 +388,34 @@ export function CollectionTable({
                       )}
                     </TableCell>
                   )}
+                  {collection?.columns.map(({ key, field, label: name }) => {
+                    const text = cellText(field, row.values?.[key], uiLanguage);
+                    return (
+                      <TableCell
+                        key={key}
+                        mobileLabel={name}
+                        className={cn(
+                          "whitespace-normal wrap-anywhere",
+                          numeric(field) && "text-right tabular-nums",
+                        )}
+                      >
+                        {field.type === "checkbox" && text ? (
+                          <>
+                            <CheckIcon aria-hidden="true" className="inline size-4" />
+                            <span className="sr-only">{t("Yes")}</span>
+                          </>
+                        ) : text && field.type !== "checkbox" ? (
+                          text
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </TableCell>
+                    );
+                  })}
                   <TableCell mobileLabel={t("Languages")}>
                     <LanguageStatus languages={row.languages} shared={row.shared} />
                   </TableCell>
-                  {kind === "posts" && (
+                  {kind !== "pages" && (
                     <TableCell mobileLabel={t("Publication")} className="text-right">
                       <StatusBadge
                         status={row.publicationStatus}
@@ -318,16 +425,62 @@ export function CollectionTable({
                       </StatusBadge>
                     </TableCell>
                   )}
+                  {collection && (
+                    <TableCell
+                      mobileLabel={t("Order")}
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <div className="flex gap-1">
+                        {(
+                          [
+                            [-1, "Move up", ArrowUpIcon],
+                            [1, "Move down", ArrowDownIcon],
+                          ] as const
+                        ).map(([offset, action, Icon]) => {
+                          const target = collection.order.indexOf(row.id) + offset;
+                          return (
+                            <Button
+                              key={action}
+                              type="button"
+                              size="icon-sm"
+                              variant="ghost"
+                              aria-label={t(action) + ": " + row.title}
+                              title={
+                                reorderable
+                                  ? t(action)
+                                  : t("Clear search, filters and sorting to reorder.")
+                              }
+                              disabled={
+                                busy ||
+                                !reorderable ||
+                                target < 0 ||
+                                target >= collection.order.length
+                              }
+                              onClick={() => move(row.id, offset)}
+                            >
+                              <Icon aria-hidden="true" />
+                            </Button>
+                          );
+                        })}
+                      </div>
+                    </TableCell>
+                  )}
                   <TableActions name={row.title} disabled={busy}>
                     <DropdownMenuItem onClick={() => onOpen(row.id)}>
                       <PencilLineIcon aria-hidden="true" />
-                      {kind === "pages" ? t("Edit page") : t("Edit post")}
+                      {collection
+                        ? t("Edit {{item}}", { item: collection.singular })
+                        : kind === "pages"
+                          ? t("Edit page")
+                          : t("Edit post")}
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => onOpen(row.id, "preview")}>
-                      <EyeIcon aria-hidden="true" />
-                      {t("Preview")}
-                    </DropdownMenuItem>
-                    {kind === "posts" && (
+                    {!collection && (
+                      <DropdownMenuItem onClick={() => onOpen(row.id, "preview")}>
+                        <EyeIcon aria-hidden="true" />
+                        {t("Preview")}
+                      </DropdownMenuItem>
+                    )}
+                    {kind !== "pages" && (
                       <>
                         <DropdownMenuSeparator />
                         {row.liveTranslations.length > 0 && (
@@ -355,21 +508,25 @@ export function CollectionTable({
               );
             })}
             {!table.getRowModel().rows.length && (
-              <EmptyTableRow columns={4}>
+              <EmptyTableRow columns={collection ? collection.columns.length + 5 : 4}>
                 <EmptyState
                   icon={
                     search || filtered
                       ? SearchIcon
-                      : kind === "pages"
-                        ? FileTextIcon
-                        : NewspaperIcon
+                      : collection
+                        ? ListIcon
+                        : kind === "pages"
+                          ? FileTextIcon
+                          : NewspaperIcon
                   }
                   title={
                     search || filtered
                       ? t("No matching documents")
-                      : kind === "pages"
-                        ? t("No pages yet")
-                        : t("No posts yet")
+                      : collection
+                        ? t("Nothing here yet")
+                        : kind === "pages"
+                          ? t("No pages yet")
+                          : t("No posts yet")
                   }
                   description={
                     filtered
@@ -406,7 +563,9 @@ export function CollectionTable({
         busy={busy}
         title={t("Delete {{title}}?", { title: deleting?.title ?? "" })}
         description={t(
-          "This moves every translation to Trash and takes the post offline. You can restore its drafts and history.",
+          collection
+            ? "This moves every translation to Trash and takes the item offline. You can restore its drafts and history."
+            : "This moves every translation to Trash and takes the post offline. You can restore its drafts and history.",
         )}
         confirmLabel={t("Delete")}
         onCancel={() => setDeleting(null)}

@@ -36,6 +36,9 @@ test("consumer types accept configured models and report each invalid read at it
     'cms.readHostPage("homepage", "en")',
     'cms.readPage("article", "en")',
     'cms.pathFor("unknown", "en")',
+    'cms.readCollection("products", "en")',
+    'cms.readCollection("article", "en")',
+    'cms.readCollectionItem("unknown", "id", "en")',
   ];
   await writeFile(consumer, calls.join("\n"));
   t.after(() => unlink(consumer));
@@ -69,6 +72,8 @@ test("consumer types accept configured models and report each invalid read at it
       [8, "TS2345"],
       [9, "TS2345"],
       [10, "TS2345"],
+      [12, "TS2345"],
+      [13, "TS2345"],
     ],
     result.stdout + result.stderr,
   );
@@ -182,5 +187,48 @@ test(
     await assert.rejects(cms.readPage("home", "en"), /Multiple published pages/);
     await assert.rejects(cms.pathFor("home", "en"), /Multiple published pages/);
     assert.equal(await cms.readPage("home", "pl"), null);
+
+    const shop = {
+      ...config,
+      collections: {
+        products: {
+          fields: {
+            name: { type: "text", localized: true, required: true },
+            setup: { type: "number" },
+            price: { type: "computed", operation: "sum", operands: ["setup"] },
+          },
+        },
+      },
+    };
+    const site = createCms(shop);
+    const items = openStore(shop, isolated.href);
+    t.after(() => items.close());
+    const gear = await items.createCollectionItem("products");
+    const knob = await items.createCollectionItem("products");
+    for (const [id, name] of [
+      [gear, "Gear"],
+      [knob, "Knob"],
+    ]) {
+      await items.saveDraft({ entryId: id, locale: null }, 0, {
+        content: { setup: 8 },
+        path: null,
+      });
+      await items.publish({ entryId: id, locale: null }, 1);
+      await items.saveDraft({ entryId: id, locale: "en" }, 0, { content: { name }, path: null });
+      await items.publish({ entryId: id, locale: "en" }, 1);
+    }
+    await items.reorderCollection("products", [knob, gear]);
+    assert.deepEqual(await site.readCollection("products", "en"), [
+      { id: knob, name: "Knob", setup: 8, price: 8 },
+      { id: gear, name: "Gear", setup: 8, price: 8 },
+    ]);
+    assert.deepEqual(await site.readCollection("products", "pl"), []);
+    assert.deepEqual(await site.readCollection("products", "de"), []);
+    assert.equal(
+      (await site.readCollectionItem("products", gear.toUpperCase(), "en")).name,
+      "Gear",
+    );
+    assert.equal(await site.readCollectionItem("products", randomUUID(), "en"), null);
+    await assert.rejects(site.readCollection("missing", "en"), /Unknown collection: missing/);
   },
 );

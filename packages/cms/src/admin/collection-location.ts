@@ -13,11 +13,15 @@ export const defaultList = {
 };
 export type ListLocation = typeof defaultList;
 
-export function readList(params: URLSearchParams, kind: Kind): ListLocation {
+export function readList(
+  params: URLSearchParams,
+  kind: Kind,
+  columns: readonly string[] = [],
+): ListLocation {
   const page = Number(params.get("page"));
   const size = Number(params.get("pageSize"));
   const sort = params.get("sort") ?? "";
-  const sortable = ["title", "languages", kind === "pages" ? "path" : "publication"];
+  const sortable = ["title", "languages", kind === "pages" ? "path" : "publication", ...columns];
   return {
     page: Number.isSafeInteger(page) && page > 0 ? page : 1,
     pageSize: pageSizes.includes(size) ? size : defaultList.pageSize,
@@ -43,8 +47,14 @@ export function readCollection(url: URL, basePath?: WorkspaceBase) {
   return url.searchParams.get("collection");
 }
 
-export function writeCollection(url: URL, kind: Kind, basePath?: WorkspaceBase) {
-  if (basePath) url.pathname = workspacePath(basePath, kind);
-  if (basePath || kind === "pages") url.searchParams.delete("collection");
-  else url.searchParams.set("collection", kind);
+export function collectionsPath(basePath: WorkspaceBase) {
+  return workspacePath(basePath, "pages").replace(/pages$/, "collections");
+}
+
+export function writeCollection(url: URL, section: string, basePath?: WorkspaceBase) {
+  const builtIn = section === "pages" || section === "posts";
+  if (basePath)
+    url.pathname = builtIn ? workspacePath(basePath, section) : collectionsPath(basePath);
+  if (builtIn && (basePath || section === "pages")) url.searchParams.delete("collection");
+  else url.searchParams.set("collection", section);
 }

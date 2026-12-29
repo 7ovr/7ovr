@@ -1,5 +1,5 @@
 import type { ZodType } from "zod";
-import type { SiteConfig } from "@/schema";
+import type { ContentKind, SiteConfig } from "@/schema";
 import type { openStore } from "@/postgres/index";
 
 export type Row = Awaited<ReturnType<ReturnType<typeof openStore>["listEntries"]>>[number];
@@ -10,7 +10,13 @@ export type Catalog = {
   entries: Row[];
   pendingRefreshes: Awaited<ReturnType<ReturnType<typeof openStore>["listPendingRefreshes"]>>;
 };
-export type Kind = "pages" | "posts";
+export type Kind = ContentKind;
+export function sectionOf(row: Pick<Row, "kind" | "model">) {
+  return row.kind === "collections" ? row.model : row.kind;
+}
+export function sectionKind(section: string): Kind {
+  return section === "pages" || section === "posts" ? section : "collections";
+}
 export type PublicationState = "Not started" | "Draft" | "Published" | "Changed";
 export const recoveryKeyTimeout = 8000;
 export const draftReadTimeout = 30000;
@@ -87,6 +93,22 @@ export function label(key: string) {
 export function modelLabel(model: string, translations?: Readonly<Record<string, string>>) {
   const name = label(model);
   return translations && Object.hasOwn(translations, name) ? (translations[name] ?? name) : name;
+}
+export function collectionLabels(
+  site: SiteConfig,
+  name: string,
+  translations?: Readonly<Record<string, string>>,
+  t: (key: string) => string = (key) => key,
+) {
+  const definition = Object.hasOwn(site.collections ?? {}, name)
+    ? site.collections![name]
+    : undefined;
+  const translate = (text: string) =>
+    translations && Object.hasOwn(translations, text) ? (translations[text] ?? text) : text;
+  return {
+    plural: translate(definition?.label?.plural ?? label(name)),
+    singular: definition?.label ? translate(definition.label.singular) : t("Item"),
+  };
 }
 export function fieldLabel(key: string) {
   return label(key).replace(/\b[a-z]/g, (letter) => letter.toUpperCase());

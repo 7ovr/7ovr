@@ -436,4 +436,16 @@ export const polish = {
   "{{subject}} is shorter than suggested": "Tekst krótszy niż zalecany: {{subject}}",
   "{{subject}} may be cut off": "Tekst może zostać skrócony: {{subject}}",
   "This URL is already published.": "Ten adres URL jest już opublikowany.",
+  "Calculated from {{fields}}.": "Obliczane z pól: {{fields}}.",
+  "Create {{item}}": "Utwórz: {{item}}",
+  "Edit {{item}}": "Edytuj: {{item}}",
+  Order: "Kolejność",
+  "Clear search, filters and sorting to reorder.":
+    "Wyczyść wyszukiwanie, filtry i sortowanie, aby zmienić kolejność.",
+  "Nothing here yet": "Jeszcze nic tu nie ma",
+  "Loading deleted items.": "Wczytywanie usuniętych pozycji.",
+  "Deleted items will appear here.": "Tutaj pojawią się usunięte pozycje.",
+  "This moves every translation to Trash and takes the item offline. You can restore its drafts and history.":
+    "Wszystkie tłumaczenia trafią do kosza, a pozycja zniknie z witryny. Wersje robocze i historię można przywrócić.",
+  Item: "Pozycja",
 } as const;

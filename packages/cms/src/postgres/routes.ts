@@ -1,6 +1,6 @@
 import { transaction, type Pool, type PoolClient } from "@7ovr/core/postgres";
 import { publicationPath, reconciledRoutes, type StoredRoute } from "@/routing";
-import { validatePublishedFields, type SiteConfig } from "@/schema";
+import { kindFields, validatePublishedFields, type ContentKind, type SiteConfig } from "@/schema";
 
 export async function lockRoutes(client: PoolClient) {
   await client.query("SELECT pg_advisory_xact_lock(hashtext('7ovr/cms:routes'))");
@@ -12,7 +12,7 @@ export function reconcileRoutes(pool: Pool, config: SiteConfig, apply = false) {
     const { rows } = await client.query<{
       entryId: string;
       locale: string;
-      kind: "pages" | "posts";
+      kind: ContentKind;
       hostPage: boolean;
       model: string;
       path: string | null;
@@ -29,13 +29,13 @@ export function reconcileRoutes(pool: Pool, config: SiteConfig, apply = false) {
     const owners = new Map<string, string>();
     const identity = (path: string) => decodeURIComponent(path).toLowerCase().normalize("NFC");
     for (const row of rows) {
-      const fields = config[row.kind]?.[row.model];
+      const fields = kindFields(config, row.kind, row.model);
       let next: string | null = null;
       const hostPage = row.kind === "pages" && Boolean(config.hostPages?.includes(row.model));
       if (fields && hostPage === row.hostPage && config.locales.includes(row.locale)) {
         try {
           validatePublishedFields(fields, row.content);
-          if (!row.hostPage) {
+          if (!row.hostPage && row.kind !== "collections") {
             if (!row.path) throw new Error("Missing published path");
             next = publicationPath(config, { ...row, path: row.path });
             const owner = owners.get(identity(next));
@@ -93,7 +93,7 @@ export async function assertRoutesReconciled(client: PoolClient, config: SiteCon
     `SELECT e.id AS "entryId",d.scope AS locale,e.kind,e.model,h.path,d.public_path AS previous
      FROM cms_drafts d JOIN cms_entries e ON e.id=d.entry_id
      JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision)
-     WHERE d.scope<>'' AND NOT e.host_page`,
+     WHERE d.scope<>'' AND NOT e.host_page AND e.kind<>'collections'`,
   );
   reconciledRoutes(config, rows);
 }

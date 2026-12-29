@@ -49,3 +49,19 @@ test("translation filters round-trip with language and sorting, ignoring unknown
   writeList(params, clean);
   assert.equal(params.has("translation"), false);
 });
+
+test("a configured collection opens from the shared collections route and sorts by its columns", () => {
+  const url = new URL("https://site.test/admin/posts?entry=one");
+  writeCollection(url, "products", "/admin");
+  assert.equal(url.href, "https://site.test/admin/collections?entry=one&collection=products");
+  assert.equal(readCollection(url, "/admin"), "products");
+  writeCollection(url, "posts", "/admin");
+  assert.equal(url.href, "https://site.test/admin/posts?entry=one");
+  const single = new URL("https://site.test/custom");
+  writeCollection(single, "products");
+  assert.equal(single.href, "https://site.test/custom?collection=products");
+  const params = new URLSearchParams("sort=-price");
+  assert.equal(readList(params, "collections", ["price"]).sort, "-price");
+  assert.equal(readList(params, "collections").sort, "");
+  assert.equal(readList(new URLSearchParams("sort=path"), "collections", ["price"]).sort, "");
+});

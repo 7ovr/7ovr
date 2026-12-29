@@ -63,6 +63,37 @@ export async function migrate(
       ],
       progress,
     );
+    await runMigrations(
+      pool,
+      "cms_collections",
+      [
+        {
+          name: "001-items.sql",
+          sql: `
+      DO $$
+      DECLARE check_name text;
+      BEGIN
+        FOR check_name IN
+          SELECT conname FROM pg_constraint
+          WHERE conrelid = 'cms_entries'::regclass AND contype = 'c'
+            AND pg_get_constraintdef(oid) LIKE '%kind%'
+            AND pg_get_constraintdef(oid) NOT LIKE '%host_page%'
+        LOOP
+          EXECUTE format('ALTER TABLE cms_entries DROP CONSTRAINT %I', check_name);
+        END LOOP;
+      END $$;
+      ALTER TABLE cms_entries ADD CONSTRAINT cms_entries_kind_check
+        CHECK (kind IN ('pages', 'posts', 'collections'));
+      ALTER TABLE cms_entries ADD CONSTRAINT cms_entries_trash_check
+        CHECK (deleted_at IS NULL OR kind IN ('posts', 'collections'));
+      ALTER TABLE cms_entries ADD COLUMN position integer;
+      CREATE INDEX cms_entries_collection_order ON cms_entries(model, position)
+        WHERE kind = 'collections';
+    `,
+        },
+      ],
+      progress,
+    );
   } finally {
     await close();
   }

@@ -1,12 +1,17 @@
 import { openDatabase, transaction, type Pool, type PoolClient } from "@7ovr/core/postgres";
 import { createRouteIndex, pathname, publicationPath } from "@/routing";
 import {
+  collectionRowLabel,
+  computeFields,
   defineConfig,
-  modelFields,
+  kindFields,
   validateContent,
   validatePublishedFields,
   validateLiveShared,
   type SiteConfig,
+  type CollectionItem,
+  type CollectionName,
+  type ContentKind,
   type Fields,
   type ContentValues,
   type ContentObject,
@@ -14,7 +19,7 @@ import {
 import { assertRoutesReconciled, lockRoutes, reconcileRoutes } from "@/postgres/routes";
 export { migrate } from "@/postgres/migrate";
 
-type Kind = "pages" | "posts";
+type Kind = ContentKind;
 type Content = ContentObject;
 export interface Scope {
   entryId: string;
@@ -64,14 +69,30 @@ export class RevisionConflict extends Error {
 
 export function openStore<const C extends SiteConfig>(site: C, source: string | Pool) {
   const config: SiteConfig = site;
+  defineConfig(config);
+  const postModels = Object.keys(config.posts ?? {});
+  const collectionNames = Object.keys(config.collections ?? {});
   const models = [
     Object.keys(config.pages ?? {}),
-    Object.keys(config.posts ?? {}),
+    [
+      ...postModels.map((name) => "posts/" + name),
+      ...collectionNames.map((name) => "collections/" + name),
+    ],
     config.hostPages ?? [],
   ];
   const configuredModel =
-    "((e.kind='pages' AND e.model=ANY($2::text[]) AND e.host_page=(e.model=ANY($4::text[]))) OR (e.kind='posts' AND e.model=ANY($3::text[])))";
-  defineConfig(config);
+    "((e.kind='pages' AND e.model=ANY($2::text[]) AND e.host_page=(e.model=ANY($4::text[]))) OR (e.kind IN ('posts','collections') AND (e.kind||'/'||e.model)=ANY($3::text[])))";
+  const rowLabels = JSON.stringify(
+    Object.fromEntries(
+      collectionNames.flatMap((name) => {
+        const key = collectionRowLabel(config.collections![name]!);
+        return key ? [[name, key]] : [];
+      }),
+    ),
+  );
+  function titleOf(content: string, parameter: number) {
+    return `nullif(${content}->>(CASE WHEN e.kind='collections' THEN $${parameter}::jsonb->>e.model ELSE 'title' END),'')`;
+  }
   const { pool, close } = openDatabase(source);
   function scopeKey(scope: Scope) {
     if (scope.locale !== null && !config.locales.includes(scope.locale))
@@ -79,7 +100,88 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
     return [scope.entryId, scope.locale ?? ""];
   }
   function fieldsFor(kind: Kind, model: string) {
-    return modelFields(config[kind], model);
+    const fields = kindFields(config, kind, model);
+    if (!fields) throw new Error("Unknown model: " + model);
+    return fields;
+  }
+  function collectionFields(name: string) {
+    const fields = kindFields(config, "collections", name);
+    if (!fields) throw new Error("Unknown collection: " + name);
+    return fields;
+  }
+  async function lockCollection(client: PoolClient, name: string) {
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+      "7ovr/cms:collection:" + name,
+    ]);
+  }
+  function publishedItem(name: string, locale: string, row: { id: string; content: Content }) {
+    try {
+      validatePublishedFields(collectionFields(name), row.content);
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : "Invalid publication";
+      throw new Error(
+        `${reason} in collections.${name} (entry ${row.id}, locale ${locale}). Migrate the content or republish this translation before deploying the new schema.`,
+        { cause },
+      );
+    }
+    return { id: row.id, ...computeFields(collectionFields(name), row.content) };
+  }
+  async function publishedItemRows(name: string, locale: string, id?: string) {
+    collectionFields(name);
+    if (!config.locales.includes(locale)) return [];
+    const { rows } = await pool.query<{ id: string; content: Content }>(
+      `SELECT e.id,coalesce(s.content,'{}'::jsonb) || h.content AS content
+       FROM cms_entries e JOIN cms_drafts d ON d.entry_id=e.id AND d.scope=$2
+       JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision)
+       LEFT JOIN cms_drafts sd ON sd.entry_id=e.id AND sd.scope=''
+       LEFT JOIN cms_history s ON (s.entry_id,s.scope,s.revision)=(sd.entry_id,sd.scope,sd.live_revision)
+       WHERE e.kind='collections' AND e.model=$1 AND e.deleted_at IS NULL
+         AND ($3::text IS NULL OR e.id=$3::text::uuid)
+       ORDER BY e.position NULLS LAST,e.id`,
+      [name, locale, id ?? null],
+    );
+    return rows;
+  }
+  async function trashEntry(kind: "posts" | "collections", entryId: string, token?: string) {
+    await transaction(pool, async (client) => {
+      const entry = await client.query(
+        "SELECT id FROM cms_entries WHERE id=$1 AND kind=$2 AND model=ANY($3::text[]) AND deleted_at IS NULL FOR UPDATE",
+        [entryId, kind, kind === "posts" ? postModels : collectionNames],
+      );
+      if (!entry.rowCount) return;
+      await lockRoutes(client);
+      await client.query("DELETE FROM cms_route_redirects WHERE entry_id=$1", [entryId]);
+      await client.query(
+        "UPDATE cms_drafts SET revision=revision+1, live_revision=NULL, public_path=NULL WHERE entry_id=$1",
+        [entryId],
+      );
+      await client.query("UPDATE cms_entries SET deleted_at=now() WHERE id=$1", [entryId]);
+      await queueRefresh(client, [entryId, ""], token);
+    });
+  }
+  async function recoverEntry(kind: "posts" | "collections", entryId: string) {
+    await pool.query(
+      "UPDATE cms_entries SET deleted_at=NULL WHERE id=$1 AND kind=$2 AND model=ANY($3::text[]) AND deleted_at IS NOT NULL",
+      [entryId, kind, kind === "posts" ? postModels : collectionNames],
+    );
+  }
+  async function listTrashed(
+    kind: "posts" | "collections",
+    names: readonly string[],
+    locale: string,
+    offset: number,
+  ) {
+    return (
+      await pool.query<{ id: string; title: string }>(
+        `SELECT e.id, coalesce((
+        SELECT coalesce(${titleOf("d.content", 6)},nullif(d.path,'')) FROM cms_drafts d
+        WHERE d.entry_id=e.id AND coalesce(${titleOf("d.content", 6)},nullif(d.path,'')) IS NOT NULL
+        ORDER BY (d.scope=$1) DESC,(d.scope=$2) DESC,d.scope LIMIT 1
+      ),e.model) AS title FROM cms_entries e WHERE e.kind=$5 AND e.model=ANY($3::text[])
+      AND e.deleted_at IS NOT NULL ORDER BY e.deleted_at DESC,e.id LIMIT 25 OFFSET $4`,
+        [locale, config.defaultLocale, names, offset, kind, rowLabels],
+      )
+    ).rows;
   }
   async function queueRefresh(client: PoolClient, key: string[], token?: string) {
     if (token)
@@ -186,7 +288,7 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       ) SELECT e.id AS "entryId",d.scope AS locale,h.path,coalesce(array_agg(DISTINCT c.previous ORDER BY c.previous) FILTER (WHERE c.scope=d.scope AND c.previous IS NOT NULL),'{}') AS "previousPaths"
       FROM candidates c JOIN cms_drafts d ON d.entry_id=c.entry_id ${alternates ? "" : "AND d.scope=c.scope"} JOIN cms_entries e ON e.id=d.entry_id
       JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision)
-      WHERE d.scope=ANY($1::text[]) AND ${configuredModel} AND NOT e.host_page
+      WHERE d.scope=ANY($1::text[]) AND ${configuredModel} AND NOT e.host_page AND e.kind<>'collections'
       GROUP BY e.id,d.scope,h.path ORDER BY e.id,d.scope`,
       [config.locales, ...models, Array.from(candidates)],
     );
@@ -214,7 +316,7 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       await client.query("DELETE FROM cms_entries WHERE id=$1", key);
     });
   }
-  async function publishedRouteRows(kind?: Kind) {
+  async function publishedRouteRows(kind?: "pages" | "posts") {
     const { rows } = await pool.query<{
       entryId: string;
       locale: string;
@@ -225,7 +327,7 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       ARRAY(SELECT source_path FROM cms_route_redirects r WHERE (r.entry_id,r.scope)=(d.entry_id,d.scope)) AS "previousPaths"
       FROM cms_drafts d JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision)
       JOIN cms_entries e ON e.id=d.entry_id
-      WHERE d.scope=ANY($1::text[]) AND ${configuredModel} AND NOT e.host_page AND ($5::text IS NULL OR e.kind=$5) ORDER BY d.public_path`,
+      WHERE d.scope=ANY($1::text[]) AND ${configuredModel} AND NOT e.host_page AND e.kind<>'collections' AND ($5::text IS NULL OR e.kind=$5) ORDER BY d.public_path`,
       [config.locales, ...models, kind ?? null],
     );
     return rows;
@@ -241,6 +343,8 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
         throw new Error("Invalid path change for a developer-managed page");
       if (hostPage && snapshot.path !== null)
         throw new Error("Invalid path for a host-rendered page");
+      if (kind === "collections" && snapshot.path !== null)
+        throw new Error("Invalid path for a collection item");
       const images = new Set<string>();
       validateContent(
         fields,
@@ -284,11 +388,11 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       return (
         await pool.query<Scope & { title: string }>(
           `SELECT p.entry_id AS "entryId",nullif(p.scope,'') AS locale,
-          coalesce(nullif(d.content->>'title',''),nullif(d.path,''),e.model) AS title
+          coalesce(${titleOf("d.content", 2)},nullif(d.path,''),e.model) AS title
          FROM cms_pending_refreshes p JOIN cms_entries e ON e.id=p.entry_id
          LEFT JOIN cms_drafts d ON d.entry_id=p.entry_id AND d.scope=coalesce(nullif(p.scope,''),$1)
          ORDER BY e.model,p.entry_id,p.scope`,
-          [config.defaultLocale],
+          [config.defaultLocale, rowLabels],
         )
       ).rows;
     },
@@ -319,11 +423,11 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
           liveRevision: number | null;
           publicPath: string | null;
         }>(
-          `SELECT e.id,e.kind,e.model,d.scope,d.path,coalesce(nullif(d.content->>'title',''),d.path) AS title,
+          `SELECT e.id,e.kind,e.model,d.scope,d.path,coalesce(${titleOf("d.content", 5)},d.path) AS title,
         d.revision,d.public_path AS "publicPath",d.live_revision AS "liveRevision" FROM cms_entries e LEFT JOIN cms_drafts d
         ON e.id=d.entry_id AND (d.scope='' OR d.scope=ANY($1::text[]))
-        WHERE e.deleted_at IS NULL AND ${configuredModel} ORDER BY e.kind,e.model,e.id,d.scope`,
-          [config.locales, ...models],
+        WHERE e.deleted_at IS NULL AND ${configuredModel} ORDER BY e.kind,e.model,e.position NULLS LAST,e.id,d.scope`,
+          [config.locales, ...models, rowLabels],
         )
       ).rows;
     },
@@ -404,10 +508,10 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       );
       return rows;
     },
-    async publishedRoutes(kind?: Kind) {
+    async publishedRoutes(kind?: "pages" | "posts") {
       return createRouteIndex(config, await publishedRouteRows(kind));
     },
-    async createEntry(kind: Kind, model: string): Promise<string> {
+    async createEntry(kind: "pages" | "posts", model: string): Promise<string> {
       fieldsFor(kind, model);
       const { rows } = await pool.query<{ id: string }>(
         kind === "pages" && config.hostPages?.includes(model)
@@ -420,42 +524,91 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       return entry.id;
     },
     deleteEntry,
-    async trashPost(entryId: string, refreshToken?: string) {
-      await transaction(pool, async (client) => {
-        const entry = await client.query(
-          "SELECT id FROM cms_entries WHERE id=$1 AND kind='posts' AND model=ANY($2::text[]) AND deleted_at IS NULL FOR UPDATE",
-          [entryId, models[1]],
+    trashPost: (entryId: string, refreshToken?: string) =>
+      trashEntry("posts", entryId, refreshToken),
+    listTrashedPosts: (locale: string, offset: number) =>
+      listTrashed("posts", postModels, locale, offset),
+    recoverPost: (entryId: string) => recoverEntry("posts", entryId),
+    async createCollectionItem(collection: string, id?: string): Promise<string> {
+      collectionFields(collection);
+      return transaction(pool, async (client) => {
+        await lockCollection(client, collection);
+        const { rows } = await client.query<{ id: string }>(
+          `INSERT INTO cms_entries(id,kind,model,position)
+           SELECT coalesce($2::text::uuid,gen_random_uuid()),'collections',$1,
+             (SELECT coalesce(max(position),-1)+1 FROM cms_entries WHERE kind='collections' AND model=$1)
+           ON CONFLICT (id) DO NOTHING RETURNING id`,
+          [collection, id ?? null],
         );
-        if (!entry.rowCount) return;
-        await lockRoutes(client);
-        await client.query("DELETE FROM cms_route_redirects WHERE entry_id=$1", [entryId]);
-        await client.query(
-          "UPDATE cms_drafts SET revision=revision+1, live_revision=NULL, public_path=NULL WHERE entry_id=$1",
-          [entryId],
+        if (rows[0]) return rows[0].id;
+        const existing = await client.query<{ id: string }>(
+          "SELECT id FROM cms_entries WHERE id=$1 AND kind='collections' AND model=$2",
+          [id, collection],
         );
-        await client.query("UPDATE cms_entries SET deleted_at=now() WHERE id=$1", [entryId]);
-        await queueRefresh(client, [entryId, ""], refreshToken);
+        if (!existing.rows[0]) throw new Error("Invalid collection item ID");
+        return existing.rows[0].id;
       });
     },
-    async listTrashedPosts(locale: string, offset: number) {
-      return (
-        await pool.query<{ id: string; title: string }>(
-          `SELECT e.id, coalesce((
-        SELECT coalesce(nullif(d.content->>'title',''),nullif(d.path,'')) FROM cms_drafts d
-        WHERE d.entry_id=e.id AND coalesce(nullif(d.content->>'title',''),nullif(d.path,'')) IS NOT NULL
-        ORDER BY (d.scope=$1) DESC,(d.scope=$2) DESC,d.scope LIMIT 1
-      ),e.model) AS title FROM cms_entries e WHERE e.kind='posts' AND e.model=ANY($3::text[])
-      AND e.deleted_at IS NOT NULL ORDER BY e.deleted_at DESC,e.id LIMIT 25 OFFSET $4`,
-          [locale, config.defaultLocale, models[1], offset],
-        )
-      ).rows;
+    async reorderCollection(collection: string, ids: readonly string[], refreshToken?: string) {
+      collectionFields(collection);
+      const wanted = ids.map((id) => id.toLowerCase());
+      if (new Set(wanted).size !== wanted.length) throw new Error("Invalid collection order");
+      await transaction(pool, async (client) => {
+        await lockCollection(client, collection);
+        const { rows } = await client.query<{ id: string }>(
+          "SELECT id FROM cms_entries WHERE kind='collections' AND model=$1 ORDER BY position NULLS LAST,id FOR UPDATE",
+          [collection],
+        );
+        const known = new Set(rows.map((row) => row.id));
+        if (wanted.some((id) => !known.has(id))) throw new Error("Unknown collection item");
+        const moved = new Set(wanted);
+        const order = [...wanted, ...rows.map((row) => row.id).filter((id) => !moved.has(id))];
+        await client.query(
+          `UPDATE cms_entries e SET position=(o.position-1)::integer
+           FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id,position) WHERE e.id=o.id`,
+          [order],
+        );
+        if (wanted[0]) await queueRefresh(client, [wanted[0], ""], refreshToken);
+      });
     },
-    async recoverPost(entryId: string) {
-      await pool.query(
-        "UPDATE cms_entries SET deleted_at=NULL WHERE id=$1 AND kind='posts' AND model=ANY($2::text[]) AND deleted_at IS NOT NULL",
-        [entryId, models[1]],
+    trashCollectionItem: (entryId: string, refreshToken?: string) =>
+      trashEntry("collections", entryId, refreshToken),
+    recoverCollectionItem: (entryId: string) => recoverEntry("collections", entryId),
+    listTrashedCollectionItems(collection: string, locale: string, offset: number) {
+      collectionFields(collection);
+      return listTrashed("collections", [collection], locale, offset);
+    },
+    async listCollectionDrafts(collection: string, locale: string) {
+      const fields = collectionFields(collection);
+      scopeKey({ entryId: "", locale });
+      const { rows } = await pool.query<{ id: string; content: Content }>(
+        `SELECT e.id,coalesce(s.content,'{}'::jsonb) || coalesce(d.content,'{}'::jsonb) AS content
+         FROM cms_entries e LEFT JOIN cms_drafts d ON d.entry_id=e.id AND d.scope=$2
+         LEFT JOIN cms_drafts s ON s.entry_id=e.id AND s.scope=''
+         WHERE e.kind='collections' AND e.model=$1 AND e.deleted_at IS NULL
+         ORDER BY e.position NULLS LAST,e.id`,
+        [collection, locale],
       );
+      return rows.map((row) => ({ id: row.id, content: computeFields(fields, row.content) }));
     },
+    publishedItemRows,
+    async readCollection<N extends CollectionName<C>>(
+      collection: N,
+      locale: string,
+    ): Promise<CollectionItem<C, N>[]> {
+      const rows = await publishedItemRows(collection, locale);
+      return rows.map((row) => publishedItem(collection, locale, row) as CollectionItem<C, N>);
+    },
+    async readCollectionItem<N extends CollectionName<C>>(
+      collection: N,
+      id: string,
+      locale: string,
+    ): Promise<CollectionItem<C, N> | null> {
+      if (!uuid.test(id)) return null;
+      const [row] = await publishedItemRows(collection, locale, id);
+      return row ? (publishedItem(collection, locale, row) as CollectionItem<C, N>) : null;
+    },
+    publishedItem,
     async mediaUsage(id: string) {
       const { rows } = await pool.query<{
         entryId: string;
@@ -585,7 +738,8 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       refreshToken?: string,
       review?: { sharedRevision: number | null; locales: string[] },
     ) {
-      return withLockedDraft(scope, expected, async (client, key, fields, draft, hostPage) => {
+      return withLockedDraft(scope, expected, async (client, key, fields, draft, host, kind) => {
+        const hostPage = host || kind === "collections";
         await lockRoutes(client);
         if (!draft) throw new Error("Missing draft");
         const imageIds = new Set<string>();
@@ -758,3 +912,4 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
     },
   };
 }
+const uuid = /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i;

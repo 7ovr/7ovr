@@ -32,9 +32,29 @@ export type Field = FieldOptions &
         readonly minRows?: number;
         readonly maxRows?: number;
       }
+    | {
+        readonly type: "computed";
+        readonly operation: "sum" | "difference" | "product";
+        readonly operands: readonly string[];
+      }
+    | {
+        readonly type: "computed";
+        readonly operation: "concat";
+        readonly operands: readonly string[];
+        readonly separator?: string;
+      }
   );
 
 export type Fields = Readonly<Record<string, Field>>;
+
+export interface CollectionDefinition {
+  readonly label?: { readonly singular: string; readonly plural: string };
+  readonly fields: Fields;
+  readonly rowLabel?: string;
+  readonly columns?: readonly string[];
+}
+
+export type ContentKind = "pages" | "posts" | "collections";
 
 export interface SiteConfig {
   readonly locales: readonly string[];
@@ -44,6 +64,7 @@ export interface SiteConfig {
   readonly pages?: Readonly<Record<string, Fields>>;
   readonly hostPages?: readonly string[];
   readonly posts?: Readonly<Record<string, Fields>>;
+  readonly collections?: Readonly<Record<string, CollectionDefinition>>;
 }
 
 export interface ImageValue {
@@ -72,12 +93,29 @@ type FieldValue<F extends Field> = F extends {
           ? boolean
           : F extends { type: "select"; options: readonly { value: infer Value extends string }[] }
             ? Value
-            : string;
+            : F extends { type: "computed"; operation: "sum" | "difference" | "product" }
+              ? number
+              : string;
+type AlwaysPresent<F extends Field> = F extends { required: true }
+  ? true
+  : F extends { type: "computed"; operation: "sum" | "difference" }
+    ? true
+    : false;
 export type ContentValues<F extends Fields> = {
-  [K in keyof F as F[K]["required"] extends true ? K : never]: FieldValue<F[K]>;
+  [K in keyof F as AlwaysPresent<F[K]> extends true ? K : never]: FieldValue<F[K]>;
 } & {
-  [K in keyof F as F[K]["required"] extends true ? never : K]?: FieldValue<F[K]>;
+  [K in keyof F as AlwaysPresent<F[K]> extends true ? never : K]?: FieldValue<F[K]>;
 };
+
+type CollectionFields<C extends SiteConfig, N extends CollectionName<C>> = NonNullable<
+  C["collections"]
+>[N] extends { fields: infer F extends Fields }
+  ? F
+  : never;
+export type CollectionName<C extends SiteConfig> = keyof NonNullable<C["collections"]> & string;
+export type CollectionItem<C extends SiteConfig, N extends CollectionName<C>> = {
+  id: string;
+} & ContentValues<CollectionFields<C, N>>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return (
@@ -88,7 +126,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function defineFields<const F extends Fields>(fields: F): F {
-  validateDefinitions(fields, "", new Set());
+  validateDefinitions(fields, "", new Set(), true);
   return fields;
 }
 
@@ -119,16 +157,186 @@ export function defineConfig<const C extends SiteConfig>(config: C): C {
     if (!isRecord(group)) throw new TypeError("Expected content definitions");
     for (const [key, fields] of Object.entries(group)) {
       if (!key || !isRecord(fields)) throw new TypeError("Invalid content definition: " + key);
-      validateDefinitions(fields, "", new Set());
+      validateDefinitions(fields, "", new Set(), false);
     }
   }
+  if (config.collections !== undefined) {
+    if (!isRecord(config.collections)) throw new TypeError("Expected collection definitions");
+    for (const [name, definition] of Object.entries(config.collections))
+      validateCollection(name, definition);
+  }
   return config;
+}
+
+const listable = ["text", "number", "date", "url", "select", "checkbox", "computed"];
+
+function validateCollection(name: string, definition: unknown) {
+  if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(name) || name === "pages" || name === "posts")
+    throw new TypeError("Invalid collection name: " + name);
+  if (
+    !isRecord(definition) ||
+    !isRecord(definition.fields) ||
+    !Object.keys(definition.fields).length
+  )
+    throw new TypeError("Expected collection fields: " + name);
+  const fields = definition.fields;
+  if (Object.hasOwn(fields, "id"))
+    throw new TypeError("Reserved collection field: " + name + ".id");
+  validateDefinitions(fields, "", new Set(), true);
+  if (definition.label !== undefined) {
+    const label = definition.label;
+    if (
+      !isRecord(label) ||
+      [label.singular, label.plural].some((text) => typeof text !== "string" || !text.trim())
+    )
+      throw new TypeError("Invalid label on collection " + name);
+  }
+  if (definition.rowLabel !== undefined) {
+    const field =
+      typeof definition.rowLabel === "string" && Object.hasOwn(fields, definition.rowLabel)
+        ? fields[definition.rowLabel]
+        : undefined;
+    if (
+      !isRecord(field) ||
+      !(field.type === "text" || (field.type === "computed" && field.operation === "concat"))
+    )
+      throw new TypeError("Invalid rowLabel on collection " + name);
+  }
+  if (definition.columns !== undefined) {
+    const columns = definition.columns;
+    if (!Array.isArray(columns) || new Set(columns).size !== columns.length)
+      throw new TypeError("Invalid columns on collection " + name);
+    for (const column of columns) {
+      const field =
+        typeof column === "string" && Object.hasOwn(fields, column) ? fields[column] : undefined;
+      if (!isRecord(field) || !listable.includes(field.type as string))
+        throw new TypeError("Invalid column on collection " + name + ": " + String(column));
+    }
+  }
+}
+
+export function collectionRowLabel(definition: CollectionDefinition): string | undefined {
+  if (definition.rowLabel) return definition.rowLabel;
+  const text = (key: string) => definition.fields[key]?.type === "text";
+  if (Object.hasOwn(definition.fields, "title") && text("title")) return "title";
+  return Object.keys(definition.fields).find(text);
+}
+
+export function kindFields(
+  config: SiteConfig,
+  kind: ContentKind,
+  model: string,
+): Fields | undefined {
+  const group = config[kind];
+  const definition = group && Object.hasOwn(group, model) ? group[model] : undefined;
+  if (!definition) return undefined;
+  return kind === "collections"
+    ? (definition as CollectionDefinition).fields
+    : (definition as Fields);
+}
+
+function validateComputed(
+  fields: Record<string, unknown>,
+  key: string,
+  field: Record<string, unknown>,
+) {
+  const numeric = ["sum", "difference", "product"].includes(field.operation as string);
+  if (!numeric && field.operation !== "concat") throw new TypeError("Invalid operation on " + key);
+  for (const option of ["required", "multiline"])
+    if (field[option] !== undefined) throw new TypeError("Invalid " + option + " on " + key);
+  if (
+    field.separator !== undefined &&
+    (field.operation !== "concat" || typeof field.separator !== "string")
+  )
+    throw new TypeError("Invalid separator on " + key);
+  const operands = field.operands;
+  if (
+    !Array.isArray(operands) ||
+    operands.length < (field.operation === "difference" ? 2 : 1) ||
+    operands.some((operand) => typeof operand !== "string")
+  )
+    throw new TypeError("Expected operands: " + key);
+  const allowed = numeric ? ["number"] : ["text", "number", "date", "select", "url"];
+  const visiting = new Set<string>();
+  function visit(name: string, definition: Record<string, unknown>) {
+    if (visiting.has(name)) throw new TypeError("Invalid circular operand on " + key);
+    visiting.add(name);
+    for (const operand of definition.operands as string[]) {
+      const target = Object.hasOwn(fields, operand) ? fields[operand] : undefined;
+      if (!isRecord(target)) throw new TypeError("Unknown operand on " + key + ": " + operand);
+      if (target.type === "computed") {
+        const targetNumeric = target.operation !== "concat";
+        if (numeric && !targetNumeric)
+          throw new TypeError("Invalid operand on " + key + ": " + operand);
+        if (Array.isArray(target.operands)) visit(operand, target);
+      } else if (!allowed.includes(target.type as string))
+        throw new TypeError("Invalid operand on " + key + ": " + operand);
+    }
+    visiting.delete(name);
+  }
+  visit(key, field);
+}
+
+function computedNumber(value: number) {
+  return Number.isFinite(value) ? Number(value.toFixed(10)) : undefined;
+}
+
+export function computeFields<V extends Record<string, unknown>>(fields: Fields, values: V): V {
+  const result: Record<string, unknown> = { ...values };
+  const names = Object.keys(fields).filter((key) => fields[key]!.type === "computed");
+  if (!names.length) return values;
+  for (const name of names) delete result[name];
+  const active = new Set<string>();
+  function operand(name: string): unknown {
+    const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
+    if (!field) return undefined;
+    if (field.type !== "computed") return Object.hasOwn(values, name) ? values[name] : undefined;
+    if (Object.hasOwn(result, name)) return result[name];
+    if (active.has(name)) return undefined;
+    active.add(name);
+    const inputs = field.operands.map(operand);
+    active.delete(name);
+    let value: string | number | undefined;
+    if (field.operation === "concat") {
+      const parts = inputs
+        .map((input) =>
+          typeof input === "number" && Number.isFinite(input)
+            ? String(input)
+            : typeof input === "string"
+              ? input.trim()
+              : "",
+        )
+        .filter(Boolean);
+      value = parts.length ? parts.join(field.separator ?? " ") : undefined;
+    } else {
+      const numbers = inputs.map((input) =>
+        typeof input === "number" && Number.isFinite(input) ? input : undefined,
+      );
+      if (field.operation === "product")
+        value = numbers.every((number) => number !== undefined)
+          ? computedNumber(numbers.reduce<number>((total, number) => total * number!, 1))
+          : undefined;
+      else if (field.operation === "sum")
+        value = computedNumber(numbers.reduce<number>((total, number) => total + (number ?? 0), 0));
+      else
+        value = computedNumber(
+          numbers
+            .slice(1)
+            .reduce<number>((total, number) => total - (number ?? 0), numbers[0] ?? 0),
+        );
+    }
+    if (value !== undefined) result[name] = value;
+    return value;
+  }
+  for (const name of names) operand(name);
+  return result as V;
 }
 
 function validateDefinitions(
   fields: Record<string, unknown>,
   prefix: string,
   ancestors: Set<object>,
+  computed: boolean,
 ) {
   if (ancestors.has(fields)) throw new TypeError("Invalid circular field: " + prefix);
   ancestors.add(fields);
@@ -148,9 +356,20 @@ function validateDefinitions(
         "image",
         "group",
         "array",
+        "computed",
       ].includes(field.type as string)
     )
       throw new TypeError("Invalid field: " + name);
+    if (field.type === "computed") {
+      if (prefix || !computed)
+        throw new TypeError("Computed fields belong to the top level of a collection: " + name);
+      validateComputed(fields, key, field);
+    } else if (
+      field.operation !== undefined ||
+      field.operands !== undefined ||
+      field.separator !== undefined
+    )
+      throw new TypeError("Unexpected formula on " + name);
     if (field.type === "select") {
       if (!Array.isArray(field.options) || !field.options.length)
         throw new TypeError("Expected select options: " + name);
@@ -269,7 +488,7 @@ function validateDefinitions(
       if (!isRecord(child) || child.type !== "text")
         throw new TypeError("Invalid rowLabel on " + name);
     }
-    validateDefinitions(field.fields, name + ".", ancestors);
+    validateDefinitions(field.fields, name + ".", ancestors, false);
   }
   ancestors.delete(fields);
 }
@@ -320,6 +539,10 @@ function validateFields(
     if (!field) {
       if (scope === "combined") continue;
       throw new Error("Unknown field: " + path);
+    }
+    if (field.type === "computed") {
+      if (scope === "combined") continue;
+      throw new TypeError("Invalid value for computed field: " + path);
     }
     if (!prefix && scope !== "combined" && Boolean(field.localized) !== (scope === "localized"))
       throw new Error("Wrong scope: " + key);

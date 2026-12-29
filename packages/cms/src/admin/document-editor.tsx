@@ -83,6 +83,7 @@ import {
   label,
   languageName,
   modelLabel,
+  collectionLabels,
   message,
   post,
   RequestError,
@@ -93,7 +94,14 @@ import {
 import { publicUrl, seoFields } from "@/admin/seo";
 import { fieldLabel } from "@/admin/client";
 import type { Draft, Publication, Snapshot } from "@/postgres/index";
-import type { Fields, SiteConfig } from "@/schema";
+import {
+  collectionRowLabel,
+  computeFields,
+  kindFields,
+  type Fields,
+  type SiteConfig,
+} from "@/schema";
+import { ComputedField } from "@/admin/computed-field";
 
 export type DocumentView = "content" | "seo" | "preview" | "history";
 
@@ -227,7 +235,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
     local: null,
     shared: null,
   });
-  const definitions = props.site[props.row.kind]?.[props.row.model];
+  const definitions = kindFields(props.site, props.row.kind, props.row.model);
   const fields = useMemo(
     () =>
       definitions && props.fieldTranslations
@@ -262,11 +270,18 @@ function ScopeEditor(props: ScopeEditorProps) {
   const { t, uiLanguage } = useAdminLanguage();
   const { row, site, fields, locale, view, setView } = props;
   const language = languageName(locale, uiLanguage);
-  const model = modelLabel(row.model, props.fieldTranslations);
+  const item = row.kind === "collections";
+  const model = item
+    ? collectionLabels(site, row.model, props.fieldTranslations, t).singular
+    : modelLabel(row.model, props.fieldTranslations);
+  const titleKey =
+    (item && site.collections?.[row.model] && collectionRowLabel(site.collections[row.model]!)) ||
+    "title";
+  const previewPath = item ? null : props.previewPath;
   const entries = Object.entries(fields);
   const localizedNames = entries.filter(([, field]) => field.localized).map(([name]) => name);
-  const hostPage = row.kind === "pages" && site.hostPages?.includes(row.model);
-  const seo = seoFields(fields);
+  const hostPage = item || (row.kind === "pages" && site.hostPages?.includes(row.model));
+  const seo = item ? [] : seoFields(fields);
   const localNames = localizedNames.filter((name) => !seo.some((key) => key === name));
   const sharedNames = entries.filter(([, field]) => !field.localized).map(([name]) => name);
   const hasShared = sharedNames.length > 0;
@@ -379,7 +394,7 @@ function ScopeEditor(props: ScopeEditorProps) {
   }, [view, saved, historyScope, props.session, tabAttempt]);
 
   useEffect(() => {
-    if (view !== "preview" || props.previewPath) return;
+    if (view !== "preview" || previewPath) return;
     let active = true;
     setTabError("");
     setSnapshot(undefined);
@@ -456,7 +471,7 @@ function ScopeEditor(props: ScopeEditorProps) {
             row.model,
             row.id,
             locale,
-            recoveryFields(site[row.kind]?.[row.model] ?? {}),
+            recoveryFields(kindFields(site, row.kind, row.model) ?? {}),
           ])
         : "",
     [props.recoveryEnabled, row.kind, row.model, row.id, locale, site],
@@ -876,10 +891,19 @@ function ScopeEditor(props: ScopeEditorProps) {
     revision: rowFor(locale)?.revision ?? 0,
     path: rowFor(locale)?.path ?? null,
   };
+  const computed = useMemo(
+    () =>
+      computeFields(fields, { ...drafts?.shared?.content, ...drafts?.local?.content }) as Record<
+        string,
+        unknown
+      >,
+    [fields, drafts?.shared?.content, drafts?.local?.content],
+  );
   const title =
     props.pageName ||
-    text(local?.content.title) ||
-    text(drafts?.shared?.content.title) ||
+    text(local?.content[titleKey]) ||
+    text(drafts?.shared?.content[titleKey]) ||
+    text(computed[titleKey]) ||
     rowFor(locale)?.title ||
     t("Untitled {{model}}", { model: model.toLocaleLowerCase(uiLanguage) });
   const prefixed = site.prefixDefaultLocale || locale !== site.defaultLocale;
@@ -905,7 +929,7 @@ function ScopeEditor(props: ScopeEditorProps) {
   const blocked = loading || recovery.pending || conflict || differences.length > 0;
   const documentActions = [
     ...(dirty ? [{ label: t("Discard changes"), icon: Undo2Icon, run: discard }] : []),
-    ...(row.kind === "posts" && rowFor(locale)?.liveRevision
+    ...(row.kind !== "pages" && rowFor(locale)?.liveRevision
       ? [{ label: t("Unpublish {{language}}", { language }), icon: EyeOffIcon, run: unpublish }]
       : []),
   ];
@@ -997,6 +1021,16 @@ function ScopeEditor(props: ScopeEditorProps) {
   const renderField = (scope: ScopeKey, name: string) => {
     const field = fields[name];
     if (!field) return null;
+    if (field.type === "computed")
+      return (
+        <ComputedField
+          key={name}
+          name={name}
+          field={field}
+          fields={fields}
+          value={computed[name]}
+        />
+      );
     return (
       <StructuredField
         removals={removals}
@@ -1361,12 +1395,12 @@ function ScopeEditor(props: ScopeEditorProps) {
                 : undefined
             }
             loading={loading}
-            failure={props.previewPath ? null : tabFailure}
+            failure={previewPath ? null : tabFailure}
             language={language}
             publicUrl={
               hostPage ? model : publicUrl(site, locale, checkedPath(baseline.local?.path), origin)
             }
-            source={props.previewPath ? previewSource(props.previewPath, row.id, locale) : null}
+            source={previewPath ? previewSource(previewPath, row.id, locale) : null}
             snapshot={snapshot}
             fields={fields}
             linkTargets={props.linkTargets}

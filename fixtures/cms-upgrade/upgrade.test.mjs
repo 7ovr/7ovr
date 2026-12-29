@@ -213,6 +213,7 @@ for (const name of ["cms-stable", "cms-before-workspace"]) {
             "cms_media_transfers",
             "cms_library_migrations",
             "cms_image_fingerprints",
+            "cms_collections_migrations",
           ].includes(tablename),
       ),
       originalTables,
