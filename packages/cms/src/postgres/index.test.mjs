@@ -502,7 +502,10 @@ test(
       [gear],
     );
     assert.equal("price" in (await store.readDraft(shared(gear))).content, false);
+    await store.saveDraft(pl(gear), 2, { content: { name: "Koło zębate" }, path: null });
+    await store.publish(pl(gear), 3);
     await store.publish(shared(gear), 4);
+    assert.equal("price" in (await store.history(shared(gear)))[0].content, false);
     assert.equal((await store.readCollectionItem("products", gear, "pl")).price, 61);
     await store.restoreDraft(shared(gear), 5, 2);
     assert.equal("price" in (await store.readDraft(shared(gear))).content, false);
@@ -550,9 +553,9 @@ test(
     await store.saveDraft(home, 2, { content: { title: "Nowy start" }, path: "/" });
     await store.publish(home, 3);
 
-    await store.unpublish(pl(gear), 2);
+    await store.unpublish(pl(gear), 4);
     assert.deepEqual(await order(), [knob, planter]);
-    await store.publish(pl(gear), 3);
+    await store.publish(pl(gear), 5);
     await store.trashCollectionItem(knob);
     assert.deepEqual(await order(), [gear, planter]);
     assert.deepEqual(await store.listTrashedCollectionItems("products", "pl", 0), [

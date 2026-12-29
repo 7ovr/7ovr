@@ -212,7 +212,7 @@ export function CollectionTable({
   }, [collection?.columns.map(({ key }) => key).join("/"), kind, uiLanguage]);
   const headings = new Map(collection?.columns.map((column) => [columnId(column.key), column]));
   const heading = (id: string) => headings.get(id)?.label ?? t(label(id));
-  const moved = useRef<{ id: string; offset: number } | null>(null);
+  const moved = useRef<{ id: string; offset: number; target: number } | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const reorderable = Boolean(collection) && !search.trim() && !filtered && !list.sort;
   function move(id: string, offset: number) {
@@ -222,30 +222,37 @@ export function CollectionTable({
     const to = from + offset;
     if (from < 0 || to < 0 || to >= ids.length) return;
     [ids[from], ids[to]] = [ids[to]!, ids[from]!];
-    moved.current = { id, offset };
+    moved.current = { id, offset, target: to };
     collection.onReorder(ids, collection.order);
   }
   const order = collection?.order.join("/");
   useEffect(() => {
     const last = moved.current;
     if (busy || !last || !collection) return;
+    const position = collection.order.indexOf(last.id);
+    const done = position === last.target;
+    const page = Math.floor(position / list.pageSize) + 1;
+    if (done && page !== list.page) {
+      onChange({ ...list, page }, true);
+      return;
+    }
     moved.current = null;
     const buttons = Array.from(
       document.querySelectorAll<HTMLButtonElement>(`[data-order-item="${last.id}"]`),
     );
     const same = buttons.find((button) => button.dataset.orderOffset === String(last.offset));
     (same && !same.disabled ? same : buttons.find((button) => !button.disabled))?.focus();
-    const position = collection.order.indexOf(last.id);
     const title = data.find((item) => item.id === last.id)?.title;
-    if (position >= 0 && title)
-      setAnnouncement(
-        t("{{item}} is now {{position}} of {{total}}.", {
-          item: title,
-          position: position + 1,
-          total: collection.order.length,
-        }),
-      );
-  }, [busy, order]);
+    setAnnouncement(
+      done && title
+        ? t("{{item}} is now {{position}} of {{total}}.", {
+            item: title,
+            position: position + 1,
+            total: collection.order.length,
+          })
+        : "",
+    );
+  }, [busy, order, list.page]);
   const table = useReactTable({
     data: rows,
     columns,

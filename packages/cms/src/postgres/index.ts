@@ -452,9 +452,10 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       return (
         await pool.query<Scope & { title: string }>(
           `SELECT p.entry_id AS "entryId",nullif(p.scope,'') AS locale,
-          coalesce(${titleOf("d.content", 2)},nullif(d.path,''),e.model) AS title
+          coalesce(${titleOf("d.content", 2)},${titleOf("s.content", 2)},nullif(d.path,''),e.model) AS title
          FROM cms_pending_refreshes p JOIN cms_entries e ON e.id=p.entry_id
          LEFT JOIN cms_drafts d ON d.entry_id=p.entry_id AND d.scope=coalesce(nullif(p.scope,''),$1)
+         LEFT JOIN cms_drafts s ON s.entry_id=p.entry_id AND s.scope=''
          ORDER BY e.model,p.entry_id,p.scope`,
           [config.defaultLocale, rowLabels],
         )
@@ -683,16 +684,17 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
           JOIN cms_drafts d ON (d.entry_id,d.scope,d.live_revision)=(h.entry_id,h.scope,h.revision)
           WHERE lower(jsonb_path_query_array(h.content,'lax $.**.id')::text)::jsonb @> jsonb_build_array($1::text)
         )
-        SELECT e.id AS "entryId",coalesce(nullif(u.content->>'title',''),nullif(u.content->>'name',''),nullif(u.path,''),
-          (SELECT coalesce(nullif(d.content->>'title',''),nullif(d.path,'')) FROM cms_drafts d
-          WHERE d.entry_id=e.id AND d.scope=ANY($5::text[]) AND coalesce(nullif(d.content->>'title',''),nullif(d.path,'')) IS NOT NULL
+        SELECT e.id AS "entryId",coalesce(${titleOf("u.content", 7)},nullif(u.content->>'name',''),nullif(u.path,''),
+          (SELECT coalesce(${titleOf("d.content", 7)},nullif(d.path,'')) FROM cms_drafts d
+          WHERE d.entry_id=e.id AND (d.scope='' OR d.scope=ANY($5::text[]))
+            AND coalesce(${titleOf("d.content", 7)},nullif(d.path,'')) IS NOT NULL
           ORDER BY (d.scope=$6) DESC,d.scope LIMIT 1), e.model) AS title,
           u.scope,CASE WHEN e.deleted_at IS NOT NULL THEN 'trash' ELSE u.status END AS status
         FROM uses u JOIN cms_entries e ON e.id=u.entry_id
         WHERE ${configuredModel} AND (u.scope='' OR u.scope=ANY($5::text[]))
           AND lower(jsonb_path_query_array(u.content,'lax $.** ? (exists (@.alt)).id')::text)::jsonb @> jsonb_build_array($1::text)
         ORDER BY status,title,e.id,u.scope LIMIT 51`,
-        [id.toLowerCase(), ...models, config.locales, config.defaultLocale],
+        [id.toLowerCase(), ...models, config.locales, config.defaultLocale, rowLabels],
       );
       return { items: rows.slice(0, 50), more: rows.length > 50 };
     },
@@ -839,7 +841,7 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
           );
           if (review && (shared.rows[0]?.revision ?? null) !== review.sharedRevision)
             throw new Error("Shared fields changed. Review the publication again.");
-          validateLiveShared(fields, shared.rows[0]?.content ?? {});
+          validateLiveShared(fields, storedFields(fields, shared.rows[0]?.content ?? {}));
         } else if (review) {
           const { rows } = await client.query<{ scope: string }>(
             "SELECT scope FROM cms_drafts WHERE entry_id=$1 AND scope=ANY($2::text[]) AND live_revision IS NOT NULL",
@@ -863,7 +865,7 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
         }
         await client.query(
           "INSERT INTO cms_history(entry_id,scope,revision,content,path) VALUES ($1,$2,$3,$4,$5)",
-          [...key, revision, draft.content, draft.path],
+          [...key, revision, storedFields(fields, draft.content), draft.path],
         );
         await client.query(
           "UPDATE cms_drafts SET revision=$3, live_revision=$3, public_path=$4 WHERE entry_id=$1 AND scope=$2",

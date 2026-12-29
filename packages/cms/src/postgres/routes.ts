@@ -26,6 +26,7 @@ export function reconcileRoutes(pool: Pool, config: SiteConfig, apply = false) {
       LEFT JOIN cms_history s ON (s.entry_id,s.scope,s.revision)=(sd.entry_id,sd.scope,sd.live_revision)
       WHERE d.scope<>'' ORDER BY e.id,d.scope`);
     const changes = [];
+    const failures: string[] = [];
     const owners = new Map<string, string>();
     const identity = (path: string) => decodeURIComponent(path).toLowerCase().normalize("NFC");
     for (const row of rows) {
@@ -43,14 +44,19 @@ export function reconcileRoutes(pool: Pool, config: SiteConfig, apply = false) {
             owners.set(identity(next), row.entryId + "/" + row.locale);
           }
         } catch (error) {
-          throw new Error(
-            `${row.kind}.${row.model} ${row.entryId}/${row.locale}: ${(error as Error).message}. Update the configuration or correct and publish the entry before retrying.`,
+          failures.push(
+            `${row.kind}.${row.model} ${row.entryId}/${row.locale}: ${(error as Error).message}.`,
           );
         }
       }
       if (next !== row.previous)
         changes.push({ entryId: row.entryId, locale: row.locale, previous: row.previous, next });
     }
+    if (failures.length)
+      throw new Error(
+        failures.join("\n") +
+          " Update the configuration or correct and publish the entry before retrying.",
+      );
     const report = changes.map((change) => {
       const reusedBy = change.previous ? owners.get(identity(change.previous)) : undefined;
       return reusedBy && reusedBy !== change.entryId + "/" + change.locale

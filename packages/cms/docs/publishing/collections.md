@@ -4,7 +4,7 @@ Use `collections` for lists that editors manage and the site renders itself, suc
 
 ## Define a Collection
 
-Add `collections` to your `createCms` configuration. Each key names one collection and becomes its own section in the editor beside Pages and Posts. Names use letters, digits, `-` and `_`. `pages` and `posts` are reserved.
+Add `collections` to your `createCms` configuration. Each key names one collection and becomes its own section in the editor beside Pages and Posts. Names start with a letter and use letters, digits, `-` and `_`. `pages` and `posts` are reserved.
 
 ```ts
 collections: {
@@ -54,7 +54,7 @@ A `computed` field derives its value from other top-level fields of the same ite
 | `product`    | Numeric operands                                         | A number once every operand has a value.                          |
 | `concat`     | `text`, `number`, `date`, `select` or `url`, or computed | The non-empty values joined with `separator`, a space by default. |
 
-Numeric results are rounded to ten decimal places, so `0.1 + 0.2` reads `0.3`, and a result beyond the number range stays at the largest number. `concat` joins the stored value of a `select`, not its label. A computed field can use another computed field, but not itself. Computed fields are available in collections only.
+Numeric results are rounded to ten decimal places, so `0.1 + 0.2` reads `0.3`, and each step of a calculation that passes the number range stays at the largest number. `concat` joins the stored value of a `select`, not its label. A computed field can use another computed field, but not itself. Computed fields are available in collections only.
 
 The editor shows a computed field with the language fields when any operand is localized, and with the shared fields otherwise.
 
@@ -64,7 +64,7 @@ The CMS never stores or accepts a computed value. A save that includes one is re
 
 Editors open the collection, choose **Create Product**, fill in the fields and use **Save**, **Publish shared fields** and **Publish** exactly as on a page. Each language is published on its own and **Unpublish** takes one language offline. **Delete** moves an item to **Trash**, where it can be restored.
 
-The arrows in the **Order** column move an item up or down. The order applies to every language and takes effect on the site at once. Clear the search, status filter and sorting to reorder. When another editor changed the order in the meantime, the move is refused and the list reloads. A restored item returns to the end of the order.
+The arrows in the **Order** column move an item up or down. The order applies to every language and takes effect on the site at once. Clear the search, status filter and sorting to reorder. When another editor changed the order in the meantime, the move is refused and the list reloads. A restored item returns to the end of the order. The arrows work for collections of up to 10,000 items.
 
 With `<Admin basePath="/admin" />`, add `src/app/admin/collections/page.tsx` with the same one-line export as [the pages and posts routes](../routing/next-integration.md#give-each-collection-its-own-url). Every collection opens at `/admin/collections?collection=<name>`.
 

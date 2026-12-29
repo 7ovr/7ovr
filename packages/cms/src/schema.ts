@@ -302,10 +302,13 @@ function computedNumber(value: number) {
   return Number(value.toFixed(10));
 }
 
-export function computeFields<V extends Record<string, unknown>>(fields: Fields, values: V): V {
+export function computeFields(
+  fields: Fields,
+  values: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
   const result: Record<string, unknown> = { ...values };
   const names = Object.keys(fields).filter((key) => fields[key]!.type === "computed");
-  if (!names.length) return values;
+  if (!names.length) return result;
   for (const name of names) delete result[name];
   const active = new Set<string>();
   function operand(name: string): unknown {
@@ -352,7 +355,7 @@ export function computeFields<V extends Record<string, unknown>>(fields: Fields,
     return value;
   }
   for (const name of names) operand(name);
-  return result as V;
+  return result;
 }
 
 function validateDefinitions(

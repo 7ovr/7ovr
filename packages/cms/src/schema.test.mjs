@@ -403,7 +403,7 @@ test("computed values are derived from stored fields and never accepted as input
   assert.equal(computeFields(fields, { discount: 1e308, setup: -1e308 }).net, -Number.MAX_VALUE);
   const empty = computeFields(fields, {});
   assert.deepEqual(empty, { price: 0, net: 0, caption: "0" });
-  assert.equal(computeFields({ title: { type: "text" } }, empty), empty);
+  assert.deepEqual(computeFields({ title: { type: "text" } }, empty), empty);
   for (const scope of ["shared", "localized"])
     assert.throws(
       () => validateContent(fields, scope, { price: 61 }, "draft"),

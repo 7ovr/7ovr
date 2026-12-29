@@ -725,7 +725,7 @@ function Workspace({
                   ...collectionLabels(site, section, translations, t),
                   columns: (definition.columns ?? []).map((key) => {
                     const field = definition.fields[key]!;
-                    const name = field.label ?? fieldLabel(key);
+                    const name = field.label ?? t(fieldLabel(key));
                     return {
                       key,
                       field:

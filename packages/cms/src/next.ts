@@ -222,8 +222,10 @@ export function createCms<const C extends SiteConfig>(
       return content as PageContent<C, M>;
     },
   );
-  const collectionRows = publicRead("collection", (name: string, locale: string) =>
-    store().publishedItemRows(name, locale),
+  const collectionRows = cache(
+    publicRead("collection", (name: string, locale: string) =>
+      store().publishedItemRows(name, locale),
+    ),
   );
   const collectionItems = cache(async (name: string, locale: string) => {
     if (!Object.hasOwn(config.collections ?? {}, name))
@@ -273,6 +275,7 @@ export function createCms<const C extends SiteConfig>(
       id: string,
       locale: string,
     ): Promise<CollectionItem<C, N> | null> {
+      if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return null;
       return (await collectionItem(name, id.toLowerCase(), locale)) as CollectionItem<C, N> | null;
     },
     proxy: createPublicationProxy({ site: config, matchPath: (path) => store().matchPath(path) }),
@@ -330,7 +333,10 @@ export function createCms<const C extends SiteConfig>(
         const snapshot = await (
           await editor()
         ).readPreviewDocument(request, { entryId, locale }, true);
-        if (snapshot) return { ...snapshot, entryId, locale };
+        if (snapshot) {
+          const { kind, ...document } = snapshot;
+          if (kind !== "collections") return { ...document, kind, entryId, locale };
+        }
       } catch (error) {
         if (!(error instanceof EditorAccessError)) throw error;
       }

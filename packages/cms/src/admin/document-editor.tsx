@@ -99,6 +99,7 @@ import {
   computeFields,
   computedLocalized,
   kindFields,
+  storedFields,
   type Fields,
   type SiteConfig,
 } from "@/schema";
@@ -559,7 +560,10 @@ function ScopeEditor(props: ScopeEditorProps) {
     const [first = ""] = name.split(".", 1);
     const field = fields[Object.hasOwn(fields, name) ? name : first];
     if (name !== "path" && field && tabOf(name) === "content")
-      props.selectSection(field.localized ? "local" : "shared", field.section ?? "General");
+      props.selectSection(
+        computedLocalized(fields, Object.hasOwn(fields, name) ? name : first) ? "local" : "shared",
+        field.section ?? "General",
+      );
     if (name === "path" && view === "seo" && row.kind === "posts") {
       setPendingPath(drafts?.local?.path ?? "");
       setPathDialogOpen(true);
@@ -876,6 +880,7 @@ function ScopeEditor(props: ScopeEditorProps) {
           });
           const restored = normalized({
             ...item,
+            content: storedFields(fields, item.content),
             path: row.kind === "pages" ? (baseline[historyScope]?.path ?? null) : item.path,
             revision,
           });
