@@ -2,7 +2,9 @@
 
 Use a same-origin POST with `application/json` or `application/x-www-form-urlencoded`. The body limit is 32 KiB. File uploads and multipart bodies are unsupported.
 
-Text, email, telephone (`tel`) and textarea fields accept strings. The server trims surrounding whitespace and rejects undeclared fields. Default lengths are 250 characters for text and telephone, 254 for email and 5,000 for textarea. Set `maxLength` to customize the limit up to 10,000. Email stays capped at 254. The inbox displays values as plain text.
+Text, email, telephone (`tel`), web address (`url`) and textarea fields accept strings. The server trims surrounding whitespace and rejects undeclared fields. Default lengths are 250 characters for text and telephone, 254 for email, 2,048 for web addresses and 5,000 for textarea. Set `maxLength` to customize the limit up to 10,000. Email stays capped at 254. The inbox displays values as plain text, except for web addresses.
+
+A `url` field accepts one `http` or `https` address, such as a link to a shared file. A missing protocol becomes `https`. Other protocols, embedded credentials and hosts without a dot return `invalid`. The inbox shows the full address as a link that opens in a new tab. Visitors choose the destination, so treat it like a link in an email from a stranger. Changing an existing text field to `url` also makes its valid saved addresses clickable.
 
 ## Show Errors Beside the Fields
 

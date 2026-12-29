@@ -2,6 +2,7 @@ import { readBody } from "@7ovr/core/security";
 import { z } from "zod";
 import type { Form, FieldError } from "@/forms";
 import type { Answer } from "@/contract";
+import { webLink } from "@/link";
 
 export class InvalidInput extends Error {
   constructor(
@@ -41,6 +42,7 @@ export async function readInput(request: Request) {
   return { values: input, encoded: true };
 }
 
+const defaultLengths = { text: 250, tel: 250, email: 254, url: 2048, textarea: 5000 };
 const email = z.email();
 export function parseAnswers(
   form: Form,
@@ -65,8 +67,7 @@ export function parseAnswers(
         invalid[name] = field.required ? "consent_required" : "invalid";
       continue;
     }
-    const limit =
-      field.maxLength ?? (field.type === "textarea" ? 5000 : field.type === "email" ? 254 : 250);
+    const limit = field.maxLength ?? defaultLengths[field.type];
     if (
       typeof value !== "string" ||
       /[\ud800-\udfff]/u.test(value) ||
@@ -76,8 +77,10 @@ export function parseAnswers(
       invalid[name] = "invalid";
       continue;
     }
-    const normalized = value.trim();
-    if (normalized.length > limit || (field.type === "email" && normalized.length > 254))
+    const text = value.trim();
+    const normalized = field.type === "url" && text.length <= limit ? webLink(text) : text;
+    if (normalized === undefined) invalid[name] = "invalid";
+    else if (normalized.length > limit || (field.type === "email" && normalized.length > 254))
       invalid[name] = "too_long";
     else if (field.type === "email" && !email.safeParse(normalized).success)
       invalid[name] = "invalid_email";

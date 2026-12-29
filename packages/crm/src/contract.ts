@@ -131,6 +131,7 @@ export const summary = z.object({
 export const detail = summary.extend({
   answers: z.array(answer),
   phoneFields: z.array(z.string()).optional(),
+  linkFields: z.array(z.string()).optional(),
   messageField: z.string().nullable().optional(),
 });
 export type Detail = z.infer<typeof detail>;

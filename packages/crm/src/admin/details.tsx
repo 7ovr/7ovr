@@ -4,6 +4,7 @@ import {
   ArchiveIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
+  ArrowUpRightIcon,
   CheckIcon,
   CopyIcon,
   InboxIcon,
@@ -11,6 +12,7 @@ import {
 import { Badge } from "@7ovr/ui/badge";
 import { Button } from "@7ovr/ui/button";
 import { type Detail } from "@/contract";
+import { webLink } from "@/link";
 import { answersOf, type Contact } from "@/admin/client";
 import { EnquiryMenu, ReplyLink, type Act, type ContactTarget } from "@/admin/enquiry-actions";
 import {
@@ -23,7 +25,7 @@ import {
 } from "@/admin/presentation";
 import { Group, StatusPanel } from "@/admin/status-panel";
 
-function Copyable({ value, label }: { value: string; label: string }) {
+function Copyable({ value, label, href }: { value: string; label: string; href?: string }) {
   const t = useCopy();
   const [result, setResult] = useState<{ copied: boolean }>();
   useEffect(() => {
@@ -42,7 +44,23 @@ function Copyable({ value, label }: { value: string; label: string }) {
   return (
     <span className="inline-flex max-w-full flex-wrap items-center gap-x-1">
       <span className="inline-flex max-w-full items-center gap-1">
-        <bdi className="min-w-0 wrap-anywhere">{value}</bdi>
+        {href ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            className="min-w-0 rounded-sm underline underline-offset-4 wrap-anywhere"
+          >
+            <bdi>{value}</bdi>
+            <ArrowUpRightIcon aria-hidden="true" className="ml-0.5 inline size-3.5" />
+            <span className="sr-only">
+              {" "}
+              {t("(opens in a new tab)", "(otwiera się w nowej karcie)")}
+            </span>
+          </a>
+        ) : (
+          <bdi className="min-w-0 wrap-anywhere">{value}</bdi>
+        )}
         <Button
           size="icon-xs"
           variant="ghost"
@@ -72,6 +90,10 @@ function CopyableEmail({ value }: { value: string }) {
 
 function CopyablePhone({ value }: { value: string }) {
   return <Copyable value={value} label={useCopy()("Copy phone", "Kopiuj telefon")} />;
+}
+
+function CopyableLink({ href }: { href: string }) {
+  return <Copyable value={href} href={href} label={useCopy()("Copy link", "Kopiuj link")} />;
 }
 
 export function ContactSidebar({ contact }: { contact: Contact }) {
@@ -137,7 +159,7 @@ type AnswerValue = Detail["answers"][number];
 const isLong = ({ value }: AnswerValue) =>
   typeof value === "string" && (value.length > 60 || value.trim().includes("\n"));
 
-function Answer({ answer: { value }, phone }: { answer: AnswerValue; phone: boolean }) {
+function Answer({ item, answer: { name, value } }: { item: Detail; answer: AnswerValue }) {
   const t = useCopy();
   if (typeof value !== "string")
     return (
@@ -149,7 +171,9 @@ function Answer({ answer: { value }, phone }: { answer: AnswerValue; phone: bool
     return (
       <span className="font-normal text-muted-foreground">{t("No answer", "Brak odpowiedzi")}</span>
     );
-  return phone ? <CopyablePhone value={value} /> : <bdi>{value}</bdi>;
+  if (item.phoneFields?.includes(name)) return <CopyablePhone value={value} />;
+  const href = item.linkFields?.includes(name) ? webLink(value) : undefined;
+  return href ? <CopyableLink href={href} /> : <bdi>{value}</bdi>;
 }
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -183,7 +207,6 @@ export function Submission({
   const { message, rest } = answersOf(item, title);
   const body = message ? rest.filter(isLong) : rest;
   const facts = rest.filter((answer) => !body.includes(answer));
-  const isPhone = ({ name }: AnswerValue) => !!item.phoneFields?.includes(name);
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (
@@ -281,7 +304,7 @@ export function Submission({
                 <div key={answer.name} className="flex flex-col gap-1">
                   <dt className="wrap-anywhere text-muted-foreground">{answer.label}</dt>
                   <dd className="text-base leading-7 whitespace-pre-wrap wrap-anywhere">
-                    <Answer answer={answer} phone={isPhone(answer)} />
+                    <Answer item={item} answer={answer} />
                   </dd>
                 </div>
               ))}
@@ -296,7 +319,7 @@ export function Submission({
               </Fact>
               {facts.map((answer) => (
                 <Fact key={answer.name} label={answer.label}>
-                  <Answer answer={answer} phone={isPhone(answer)} />
+                  <Answer item={item} answer={answer} />
                 </Fact>
               ))}
               <Fact label={t("Form", "Formularz")}>{item.label}</Fact>
