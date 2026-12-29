@@ -167,6 +167,7 @@ export function CollectionTable({
   const [unpublishing, setUnpublishing] = useState<{ row: DocumentItem; code: string } | null>(
     null,
   );
+  const showPublication = kind !== "pages" && !collection?.columns.length;
   const target = unpublishing?.row.liveTranslations.find(({ code }) => code === unpublishing.code);
   const search = list.q;
   const filtered = list.translation !== "all";
@@ -195,7 +196,7 @@ export function CollectionTable({
   );
   const columns = useMemo<ColumnDef<DocumentItem>[]>(() => {
     if (!collection) return kind === "pages" ? pageColumns : postColumns;
-    const [title, ...rest] = postColumns;
+    const [title, ...rest] = collection.columns.length ? pageColumns : postColumns;
     return [
       title!,
       ...collection.columns.map(({ key, field }): ColumnDef<DocumentItem> => ({
@@ -346,11 +347,14 @@ export function CollectionTable({
           <colgroup>
             <col />
             {kind === "pages" && <col className="w-1/4" />}
-            {collection?.columns.map(({ key }) => (
-              <col key={key} className="w-[11%]" />
+            {collection?.columns.map(({ key, field }) => (
+              <col
+                key={key}
+                className={numeric(field) || field.type === "checkbox" ? "w-[10%]" : "w-[13%]"}
+              />
             ))}
-            <col className={collection ? "w-[17%]" : "w-1/5"} />
-            {kind !== "pages" && <col className={collection ? "w-[14%]" : "w-1/4"} />}
+            <col className={collection ? "w-36" : "w-1/5"} />
+            {showPublication && <col className="w-1/4" />}
             {collection && <col className="w-24" />}
             <col className="w-20" />
           </colgroup>
@@ -378,7 +382,10 @@ export function CollectionTable({
                   <TableCell mobileLabel={t("Title")} className="whitespace-normal">
                     <Button
                       variant="link"
-                      className="h-auto max-w-full justify-start border-x-0 px-0 text-left font-medium wrap-anywhere whitespace-normal max-md:text-pretty text-foreground hover:no-underline"
+                      className={cn(
+                        "h-auto max-w-full justify-start border-x-0 px-0 text-left font-medium wrap-anywhere whitespace-normal max-md:text-pretty text-foreground hover:no-underline",
+                        collection && "@min-[47rem]/document-list:min-w-36",
+                      )}
                       onClick={(event) => {
                         event.stopPropagation();
                         onOpen(row.id);
@@ -441,10 +448,22 @@ export function CollectionTable({
                             <CheckIcon aria-hidden="true" className="inline size-4" />
                             <span className="sr-only">{t("Yes")}</span>
                           </>
-                        ) : text && field.type !== "checkbox" ? (
-                          text
                         ) : (
-                          <span className="text-muted-foreground">-</span>
+                          <span
+                            className={cn(
+                              numeric(field)
+                                ? "@min-[47rem]/document-list:mr-6"
+                                : field.type !== "checkbox" &&
+                                    "@min-[47rem]/document-list:inline-block @min-[47rem]/document-list:min-w-28",
+                              (!text || field.type === "checkbox") && "text-muted-foreground",
+                            )}
+                          >
+                            {!collection.values
+                              ? "…"
+                              : field.type === "checkbox"
+                                ? "-"
+                                : text || "-"}
+                          </span>
                         )}
                       </TableCell>
                     );
@@ -452,11 +471,11 @@ export function CollectionTable({
                   <TableCell mobileLabel={t("Languages")}>
                     <LanguageStatus languages={row.languages} shared={row.shared} />
                   </TableCell>
-                  {kind !== "pages" && (
+                  {showPublication && (
                     <TableCell mobileLabel={t("Publication")} className="text-right">
                       <StatusBadge
                         status={row.publicationStatus}
-                        className="@min-[47rem]/document-list:mr-6"
+                        className="@min-[47rem]/document-list:mr-6 @min-[47rem]/document-list:whitespace-nowrap"
                       >
                         {row.publication}
                       </StatusBadge>
