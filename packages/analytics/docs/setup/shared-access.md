@@ -38,7 +38,7 @@ Pass the same verified pool from `connect()` in `@7ovr/core/postgres` to every f
 
 ## Share Admin Preferences
 
-Wrap the admin routes in `<AdminPreferences namespace="cms" defaultLanguage="pl" documentLanguage fallback="Studio">{children}</AdminPreferences>` from `@7ovr/ui/provider`. Use a UI release that exports `AdminPreferences` across all three products. Choose `namespace="crm"` when the inbox owns the preferences. Signing in through another product alone leaves Analytics on its own language and theme keys.
+Wrap the admin routes in `<AdminPreferences namespace="cms" defaultLanguage="pl" documentLanguage fallback="Studio">{children}</AdminPreferences>` from `@7ovr/ui/provider`. Use a UI release that exports `AdminPreferences` across all three products. Choose `namespace="crm"` when the inbox owns the preferences. Signing in through another product alone leaves Analytics on its own language and theme keys. To move between products without a page reload, see [Switch Panels Without a Reload](https://unpkg.com/@7ovr/ui/dist/docs/preferences/language-and-theme.html#switch-panels-without-a-reload).
 
 ## Share the Sidebar
 

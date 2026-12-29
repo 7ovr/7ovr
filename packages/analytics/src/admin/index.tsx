@@ -1,5 +1,7 @@
 "use client";
-import { SessionBoundary, useSessionSignal } from "@7ovr/ui/session-boundary";
+import { SessionBoundary, useSessionSignal, useSessionVeil } from "@7ovr/ui/session-boundary";
+import { usePanelPaths, usePanelStart } from "@7ovr/ui/panel-router";
+import { WorkspaceSkeleton } from "@7ovr/ui/workspace-skeleton";
 import { notifySignOut } from "@7ovr/ui/cms-session";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -108,6 +110,9 @@ function Dashboard({
   const [loaded, setLoaded] = useState<View>();
   const [data, setData] = useState<Report>();
   const sessionSignal = useSessionSignal();
+  const veiled = useSessionVeil();
+  const switching = !!usePanelStart();
+  const here = usePanelPaths(basePath, ["analytics"]);
   const [expired, setExpired] = useState(false);
   const [failure, setFailure] = useState<"password" | "session">();
   const [login, setLogin] = useState(false);
@@ -198,9 +203,9 @@ function Dashboard({
     // History changes to local sorting and pagination need no new report.
     await load(readLocation(new URL(window.location.href)), true, signal);
   }
-  const latest = useRef({ run, restore });
+  const latest = useRef({ run, restore, here });
   useEffect(() => {
-    latest.current = { run, restore };
+    latest.current = { run, restore, here };
   });
   useEffect(() => {
     let mounted = true;
@@ -208,7 +213,7 @@ function Dashboard({
       if (mounted) void latest.current.run(latest.current.restore);
     });
     function onPop() {
-      void latest.current.run(latest.current.restore, true);
+      if (latest.current.here()) void latest.current.run(latest.current.restore, true);
     }
     window.addEventListener("popstate", onPop);
     return () => {
@@ -221,7 +226,7 @@ function Dashboard({
   }, []);
 
   const title = t("Analytics", "Statystyki");
-  useWorkspaceTitle(login ? t("Sign in", "Zaloguj się") : data ? title : null, brand);
+  useWorkspaceTitle(login ? t("Sign in", "Zaloguj się") : data || switching ? title : null, brand);
   if (login)
     return (
       <SignIn
@@ -252,7 +257,7 @@ function Dashboard({
         }
       />
     );
-  if (!data)
+  if (!data && (error || !switching))
     return (
       <WorkspaceStatus
         brand={brand}
@@ -264,6 +269,38 @@ function Dashboard({
         onRetry={() => void run(restore)}
       />
     );
+  const sidebar = (
+    <>
+      <WorkspaceBrand brand={brand} />
+      {navigation}
+      <AnalyticsLink current {...(basePath && { basePath })} />
+    </>
+  );
+  const account = (
+    <AccountMenu
+      cmsSession={mode === "cms"}
+      changeInterfaceLanguage={changeInterfaceLanguage}
+      busy={busy}
+      onSignOut={() =>
+        void run(async () => {
+          await signOut(mode);
+          navigate(initial, true);
+          notifySignOut(mode);
+          setData(undefined);
+          setLogin(true);
+        })
+      }
+    />
+  );
+  if (!data || veiled)
+    return (
+      <WorkspaceRoot loading={!data} sidebar={sidebar}>
+        <WorkspacePane ref={pane} tabIndex={-1} aria-busy aria-label={title}>
+          <WorkspaceHeader>{account}</WorkspaceHeader>
+          <WorkspaceSkeleton />
+        </WorkspacePane>
+      </WorkspaceRoot>
+    );
   const change = (next: View) => void run((signal) => load(next, false, signal));
   const previous = data.comparison?.status === "available" ? data.comparison : undefined;
   const inProgress = data.range.to === data.today;
@@ -273,32 +310,9 @@ function Dashboard({
   const budget = formatBytes(data.storage.budgetBytes, lang);
   const allocated = formatBytes(data.storage.allocatedBytes, lang);
   return (
-    <WorkspaceRoot
-      sidebar={
-        <>
-          <WorkspaceBrand brand={brand} />
-          {navigation}
-          <AnalyticsLink current {...(basePath && { basePath })} />
-        </>
-      }
-    >
+    <WorkspaceRoot sidebar={sidebar}>
       <WorkspacePane ref={pane} tabIndex={-1} aria-busy={busy} aria-label={title}>
-        <WorkspaceHeader>
-          <AccountMenu
-            cmsSession={mode === "cms"}
-            changeInterfaceLanguage={changeInterfaceLanguage}
-            busy={busy}
-            onSignOut={() =>
-              void run(async () => {
-                await signOut(mode);
-                navigate(initial, true);
-                notifySignOut(mode);
-                setData(undefined);
-                setLogin(true);
-              })
-            }
-          />
-        </WorkspaceHeader>
+        <WorkspaceHeader>{account}</WorkspaceHeader>
         {error && (
           <WorkspaceError
             message={error}

@@ -1,8 +1,10 @@
 @import "../../../ui/src/styles.css";
 
 @source "./";
+@source "../../../analytics/src/admin";
+@source "../../../cms/src/admin";
 
-.ovr-workspace:has(> [aria-busy="true"]) :is(button:disabled, a[aria-disabled="true"]) {
+.crm-workspace:has(> [aria-busy="true"]) :is(button:disabled, a[aria-disabled="true"]) {
   transition:
     opacity 0s 700ms,
     background-color 100ms,

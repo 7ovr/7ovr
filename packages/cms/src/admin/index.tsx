@@ -1,5 +1,12 @@
 "use client";
-import { SessionBoundary, useSessionSignal, useSessionExpiry } from "@7ovr/ui/session-boundary";
+import {
+  SessionBoundary,
+  useSessionExpiry,
+  useSessionSignal,
+  useSessionVeil,
+} from "@7ovr/ui/session-boundary";
+import { useLeaveGuard, usePanelPaths, usePanelRouter, usePanelStart } from "@7ovr/ui/panel-router";
+import { WorkspaceSkeleton } from "@7ovr/ui/workspace-skeleton";
 import { clearRecovery, notifySignOut, recoverySlot } from "@7ovr/ui/cms-session";
 import { responses } from "@/admin/responses";
 import { TableToolbarActions } from "@7ovr/ui/table-toolbar";
@@ -151,6 +158,10 @@ function Workspace({
   changeInterfaceLanguage,
 }: AdminProps & { changeInterfaceLanguage: (value: AdminLanguage) => void }) {
   const signal = useSessionSignal();
+  const veiled = useSessionVeil();
+  const start = usePanelStart();
+  const memory = usePanelRouter()?.memory;
+  const here = usePanelPaths(basePath, ["pages", "posts", "collections"]);
   useSearchPrivacy(searchInUrl);
   const { t, uiLanguage } = useAdminLanguage();
   const translations = fieldTranslations?.[uiLanguage];
@@ -194,7 +205,14 @@ function Workspace({
       ...Object.keys(site.collections ?? {}),
     ];
   }
-  useWorkspaceTitle(login ? t("Sign in") : catalog ? sectionLabel(section) : null, brand);
+  const known = catalog?.site ?? (memory?.current.get("cms") as Catalog["site"] | undefined);
+  const wanted = !catalog && start ? readCollection(start, basePath) : section;
+  const shownSections: readonly string[] = known ? sections(known) : kinds;
+  const shownSection = shownSections.find((key) => key === wanted) ?? shownSections[0] ?? "pages";
+  useWorkspaceTitle(
+    login ? t("Sign in") : catalog || start ? sectionLabel(shownSection, known) : null,
+    brand,
+  );
 
   function restoreLocation(data: Catalog) {
     const url = new URL(window.location.href);
@@ -310,6 +328,7 @@ function Workspace({
   useEffect(() => {
     if (!catalog) return;
     function onPop() {
+      if (!here()) return;
       const next = historyPosition();
       const delta = next - position.current;
       if (!delta && !replay.current) return;
@@ -335,7 +354,7 @@ function Workspace({
     }
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [catalog, dirty, busy, entryId, locale]);
+  }, [catalog, dirty, busy, entryId, locale, here]);
 
   useEffect(() => {
     if (catalog && !entryId) clearRecovery();
@@ -366,6 +385,7 @@ function Workspace({
     });
     signal?.throwIfAborted();
     if (!data.draftRecovery) clearRecovery();
+    memory?.current.set("cms", data.site);
     setCatalog(data);
     if (restoreRoute) restoreLocation(data);
     return data;
@@ -387,6 +407,27 @@ function Workspace({
     if (dirty) setLeaving(() => action);
     else action();
   }
+  function holdPop(event: PopStateEvent) {
+    const delta = historyPosition() - position.current;
+    if (here() || !delta || replay.current || !(dirty || busy)) return;
+    event.stopImmediatePropagation();
+    window.history.go(-delta);
+    if (!busy)
+      setLeaving(() => () => {
+        replay.current = true;
+        setDirty(false);
+        clearRecovery();
+        window.history.go(delta);
+      });
+  }
+  useLeaveGuard((leave) => {
+    if (!dirty) return leave();
+    guard(() => {
+      setDirty(false);
+      clearRecovery();
+      leave();
+    });
+  }, holdPop);
   function openCollection(next: string) {
     if (next === section && !entryId) return;
     guard(() => {
@@ -608,7 +649,7 @@ function Workspace({
     />
   );
   if (login && (!catalog || !entry)) return signIn;
-  if (!catalog || !listing)
+  if ((!catalog || !listing) && (error || !start))
     return (
       <WorkspaceStatus
         className="cms-root"
@@ -619,36 +660,62 @@ function Workspace({
       />
     );
 
+  const sidebar = (
+    <>
+      <WorkspaceBrand brand={brand} />
+      <WorkspaceNavigation
+        label={t("Collections")}
+        current={shownSection}
+        busy={busy}
+        onSelect={catalog ? openCollection : () => {}}
+        groups={shownSections.map((k) => ({
+          key: k,
+          label: sectionLabel(k, known),
+          icon: k === "pages" || k === "posts" ? kindIcons[k] : ListIcon,
+          href: routeUrl(k, null, locale).href,
+        }))}
+      />
+      {navigation}
+    </>
+  );
+  const account = (
+    <AccountMenu
+      cmsSession
+      changeInterfaceLanguage={changeInterfaceLanguage}
+      busy={busy || !catalog}
+      onSignOut={() =>
+        guard(
+          () =>
+            void run(async () => {
+              await post(responses.signedOut, {}, "/api/cms/auth/sign-out");
+              changeList(defaultList, true);
+              setCatalog(null);
+              setLogin(true);
+              navigate(section, null, locale, "content", true);
+              setDirty(false);
+              notifySignOut("cms");
+            }),
+        )
+      }
+    />
+  );
+  if (!catalog || !listing || veiled)
+    return (
+      <WorkspaceRoot loading={!catalog} className="cms-root cms-workspace" sidebar={sidebar}>
+        <WorkspacePane ref={content} aria-busy aria-label={sectionLabel(shownSection, known)}>
+          <WorkspaceHeader>{account}</WorkspaceHeader>
+          <WorkspaceSkeleton />
+        </WorkspacePane>
+      </WorkspaceRoot>
+    );
+
   const site = catalog.site;
   const postModels = Object.keys(site.posts ?? {});
   const [firstModel] = postModels;
   return (
     <>
       {login && signIn}
-      <WorkspaceRoot
-        hidden={login}
-        className="cms-root cms-workspace"
-        sidebar={
-          !login && (
-            <>
-              <WorkspaceBrand brand={brand} />
-              <WorkspaceNavigation
-                label={t("Collections")}
-                current={section}
-                busy={busy}
-                onSelect={openCollection}
-                groups={sections(site).map((k) => ({
-                  key: k,
-                  label: sectionLabel(k),
-                  icon: k === "pages" || k === "posts" ? kindIcons[k] : ListIcon,
-                  href: routeUrl(k, null, locale).href,
-                }))}
-              />
-              {navigation}
-            </>
-          )
-        }
-      >
+      <WorkspaceRoot hidden={login} className="cms-root cms-workspace" sidebar={!login && sidebar}>
         <WorkspacePane ref={content} aria-label={sectionLabel(section)}>
           <WorkspaceHeader>
             {entry && (
@@ -659,27 +726,7 @@ function Workspace({
                 current={listing.selected!.text}
               />
             )}
-            {!login && (
-              <AccountMenu
-                cmsSession
-                changeInterfaceLanguage={changeInterfaceLanguage}
-                busy={busy}
-                onSignOut={() =>
-                  guard(
-                    () =>
-                      void run(async () => {
-                        await post(responses.signedOut, {}, "/api/cms/auth/sign-out");
-                        changeList(defaultList, true);
-                        setCatalog(null);
-                        setLogin(true);
-                        navigate(section, null, locale, "content", true);
-                        setDirty(false);
-                        notifySignOut("cms");
-                      }),
-                  )
-                }
-              />
-            )}
+            {!login && account}
           </WorkspaceHeader>
           {catalog.pendingRefreshes?.length > 0 && (
             <WarningAlert

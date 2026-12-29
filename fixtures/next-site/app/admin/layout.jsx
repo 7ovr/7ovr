@@ -1,4 +1,6 @@
+import "@7ovr/cms/admin.css";
 import { Html } from "../../html";
+import { Preferences } from "./preferences";
 export const viewport = {
   viewportFit: "cover",
   interactiveWidget: "resizes-content",
@@ -13,5 +15,9 @@ export const metadata = {
   robots: { index: false, follow: false },
 };
 export default function AdminLayout({ children }) {
-  return <Html lang="en">{children}</Html>;
+  return (
+    <Html lang="en">
+      <Preferences>{children}</Preferences>
+    </Html>
+  );
 }

@@ -44,12 +44,14 @@ function useMobile() {
 export function WorkspaceRoot({
   className,
   sidebar,
+  loading = false,
   children,
   ...props
 }: ComponentProps<"main"> & {
   sidebar?: ReactNode;
+  loading?: boolean;
 }) {
-  useSessionActive(!props.hidden);
+  useSessionActive(!props.hidden && !loading);
   const mobile = useMobile();
   return (
     <AdminRoot

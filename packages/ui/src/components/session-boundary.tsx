@@ -2,6 +2,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -13,6 +14,7 @@ import { AlertDialog, AlertDialogPortal } from "@/components/alert-dialog";
 import { Brand, type AdminBrand } from "@/components/brand";
 import { Button } from "@/components/button";
 import { clearRecovery, hasSignOutStorage, onSignOut } from "@/components/cms-session";
+import { usePanelRouter } from "@/components/panel-router";
 import { SessionMask, useAdminUI, type AdminNamespace } from "@/components/provider";
 import { Spinner } from "@/components/spinner";
 import { StatePanel } from "@/components/state-panel";
@@ -31,6 +33,8 @@ export function useSessionExpiry(handler: (() => void) | undefined) {
 
 const SessionSignal = createContext<AbortSignal | undefined>(undefined);
 const SessionActive = createContext<((active: boolean) => void) | undefined>(undefined);
+const SessionVeil = createContext(false);
+export const useSessionVeil = () => useContext(SessionVeil);
 export const useSessionSignal = () => useContext(SessionSignal);
 
 export function useSessionActive(active: boolean) {
@@ -51,10 +55,17 @@ export function SessionBoundary({
   children: ReactNode;
 }) {
   const pl = useAdminUI().lang === "pl";
-  const [session, setSession] = useState(() => ({ id: 0, controller: new AbortController() }));
+  const panels = usePanelRouter();
+  const confirmed = panels?.confirmed;
+  const memory = panels?.memory;
+  const [session, setSession] = useState(() => ({
+    id: 0,
+    controller: new AbortController(),
+    veiled: !!confirmed?.current,
+  }));
   const expiry = useRef<(() => void) | undefined>(undefined);
   const [signedIn, setSignedIn] = useState(false);
-  const [check, setCheck] = useState<"idle" | "pending" | "failed">("idle");
+  const [check, setCheck] = useState<"idle" | "quiet" | "pending" | "failed">("idle");
   const [returning, setReturning] = useState(false);
   const checkDialog = useRef<HTMLDivElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
@@ -74,13 +85,16 @@ export function SessionBoundary({
     let active = true;
     let pending: AbortController | undefined;
     let previous: string | undefined;
+    let quiet = session.veiled;
     const reset = () => {
       if (!active || session.controller.signal.aborted) return;
       session.controller.abort();
       pending?.abort();
       setCheck("idle");
       setSignedIn(false);
-      setSession({ id: session.id + 1, controller: new AbortController() });
+      if (confirmed) confirmed.current = false;
+      memory?.current.clear();
+      setSession({ id: session.id + 1, controller: new AbortController(), veiled: false });
     };
     const verify = async () => {
       if (!owner || !signedIn || !active || session.controller.signal.aborted) return false;
@@ -88,11 +102,16 @@ export function SessionBoundary({
       const controller = new AbortController();
       pending = controller;
       const focused = document.activeElement;
-      if (focused instanceof HTMLElement && focused.closest(".ovr-workspace, .ovr-portal")) {
+      if (
+        !quiet &&
+        focused instanceof HTMLElement &&
+        focused.closest(".ovr-workspace, .ovr-portal")
+      ) {
         previousFocus.current ??= focused;
       }
       setReturning(previous !== undefined);
-      setCheck("pending");
+      setCheck(quiet ? "quiet" : "pending");
+      quiet = false;
       try {
         const response = await fetch("/api/" + owner + "/auth/get-session", {
           cache: "no-store",
@@ -112,6 +131,8 @@ export function SessionBoundary({
           return false;
         }
         previous = id;
+        if (confirmed) confirmed.current = true;
+        setSession((current) => (current.veiled ? { ...current, veiled: false } : current));
         setCheck("idle");
         return true;
       } catch {
@@ -130,7 +151,25 @@ export function SessionBoundary({
       pending?.abort();
       handlers.current = null;
     };
-  }, [session, owner, signedIn]);
+  }, [session.id, session.controller, owner, signedIn, confirmed, memory]);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      queueMicrotask(() => {
+        if (mounted.current) return;
+        session.controller.abort();
+        setCheck("idle");
+        setSignedIn(false);
+        setSession({
+          id: session.id + 1,
+          controller: new AbortController(),
+          veiled: !!confirmed?.current,
+        });
+      });
+    };
+  }, [session.id, session.controller, confirmed]);
   useLayoutEffect(() => {
     const owners: AdminNamespace[] = ["cms", "crm", "analytics"];
     const stops = owners.map((name) =>
@@ -156,16 +195,30 @@ export function SessionBoundary({
       for (const stop of stops) stop();
     };
   }, []);
+  const switched = useRef(false);
+  useEffect(() => {
+    if (session.veiled) switched.current = true;
+    else if (switched.current) {
+      switched.current = false;
+      if (document.activeElement === document.body)
+        Array.from(document.querySelectorAll<HTMLElement>(".ovr-workspace > section"))
+          .find((pane) => pane.checkVisibility())
+          ?.focus({ preventScroll: true });
+    }
+  }, [session.veiled]);
+  const open = check === "pending" || check === "failed";
   return (
     <>
       <SessionActive.Provider value={setSignedIn}>
-        <SessionMask.Provider value={check !== "idle"}>
+        <SessionMask.Provider value={open}>
           <SessionSignal.Provider key={session.id} value={session.controller.signal}>
-            <SessionExpiry.Provider value={expiry}>{children}</SessionExpiry.Provider>
+            <SessionExpiry.Provider value={expiry}>
+              <SessionVeil.Provider value={session.veiled}>{children}</SessionVeil.Provider>
+            </SessionExpiry.Provider>
           </SessionSignal.Provider>
         </SessionMask.Provider>
       </SessionActive.Provider>
-      {check !== "idle" && (
+      {open && (
         <AlertDialog open>
           <AlertDialogPortal>
             <AlertDialogPrimitive.Popup
