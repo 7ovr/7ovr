@@ -231,6 +231,13 @@ export function createCms<const C extends SiteConfig>(
     const rows = config.locales.includes(locale) ? await collectionRows(name, locale) : [];
     return rows.map((row) => store().publishedItem(name, locale, row));
   });
+  const collectionItem = cache(async (name: string, id: string, locale: string) => {
+    if (!Object.hasOwn(config.collections ?? {}, name))
+      throw new Error("Unknown collection: " + name);
+    const rows = config.locales.includes(locale) ? await collectionRows(name, locale) : [];
+    const row = rows.find((entry) => entry.id === id);
+    return row ? store().publishedItem(name, locale, row) : null;
+  });
   async function staticParams() {
     return (await routes()).paths.map((path) => ({
       cmsPath: path.split("/").filter(Boolean).map(decodeURIComponent),
@@ -266,9 +273,7 @@ export function createCms<const C extends SiteConfig>(
       id: string,
       locale: string,
     ): Promise<CollectionItem<C, N> | null> {
-      const key = id.toLowerCase();
-      const item = (await collectionItems(name, locale)).find((entry) => entry.id === key);
-      return (item as CollectionItem<C, N> | undefined) ?? null;
+      return (await collectionItem(name, id.toLowerCase(), locale)) as CollectionItem<C, N> | null;
     },
     proxy: createPublicationProxy({ site: config, matchPath: (path) => store().matchPath(path) }),
     resolve: async (input: PathInput) => resolve(await pathnameOf(input)),

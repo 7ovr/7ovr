@@ -318,7 +318,9 @@ export function LibraryDialog(props: Props) {
             {t(
               images
                 ? "Select an image to use in this field."
-                : "Restore a post to drafts in every language. Publish it when ready.",
+                : collection
+                  ? "Restore an item to drafts in every language. Publish it when ready."
+                  : "Restore a post to drafts in every language. Publish it when ready.",
             )}
           </DialogDescription>
         </DialogHeader>

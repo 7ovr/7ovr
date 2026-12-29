@@ -38,7 +38,7 @@ collections: {
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `fields`   | The same field types, `localized`, `required`, `label`, `help` and `section` options as pages and posts. `id` is reserved.      |
 | `label`    | The names editors see. Without it the section uses the key, such as `Products`, and the button reads **Create Item**.           |
-| `rowLabel` | The text field that titles an item in lists. It defaults to `title`, then to the first text field.                              |
+| `rowLabel` | The stored `text` field that titles an item in lists and in Trash. It defaults to `title`, then to the first text field.        |
 | `columns`  | Extra list columns in order. Use `text`, `number`, `date`, `url`, `select`, `checkbox` or `computed` fields from the top level. |
 
 Nothing about a collection is built in. A URL, a price or a promotion switch exists only if you add the field. Fields are shared across languages unless you set `localized: true`. The picture above is localized so each language carries its own alt text.
@@ -54,15 +54,17 @@ A `computed` field derives its value from other top-level fields of the same ite
 | `product`    | Numeric operands                                         | A number once every operand has a value.                          |
 | `concat`     | `text`, `number`, `date`, `select` or `url`, or computed | The non-empty values joined with `separator`, a space by default. |
 
-Numeric results are rounded to ten decimal places, so `0.1 + 0.2` reads `0.3`. A computed field can use another computed field, but not itself. Computed fields are available in collections only.
+Numeric results are rounded to ten decimal places, so `0.1 + 0.2` reads `0.3`, and a result beyond the number range stays at the largest number. `concat` joins the stored value of a `select`, not its label. A computed field can use another computed field, but not itself. Computed fields are available in collections only.
 
-The CMS never stores or accepts a computed value. A save that includes one is rejected. The editor shows the value read only, and every read calculates it again from the stored operands.
+The editor shows a computed field with the language fields when any operand is localized, and with the shared fields otherwise.
+
+The CMS never stores or accepts a computed value. A save that includes one is rejected. The editor shows the value read only, and every read calculates it again from the stored operands. Give a computed field a new key. Drafts that still hold a value under a key you turn into a computed field cannot be saved.
 
 ## Edit Items
 
 Editors open the collection, choose **Create Product**, fill in the fields and use **Save**, **Publish shared fields** and **Publish** exactly as on a page. Each language is published on its own and **Unpublish** takes one language offline. **Delete** moves an item to **Trash**, where it can be restored.
 
-The arrows in the **Order** column move an item up or down. The order applies to every language and takes effect on the site at once. Clear the search, status filter and sorting to reorder.
+The arrows in the **Order** column move an item up or down. The order applies to every language and takes effect on the site at once. Clear the search, status filter and sorting to reorder. When another editor changed the order in the meantime, the move is refused and the list reloads. A restored item returns to the end of the order.
 
 With `<Admin basePath="/admin" />`, add `src/app/admin/collections/page.tsx` with the same one-line export as [the pages and posts routes](../routing/next-integration.md#give-each-collection-its-own-url). Every collection opens at `/admin/collections?collection=<name>`.
 
@@ -94,33 +96,35 @@ export async function Products({ locale }: { locale: string }) {
 
 Resolve pictures with `cms.media(ids)` as for [page images](../media/local-development.md#responsive-images). With Cache Components, wrap the call in the [Cached Page Reader](../routing/next-integration.md#cache-components) pattern. Publishing, unpublishing, deleting and reordering refresh the same caches as a page publication. Saving a draft does not, because drafts never reach the site. With `publicationCache`, each collection and language is one cached read.
 
+A published item that no longer fits the schema, such as one without a newly required field, makes `readCollection` throw until it is republished. `readCollectionItem` checks only the item it returns. Run `npx cms-routes <config-file>` before deploying a schema change to find such items.
+
 Outside Next.js, `openStore(config, url)` offers the same `readCollection` and `readCollectionItem`.
 
 ## Seed Items
 
-Create items in the seed script with a fixed UUID. `createCollectionItem` returns the existing item when the ID is already present, so the script can run again. New items go to the end of the order.
+Create items in the seed script with a fixed version 4 UUID, such as one from `crypto.randomUUID()`. `createCollectionItem` returns the existing ID when the item is already present, and `null` when an editor moved it to Trash, so the script can run again. New items go to the end of the order, so create them in the order you want.
 
 ```js
 const entryId = await store.createCollectionItem(
   "products",
   "7b1d4c5e-3f1a-4f0e-8a6b-0c9d2e4f6a10",
 );
-const shared = { entryId, locale: null };
-if (!(await store.readDraft(shared))) {
-  const revision = await store.saveDraft(shared, 0, {
-    content: { setup: 8, printing: 38, delivery: 15, promo: true },
-    path: null,
-  });
-  await store.publish(shared, revision);
-  const polish = { entryId, locale: "pl" };
-  const draft = await store.saveDraft(polish, 0, {
-    content: { name: "Koło zębate daszkowe", detail: "Ø 110 × 48 mm" },
-    path: null,
-  });
-  await store.publish(polish, draft);
+if (entryId) {
+  const scopes = [
+    [null, { setup: 8, printing: 38, delivery: 15, promo: true }],
+    ["pl", { name: "Koło zębate daszkowe", detail: "Ø 110 × 48 mm" }],
+  ];
+  for (const [locale, content] of scopes) {
+    const scope = { entryId, locale };
+    if (await store.readDraft(scope)) continue;
+    const revision = await store.saveDraft(scope, 0, { content, path: null });
+    await store.publish(scope, revision);
+  }
 }
 ```
 
-Items never have a path. Publish required shared fields before the first translation. Set the order with `store.reorderCollection("products", ids)`.
+Items never have a path. Publish required shared fields before the first translation. The script fills only a scope that has no draft, so it never overwrites or publishes an editor's work. A run that stops between a save and its publish leaves that draft for an editor to publish.
+
+`store.reorderCollection("products", ids)` puts the listed items first and replaces the editors' order, so do not call it on every seed run.
 
 [Field Labels and Help](../admin/field-presentation.md) / [Upgrade the CMS](../operations/upgrade.md#collections)

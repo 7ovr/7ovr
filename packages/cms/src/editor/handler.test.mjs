@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createAdminHandler } from "../../dist/editor/handler.js";
+import { OrderConflict } from "../../dist/postgres/index.js";
 
 test("the editor catalog includes nested definitions and row options", async () => {
   const project = {
@@ -135,8 +136,9 @@ test("collections reach the editor with their schema, list values and item opera
         calls.push(["create", name]);
         return id;
       },
-      reorderCollection: async (name, ids, token) => {
-        calls.push(["reorder", name, ids, typeof token]);
+      reorderCollection: async (name, ids, options) => {
+        if (!options.expected.length) throw new OrderConflict();
+        calls.push(["reorder", name, ids, options.expected, typeof options.refreshToken]);
       },
       trashCollectionItem: async (entryId, token) => {
         calls.push(["trash-item", entryId, typeof token]);
@@ -170,22 +172,25 @@ test("collections reach the editor with their schema, list values and item opera
     200,
     id,
   ]);
-  assert.deepEqual(await send({ operation: "reorder", collection: "products", ids: [id] }), [
-    200,
-    { refreshPending: false },
+  const reorder = { operation: "reorder", collection: "products", ids: [id] };
+  assert.deepEqual(await send({ ...reorder, expected: [id] }), [200, { refreshPending: false }]);
+  assert.deepEqual(await send({ ...reorder, expected: [] }), [
+    409,
+    { error: "Another editor changed the order. Try again." },
   ]);
+  assert.equal((await send(reorder))[0], 400);
   assert.deepEqual(await send({ operation: "deleteItem", entryId: id }), [
     200,
     { refreshPending: false },
   ]);
   assert.deepEqual(await send({ operation: "recoverItem", entryId: id }), [200, null]);
-  assert.equal((await send({ operation: "reorder", collection: "products", ids: [] }))[0], 400);
+  assert.equal((await send({ ...reorder, ids: [], expected: [id] }))[0], 400);
   assert.equal(refreshes, 2);
   assert.deepEqual(calls, [
     ["drafts", "products", "en"],
     ["trash", "products", "en", 0],
     ["create", "products"],
-    ["reorder", "products", [id], "string"],
+    ["reorder", "products", [id], [id], "string"],
     ["trash-item", id, "string"],
     ["recover", id],
   ]);

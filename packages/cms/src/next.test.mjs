@@ -230,5 +230,32 @@ test(
     );
     assert.equal(await site.readCollectionItem("products", randomUUID(), "en"), null);
     await assert.rejects(site.readCollection("missing", "en"), /Unknown collection: missing/);
+    const stricter = createCms({
+      ...shop,
+      collections: {
+        products: {
+          fields: {
+            ...shop.collections.products.fields,
+            setup: { type: "number", required: true },
+          },
+        },
+      },
+    });
+    const bare = await items.createCollectionItem("products");
+    await items.saveDraft({ entryId: bare, locale: "en" }, 0, {
+      content: { name: "Bare" },
+      path: null,
+    });
+    await items.publish({ entryId: bare, locale: "en" }, 1);
+    await assert.rejects(
+      stricter.readCollection("products", "en"),
+      /Missing required field: setup/,
+    );
+    assert.equal((await stricter.readCollectionItem("products", gear, "en")).price, 8);
+    await assert.rejects(
+      stricter.readCollectionItem("products", bare, "en"),
+      /Missing required field: setup/,
+    );
+    assert.equal(await stricter.readCollectionItem("products", randomUUID(), "en"), null);
   },
 );

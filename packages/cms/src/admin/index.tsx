@@ -208,7 +208,7 @@ function Workspace({
     const tab = url.searchParams.get("tab");
     const nextView =
       row &&
-      (tab === "preview" ||
+      ((tab === "preview" && row.kind !== "collections") ||
         tab === "history" ||
         (tab === "seo" &&
           seoFields(kindFields(data.site, row.kind, row.model) ?? {}).length &&
@@ -726,17 +726,31 @@ function Workspace({
                   columns: (definition.columns ?? []).map((key) => {
                     const field = definition.fields[key]!;
                     const name = field.label ?? fieldLabel(key);
-                    return { key, field, label: translations?.[name] ?? name };
+                    return {
+                      key,
+                      field:
+                        field.type === "select"
+                          ? {
+                              ...field,
+                              options: field.options.map((option) => ({
+                                ...option,
+                                label: translations?.[option.label] ?? option.label,
+                              })),
+                            }
+                          : field,
+                      label: translations?.[name] ?? name,
+                    };
                   }),
                   values,
                   order: Array.from(collection.keys()),
-                  onReorder: (ids) =>
+                  onReorder: (ids, expected) =>
                     void run(async () => {
                       try {
                         await post(responses.deleted, {
                           operation: "reorder",
                           collection: section,
                           ids,
+                          expected,
                         });
                       } finally {
                         await refresh();

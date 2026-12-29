@@ -4,7 +4,7 @@ import { ConfirmDeleteDialog } from "@7ovr/ui/confirm-delete";
 import { TableFilter } from "@7ovr/ui/table-filter";
 import { TableToolbar, TableToolbarFilters } from "@7ovr/ui/table-toolbar";
 import { WorkspaceContent } from "@7ovr/ui/workspace";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,6 +16,7 @@ import {
   AlertDialogTitle,
 } from "@7ovr/ui/alert-dialog";
 import {
+  columnId,
   pageSizes,
   translationFilters,
   type TranslationFilter,
@@ -105,7 +106,7 @@ export interface CollectionList {
   columns: CollectionColumn[];
   values: CollectionValues | null;
   order: string[];
-  onReorder: (ids: string[]) => void;
+  onReorder: (ids: string[], expected: string[]) => void;
 }
 function cellText(field: Field, value: unknown, language: string) {
   if (field.type === "select")
@@ -198,18 +199,21 @@ export function CollectionTable({
     return [
       title!,
       ...collection.columns.map(({ key, field }): ColumnDef<DocumentItem> => ({
-        id: key,
-        accessorFn: (item) =>
-          numeric(field)
-            ? (item.values?.[key] ?? null)
-            : cellText(field, item.values?.[key], uiLanguage),
+        id: columnId(key),
+        accessorFn: (item) => {
+          const value = item.values?.[key];
+          if (!numeric(field)) return cellText(field, value, uiLanguage);
+          return typeof value === "number" ? value : undefined;
+        },
         sortUndefined: "last",
       })),
       ...rest,
     ];
   }, [collection?.columns.map(({ key }) => key).join("/"), kind, uiLanguage]);
-  const headings = new Map(collection?.columns.map((column) => [column.key, column]));
+  const headings = new Map(collection?.columns.map((column) => [columnId(column.key), column]));
   const heading = (id: string) => headings.get(id)?.label ?? t(label(id));
+  const moved = useRef<{ id: string; offset: number } | null>(null);
+  const [announcement, setAnnouncement] = useState("");
   const reorderable = Boolean(collection) && !search.trim() && !filtered && !list.sort;
   function move(id: string, offset: number) {
     if (!collection) return;
@@ -218,8 +222,30 @@ export function CollectionTable({
     const to = from + offset;
     if (from < 0 || to < 0 || to >= ids.length) return;
     [ids[from], ids[to]] = [ids[to]!, ids[from]!];
-    collection.onReorder(ids);
+    moved.current = { id, offset };
+    collection.onReorder(ids, collection.order);
   }
+  const order = collection?.order.join("/");
+  useEffect(() => {
+    const last = moved.current;
+    if (busy || !last || !collection) return;
+    moved.current = null;
+    const buttons = Array.from(
+      document.querySelectorAll<HTMLButtonElement>(`[data-order-item="${last.id}"]`),
+    );
+    const same = buttons.find((button) => button.dataset.orderOffset === String(last.offset));
+    (same && !same.disabled ? same : buttons.find((button) => !button.disabled))?.focus();
+    const position = collection.order.indexOf(last.id);
+    const title = data.find((item) => item.id === last.id)?.title;
+    if (position >= 0 && title)
+      setAnnouncement(
+        t("{{item}} is now {{position}} of {{total}}.", {
+          item: title,
+          position: position + 1,
+          total: collection.order.length,
+        }),
+      );
+  }, [busy, order]);
   const table = useReactTable({
     data: rows,
     columns,
@@ -235,6 +261,7 @@ export function CollectionTable({
       onChange({ ...list, sort: next ? (next.desc ? "-" : "") + next.id : "", page: 1 });
     },
     globalFilterFn: "includesString",
+    getColumnCanGlobalFilter: () => true,
     enableMultiSort: false,
     initialState: {
       columnVisibility: { model: false, path: kind === "pages" },
@@ -250,6 +277,9 @@ export function CollectionTable({
   }, [list, pageCount, onChange]);
   return (
     <WorkspaceContent>
+      <span className="sr-only" role="status">
+        {announcement}
+      </span>
       <TableToolbar
         title={collection?.plural ?? t(label(kind))}
         actions={children}
@@ -444,6 +474,8 @@ export function CollectionTable({
                               type="button"
                               size="icon-sm"
                               variant="ghost"
+                              data-order-item={row.id}
+                              data-order-offset={offset}
                               aria-label={t(action) + ": " + row.title}
                               title={
                                 reorderable

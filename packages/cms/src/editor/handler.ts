@@ -7,7 +7,7 @@ import {
 } from "@7ovr/core/security";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { RevisionConflict, type openStore } from "@/postgres/index";
+import { OrderConflict, RevisionConflict, type openStore } from "@/postgres/index";
 import { collectionRowLabel, type Fields, type SiteConfig } from "@/schema";
 import type { Scope, Snapshot } from "@/postgres/index";
 import { EditorAccessError, type EditorOptions } from "@/editor/options";
@@ -30,6 +30,7 @@ const operation = z.discriminatedUnion("operation", [
     operation: z.literal("reorder"),
     collection: z.string().min(1),
     ids: z.array(z.uuid()).min(1).max(10000),
+    expected: z.array(z.uuid()).max(10000),
   }),
   z.object({
     operation: z.literal("create"),
@@ -296,7 +297,10 @@ export function createAdminHandler(
       }
       if (input.operation === "reorder") {
         const token = onPublished && randomUUID();
-        await store.reorderCollection(input.collection, input.ids, token);
+        await store.reorderCollection(input.collection, input.ids, {
+          expected: input.expected,
+          ...(token ? { refreshToken: token } : {}),
+        });
         return json({
           refreshPending: !(await refresh({ entryId: input.ids[0]!, locale: null }, token)),
         });
@@ -357,6 +361,8 @@ export function createAdminHandler(
           { error: "Another editor changed this draft. Reload before saving again." },
           409,
         );
+      if (error instanceof OrderConflict)
+        return json({ error: "Another editor changed the order. Try again." }, 409);
       if (error instanceof z.ZodError || error instanceof SyntaxError)
         return json({ error: "Invalid editor request." }, 400);
       if (error instanceof Error && "code" in error && error.code === "23505")

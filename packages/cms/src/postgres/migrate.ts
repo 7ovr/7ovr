@@ -71,16 +71,22 @@ export async function migrate(
           name: "001-items.sql",
           sql: `
       DO $$
-      DECLARE check_name text;
+      DECLARE check_name text; dropped integer := 0;
       BEGIN
         FOR check_name IN
           SELECT conname FROM pg_constraint
           WHERE conrelid = 'cms_entries'::regclass AND contype = 'c'
-            AND pg_get_constraintdef(oid) LIKE '%kind%'
-            AND pg_get_constraintdef(oid) NOT LIKE '%host_page%'
+            AND regexp_replace(pg_get_constraintdef(oid), '[\\s()]', '', 'g') IN (
+              'CHECKkind=ANYARRAY[''pages''::text,''posts''::text]',
+              'CHECKdeleted_atISNULLORkind=''posts''::text'
+            )
         LOOP
           EXECUTE format('ALTER TABLE cms_entries DROP CONSTRAINT %I', check_name);
+          dropped := dropped + 1;
         END LOOP;
+        IF dropped <> 2 THEN
+          RAISE EXCEPTION 'Unexpected checks on cms_entries. Restore the original kind and trash checks before migrating.';
+        END IF;
       END $$;
       ALTER TABLE cms_entries ADD CONSTRAINT cms_entries_kind_check
         CHECK (kind IN ('pages', 'posts', 'collections'));

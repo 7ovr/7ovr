@@ -61,6 +61,11 @@ function withSources<T extends Media>({
   return media;
 }
 
+export class OrderConflict extends Error {
+  constructor() {
+    super("Collection order changed");
+  }
+}
 export class RevisionConflict extends Error {
   constructor() {
     super("The content revision has changed");
@@ -142,6 +147,32 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
     );
     return rows;
   }
+  async function createCollectionItem(collection: string): Promise<string>;
+  async function createCollectionItem(collection: string, id: string): Promise<string | null>;
+  async function createCollectionItem(collection: string, id?: string): Promise<string | null> {
+    collectionFields(collection);
+    if (id !== undefined && !itemId.test(id)) throw new Error("Invalid collection item ID");
+    return transaction(pool, async (client) => {
+      await lockCollection(client, collection);
+      const { rows } = await client.query<{ id: string }>(
+        `INSERT INTO cms_entries(id,kind,model,position)
+         SELECT coalesce($2::text::uuid,gen_random_uuid()),'collections',$1,
+           (SELECT coalesce(max(position),-1)+1 FROM cms_entries
+            WHERE kind='collections' AND model=$1 AND deleted_at IS NULL)
+         ON CONFLICT (id) DO NOTHING RETURNING id`,
+        [collection, id ?? null],
+      );
+      if (rows[0]) return rows[0].id;
+      const existing = await client.query<{ id: string; trashed: boolean }>(
+        `SELECT id,deleted_at IS NOT NULL AS trashed FROM cms_entries
+         WHERE id=$1 AND kind='collections' AND model=$2`,
+        [id, collection],
+      );
+      const [item] = existing.rows;
+      if (!item) throw new Error("Invalid collection item ID");
+      return item.trashed ? null : item.id;
+    });
+  }
   async function trashEntry(kind: "posts" | "collections", entryId: string, token?: string) {
     await transaction(pool, async (client) => {
       const entry = await client.query(
@@ -160,10 +191,23 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
     });
   }
   async function recoverEntry(kind: "posts" | "collections", entryId: string) {
-    await pool.query(
-      "UPDATE cms_entries SET deleted_at=NULL WHERE id=$1 AND kind=$2 AND model=ANY($3::text[]) AND deleted_at IS NOT NULL",
-      [entryId, kind, kind === "posts" ? postModels : collectionNames],
-    );
+    await transaction(pool, async (client) => {
+      const { rows } = await client.query<{ model: string }>(
+        "SELECT model FROM cms_entries WHERE id=$1 AND kind=$2 AND model=ANY($3::text[]) AND deleted_at IS NOT NULL",
+        [entryId, kind, kind === "posts" ? postModels : collectionNames],
+      );
+      const [entry] = rows;
+      if (!entry) return;
+      if (kind === "collections") await lockCollection(client, entry.model);
+      await client.query(
+        `UPDATE cms_entries e SET deleted_at=NULL,position=CASE WHEN e.kind='collections' THEN
+           (SELECT coalesce(max(o.position),-1)+1 FROM cms_entries o
+            WHERE o.kind='collections' AND o.model=e.model AND o.deleted_at IS NULL)
+         ELSE e.position END
+         WHERE e.id=$1 AND e.deleted_at IS NOT NULL`,
+        [entryId],
+      );
+    });
   }
   async function listTrashed(
     kind: "posts" | "collections",
@@ -529,46 +573,40 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
     listTrashedPosts: (locale: string, offset: number) =>
       listTrashed("posts", postModels, locale, offset),
     recoverPost: (entryId: string) => recoverEntry("posts", entryId),
-    async createCollectionItem(collection: string, id?: string): Promise<string> {
-      collectionFields(collection);
-      return transaction(pool, async (client) => {
-        await lockCollection(client, collection);
-        const { rows } = await client.query<{ id: string }>(
-          `INSERT INTO cms_entries(id,kind,model,position)
-           SELECT coalesce($2::text::uuid,gen_random_uuid()),'collections',$1,
-             (SELECT coalesce(max(position),-1)+1 FROM cms_entries WHERE kind='collections' AND model=$1)
-           ON CONFLICT (id) DO NOTHING RETURNING id`,
-          [collection, id ?? null],
-        );
-        if (rows[0]) return rows[0].id;
-        const existing = await client.query<{ id: string }>(
-          "SELECT id FROM cms_entries WHERE id=$1 AND kind='collections' AND model=$2",
-          [id, collection],
-        );
-        if (!existing.rows[0]) throw new Error("Invalid collection item ID");
-        return existing.rows[0].id;
-      });
-    },
-    async reorderCollection(collection: string, ids: readonly string[], refreshToken?: string) {
+    createCollectionItem,
+    async reorderCollection(
+      collection: string,
+      ids: readonly string[],
+      options: { expected?: readonly string[]; refreshToken?: string } = {},
+    ) {
       collectionFields(collection);
       const wanted = ids.map((id) => id.toLowerCase());
       if (new Set(wanted).size !== wanted.length) throw new Error("Invalid collection order");
       await transaction(pool, async (client) => {
         await lockCollection(client, collection);
         const { rows } = await client.query<{ id: string }>(
-          "SELECT id FROM cms_entries WHERE kind='collections' AND model=$1 ORDER BY position NULLS LAST,id FOR UPDATE",
+          `SELECT id FROM cms_entries WHERE kind='collections' AND model=$1 AND deleted_at IS NULL
+           ORDER BY position NULLS LAST,id FOR UPDATE`,
           [collection],
         );
-        const known = new Set(rows.map((row) => row.id));
+        const current = rows.map((row) => row.id);
+        const expected = options.expected?.map((id) => id.toLowerCase());
+        if (
+          expected &&
+          (expected.length !== current.length ||
+            expected.some((id, index) => id !== current[index]))
+        )
+          throw new OrderConflict();
+        const known = new Set(current);
         if (wanted.some((id) => !known.has(id))) throw new Error("Unknown collection item");
         const moved = new Set(wanted);
-        const order = [...wanted, ...rows.map((row) => row.id).filter((id) => !moved.has(id))];
+        const order = [...wanted, ...current.filter((id) => !moved.has(id))];
         await client.query(
           `UPDATE cms_entries e SET position=(o.position-1)::integer
            FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id,position) WHERE e.id=o.id`,
           [order],
         );
-        if (wanted[0]) await queueRefresh(client, [wanted[0], ""], refreshToken);
+        if (wanted[0]) await queueRefresh(client, [wanted[0], ""], options.refreshToken);
       });
     },
     trashCollectionItem: (entryId: string, refreshToken?: string) =>
@@ -913,3 +951,4 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
   };
 }
 const uuid = /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
+const itemId = /^[a-f\d]{8}-[a-f\d]{4}-[1-8][a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;

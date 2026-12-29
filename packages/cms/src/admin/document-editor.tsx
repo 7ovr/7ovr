@@ -97,6 +97,7 @@ import type { Draft, Publication, Snapshot } from "@/postgres/index";
 import {
   collectionRowLabel,
   computeFields,
+  computedLocalized,
   kindFields,
   type Fields,
   type SiteConfig,
@@ -279,11 +280,15 @@ function ScopeEditor(props: ScopeEditorProps) {
     "title";
   const previewPath = item ? null : props.previewPath;
   const entries = Object.entries(fields);
-  const localizedNames = entries.filter(([, field]) => field.localized).map(([name]) => name);
+  const localizedNames = entries
+    .filter(([name]) => computedLocalized(fields, name))
+    .map(([name]) => name);
   const hostPage = item || (row.kind === "pages" && site.hostPages?.includes(row.model));
   const seo = item ? [] : seoFields(fields);
   const localNames = localizedNames.filter((name) => !seo.some((key) => key === name));
-  const sharedNames = entries.filter(([, field]) => !field.localized).map(([name]) => name);
+  const sharedNames = entries
+    .filter(([name]) => !computedLocalized(fields, name))
+    .map(([name]) => name);
   const hasShared = sharedNames.length > 0;
   const tabOf = (name: string): DocumentView =>
     seo.some((key) => key === name) || (name === "path" && view === "seo") ? "seo" : "content";
@@ -1139,10 +1144,12 @@ function ScopeEditor(props: ScopeEditorProps) {
                   <TabMarker mark={markFor("seo")} />
                 </TabsTrigger>
               )}
-              <TabsTrigger value="preview" className="flex-none px-2 sm:px-3">
-                <EyeIcon aria-hidden="true" />
-                {t("Preview")}
-              </TabsTrigger>
+              {!item && (
+                <TabsTrigger value="preview" className="flex-none px-2 sm:px-3">
+                  <EyeIcon aria-hidden="true" />
+                  {t("Preview")}
+                </TabsTrigger>
+              )}
               <TabsTrigger value="history" className="flex-none px-2 sm:px-3">
                 <HistoryIcon aria-hidden="true" />
                 {t("History")}

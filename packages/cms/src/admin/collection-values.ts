@@ -12,10 +12,11 @@ export function useCollectionValues(
   report: (error: unknown) => void,
 ): CollectionValues | null {
   const lifetime = useSessionSignal();
-  const [values, setValues] = useState<CollectionValues | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; values: CollectionValues } | null>(null);
+  const key = collection + "/" + locale;
   useEffect(() => {
     if (!collection || !locale) {
-      setValues(null);
+      setLoaded(null);
       return;
     }
     let active = true;
@@ -27,14 +28,17 @@ export function useCollectionValues(
       },
     )
       .then(({ items }) => {
-        if (active) setValues(new Map(items.map((item) => [item.id, item.values])));
+        if (active)
+          setLoaded({ key, values: new Map(items.map((item) => [item.id, item.values])) });
       })
       .catch((error) => {
-        if (active) report(error);
+        if (!active) return;
+        setLoaded(null);
+        report(error);
       });
     return () => {
       active = false;
     };
   }, [collection, locale, version]);
-  return values;
+  return loaded?.key === key ? loaded.values : null;
 }

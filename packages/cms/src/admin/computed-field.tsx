@@ -6,7 +6,8 @@ import { useAdminLanguage } from "@/admin/i18n";
 import type { Field, Fields } from "@/schema";
 
 export function computedText(value: unknown, language: string) {
-  if (typeof value === "number") return new Intl.NumberFormat(language).format(value);
+  if (typeof value === "number")
+    return new Intl.NumberFormat(language, { maximumFractionDigits: 10 }).format(value);
   return typeof value === "string" ? value : "";
 }
 

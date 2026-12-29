@@ -196,10 +196,7 @@ function validateCollection(name: string, definition: unknown) {
       typeof definition.rowLabel === "string" && Object.hasOwn(fields, definition.rowLabel)
         ? fields[definition.rowLabel]
         : undefined;
-    if (
-      !isRecord(field) ||
-      !(field.type === "text" || (field.type === "computed" && field.operation === "concat"))
-    )
+    if (!isRecord(field) || field.type !== "text")
       throw new TypeError("Invalid rowLabel on collection " + name);
   }
   if (definition.columns !== undefined) {
@@ -277,8 +274,22 @@ function validateComputed(
   visit(key, field);
 }
 
+export function computedLocalized(fields: Fields, name: string, seen = new Set<string>()): boolean {
+  const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
+  if (!field || seen.has(name)) return false;
+  if (field.type !== "computed") return Boolean(field.localized);
+  seen.add(name);
+  return (
+    Boolean(field.localized) || field.operands.some((key) => computedLocalized(fields, key, seen))
+  );
+}
+
+function bounded(value: number) {
+  return Math.max(-Number.MAX_VALUE, Math.min(Number.MAX_VALUE, value));
+}
+
 function computedNumber(value: number) {
-  return Number.isFinite(value) ? Number(value.toFixed(10)) : undefined;
+  return Number(value.toFixed(10));
 }
 
 export function computeFields<V extends Record<string, unknown>>(fields: Fields, values: V): V {
@@ -314,15 +325,17 @@ export function computeFields<V extends Record<string, unknown>>(fields: Fields,
       );
       if (field.operation === "product")
         value = numbers.every((number) => number !== undefined)
-          ? computedNumber(numbers.reduce<number>((total, number) => total * number!, 1))
+          ? computedNumber(numbers.reduce<number>((total, number) => bounded(total * number!), 1))
           : undefined;
       else if (field.operation === "sum")
-        value = computedNumber(numbers.reduce<number>((total, number) => total + (number ?? 0), 0));
+        value = computedNumber(
+          numbers.reduce<number>((total, number) => bounded(total + (number ?? 0)), 0),
+        );
       else
         value = computedNumber(
           numbers
             .slice(1)
-            .reduce<number>((total, number) => total - (number ?? 0), numbers[0] ?? 0),
+            .reduce<number>((total, number) => bounded(total - (number ?? 0)), numbers[0] ?? 0),
         );
     }
     if (value !== undefined) result[name] = value;

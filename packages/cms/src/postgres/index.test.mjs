@@ -436,6 +436,10 @@ test(
     assert.equal(gear, seeded);
     assert.equal(await store.createCollectionItem("products", seeded.toUpperCase()), seeded);
     await assert.rejects(store.createCollectionItem("faq", seeded), /Invalid collection item ID/);
+    await assert.rejects(
+      store.createCollectionItem("products", "11111111-1111-1111-1111-111111111111"),
+      /Invalid collection item ID/,
+    );
     const planter = await store.createCollectionItem("products");
     const knob = await store.createCollectionItem("products");
     const question = await store.createCollectionItem("faq");
@@ -502,7 +506,15 @@ test(
     const order = async () => (await store.readCollection("products", "pl")).map((item) => item.id);
     assert.deepEqual(await order(), [gear, planter, knob]);
     const token = randomUUID();
-    await store.reorderCollection("products", [knob, gear], token);
+    await assert.rejects(
+      store.reorderCollection("products", [knob, gear], { expected: [planter, gear, knob] }),
+      /Collection order changed/,
+    );
+    assert.deepEqual(await order(), [gear, planter, knob]);
+    await store.reorderCollection("products", [knob, gear], {
+      expected: [gear, planter, knob],
+      refreshToken: token,
+    });
     assert.deepEqual(await order(), [knob, gear, planter]);
     assert.deepEqual(
       (await store.listPendingRefreshes()).map((row) => [row.entryId, row.title]),
@@ -533,11 +545,15 @@ test(
       { id: knob, title: "Gałka" },
     ]);
     assert.deepEqual(await store.listTrashedPosts("pl", 0), []);
+    assert.equal(await store.createCollectionItem("products", knob), null);
+    await assert.rejects(store.reorderCollection("products", [knob]), /Unknown collection item/);
+    await store.reorderCollection("products", [planter, gear]);
     await store.recoverPost(knob);
     assert.equal((await items()).includes(knob), false);
     await store.recoverCollectionItem(knob);
-    assert.deepEqual([...new Set(await items())], [question, knob, gear, planter]);
-    assert.deepEqual(await order(), [gear, planter]);
+    assert.equal(await store.createCollectionItem("products", knob), knob);
+    assert.deepEqual([...new Set(await items())], [question, planter, gear, knob]);
+    assert.deepEqual(await order(), [planter, gear]);
 
     const older = openStore(legacy, url);
     t.after(() => older.close());

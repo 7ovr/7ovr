@@ -60,8 +60,9 @@ test("a configured collection opens from the shared collections route and sorts 
   const single = new URL("https://site.test/custom");
   writeCollection(single, "products");
   assert.equal(single.href, "https://site.test/custom?collection=products");
-  const params = new URLSearchParams("sort=-price");
-  assert.equal(readList(params, "collections", ["price"]).sort, "-price");
+  const params = new URLSearchParams("sort=-field:price");
+  assert.equal(readList(params, "collections", ["price"]).sort, "-field:price");
+  assert.equal(readList(new URLSearchParams("sort=model"), "collections", ["model"]).sort, "");
   assert.equal(readList(params, "collections").sort, "");
   assert.equal(readList(new URLSearchParams("sort=path"), "collections", ["price"]).sort, "");
 });

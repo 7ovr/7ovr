@@ -8,7 +8,9 @@ Run `cms-migrate` before updating uploads or library routes. The separate `cms_l
 
 ## Collections
 
-Run `npx cms-migrate` before deploying a configuration with [collections](../publishing/collections.md). The separate `cms_collections` ledger lets entries hold collection items and adds their manual order. Sites without `collections` need no other change. An older CMS version ignores stored items, so keep the ledger and the items on rollback.
+Run `npx cms-migrate` before deploying this version, with or without [collections](../publishing/collections.md) in the configuration. The separate `cms_collections` ledger lets entries hold collection items and adds their manual order. The migration replaces the two original checks on `cms_entries.kind` and stops when it does not find exactly those, leaving any check you added in place. Sites without `collections` need no other change.
+
+To roll back, remove `collections` from the configuration together with the package. An older CMS version then ignores stored items, so keep the ledger and the items. With `collections` still configured and an item live, an older version fails to publish pages and posts.
 
 ## Publication Review
 

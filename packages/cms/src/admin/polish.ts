@@ -440,6 +440,11 @@ export const polish = {
   "Create {{item}}": "Utwórz: {{item}}",
   "Edit {{item}}": "Edytuj: {{item}}",
   Order: "Kolejność",
+  "{{item}} is now {{position}} of {{total}}.": "{{item}}: pozycja {{position}} z {{total}}.",
+  "Another editor changed the order. Try again.":
+    "Inny redaktor zmienił kolejność. Spróbuj ponownie.",
+  "Restore an item to drafts in every language. Publish it when ready.":
+    "Przywróć wersje robocze pozycji we wszystkich językach. Możesz je później opublikować.",
   "Clear search, filters and sorting to reorder.":
     "Wyczyść wyszukiwanie, filtry i sortowanie, aby zmienić kolejność.",
   "Nothing here yet": "Jeszcze nic tu nie ma",

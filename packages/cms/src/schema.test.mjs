@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { computedLocalized } from "../dist/schema.js";
 import {
   computeFields,
   defineConfig,
@@ -398,6 +399,8 @@ test("computed values are derived from stored fields and never accepted as input
   assert.equal(partial.net, -0.7);
   assert.equal(partial.volume, 0.02);
   assert.equal(partial.caption, "Allegro / -0.7");
+  assert.equal(computeFields(fields, { setup: 1e308, printing: 1e308 }).price, Number.MAX_VALUE);
+  assert.equal(computeFields(fields, { discount: 1e308, setup: -1e308 }).net, -Number.MAX_VALUE);
   const empty = computeFields(fields, {});
   assert.deepEqual(empty, { price: 0, net: 0, caption: "0" });
   assert.equal(computeFields({ title: { type: "text" } }, empty), empty);
@@ -408,4 +411,19 @@ test("computed values are derived from stored fields and never accepted as input
     );
   assert.doesNotThrow(() => validatePublishedFields(fields, { name: "Gear", price: 61 }));
   assert.doesNotThrow(() => validateContent(fields, "shared", { setup: 8 }, "publish"));
+});
+
+test("a computed field is localized when any operand is", () => {
+  const fields = defineFields({
+    name: { type: "text", localized: true },
+    code: { type: "text" },
+    setup: { type: "number" },
+    price: { type: "computed", operation: "sum", operands: ["setup"] },
+    tag: { type: "computed", operation: "concat", operands: ["code", "price"] },
+    caption: { type: "computed", operation: "concat", operands: ["tag", "name"] },
+  });
+  assert.deepEqual(
+    Object.keys(fields).filter((key) => computedLocalized(fields, key)),
+    ["name", "caption"],
+  );
 });
