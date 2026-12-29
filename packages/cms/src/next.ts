@@ -3,7 +3,9 @@ import type { AuthorizeAdmin } from "@7ovr/core/auth";
 import { cache } from "react";
 import { connect, type Pool } from "@7ovr/core/postgres";
 import { linkedEntryId, urlHref } from "@/url";
+import { setTimeout as delay } from "node:timers/promises";
 import { revalidatePath, revalidateTag, unstable_cache } from "next/cache.js";
+import { after } from "next/server.js";
 import { createRouteIndex } from "@/routing";
 import { openStore, type Scope } from "@/postgres/index";
 import {
@@ -27,6 +29,7 @@ import { createPublicationProxy } from "@/proxy";
 import type { openEditor, MediaCleanup, MediaCleanupResult } from "@/editor/index";
 
 export type CmsParams = { cmsPath?: string[] };
+const overlappingRenderWindow = 3000;
 type PathInput = string | CmsParams | Promise<CmsParams>;
 type Collection<C extends SiteConfig> = keyof C & ("pages" | "posts");
 type Model<C extends SiteConfig, K extends Collection<C>> = keyof C[K] & string;
@@ -108,6 +111,11 @@ export function createCms<const C extends SiteConfig>(
       ...(blobToken ? { blobToken } : localMediaDirectory ? { localMediaDirectory } : {}),
     };
   }
+  function refreshPublishedContent() {
+    if (tag) revalidateTag(tag, { expire: 0 });
+    revalidatePath("/", "layout");
+    revalidatePath("/sitemap.xml");
+  }
   function editor() {
     return (editing ??= import("@/editor/index")
       .then(({ openEditor }) =>
@@ -121,9 +129,11 @@ export function createCms<const C extends SiteConfig>(
           passwordHash: required("CMS_ADMIN_PASSWORD_HASH"),
           secret: required("BETTER_AUTH_SECRET"),
           onPublished: () => {
-            if (tag) revalidateTag(tag, { expire: 0 });
-            revalidatePath("/", "layout");
-            revalidatePath("/sitemap.xml");
+            refreshPublishedContent();
+            after(async () => {
+              await delay(overlappingRenderWindow);
+              refreshPublishedContent();
+            });
           },
         }),
       )
