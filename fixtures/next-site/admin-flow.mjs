@@ -1191,6 +1191,25 @@ async function checkMissedPublication(page, origin) {
       .waitFor();
     await page.keyboard.press("Escape");
   }
+  const draft = await (
+    await page.request.get(endpoint + "?view=draft&entryId=" + entryId + "&locale=en")
+  ).json();
+  const live = await page.request.post(endpoint, {
+    headers: { origin },
+    data: { operation: "publish", scope, revision: draft.revision },
+  });
+  assert.equal(live.status(), 200);
+  await page.reload();
+  const unpublish = page.getByRole("button", { name: "Unpublish English", exact: true });
+  const dialog = page.getByRole("alertdialog", { name: "Unpublish Private news?" });
+  await unpublish.click();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await unpublish.count(), 1);
+  await unpublish.click();
+  await dialog.getByRole("button", { name: "Unpublish", exact: true }).click();
+  await page.getByText("Unpublished in English", { exact: true }).waitFor();
+  assert.equal(await unpublish.count(), 0);
 }
 
 async function checkRecovery(page, origin, password) {

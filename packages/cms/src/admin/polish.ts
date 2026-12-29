@@ -30,6 +30,8 @@ export const polish = {
   "Copy {{field}}": "Kopiuj: {{field}}",
   "Copy field": "Kopiuj pole",
   "Replace the current value of {{field}}?": "Zastąpić bieżącą wartość pola „{{field}}”?",
+  "The copied text is not saved until you save the draft.":
+    "Skopiowany tekst nie zostanie zapisany, dopóki nie zapiszesz szkicu.",
   "Copied to draft. Review before saving.": "Skopiowano do szkicu. Sprawdź przed zapisaniem.",
   "Find field": "Znajdź pole",
   "No matching fields": "Brak pasujących pól",
