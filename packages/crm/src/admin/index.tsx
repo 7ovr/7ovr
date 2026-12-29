@@ -1,5 +1,7 @@
 "use client";
-import { SessionBoundary, useSessionSignal } from "@7ovr/ui/session-boundary";
+import { SessionBoundary, useSessionSignal, useSessionVeil } from "@7ovr/ui/session-boundary";
+import { usePanelPaths, usePanelStart } from "@7ovr/ui/panel-router";
+import { WorkspaceSkeleton } from "@7ovr/ui/workspace-skeleton";
 import { notifySignOut } from "@7ovr/ui/cms-session";
 import type { AdminBrand } from "@7ovr/ui/brand";
 import { maxPasswordLength } from "@7ovr/core/limits";
@@ -105,6 +107,9 @@ function Inbox({
   const [deleting, setDeleting] = useState<DeleteTarget>();
 
   const sessionSignal = useSessionSignal();
+  const veiled = useSessionVeil();
+  const start = usePanelStart();
+  const here = usePanelPaths(basePath, ["inbox", "contacts"]);
   const [expired, setExpired] = useState(false);
   const [failure, setFailure] = useState<"password" | "session">();
   const [login, setLogin] = useState(false);
@@ -261,13 +266,14 @@ function Inbox({
     setExpired(false);
     setLogin(false);
   }
-  const latest = useRef({ run, restore });
+  const latest = useRef({ run, restore, here });
   useEffect(() => {
-    latest.current = { run, restore };
+    latest.current = { run, restore, here };
   });
   useEffect(() => {
     void run(restore);
     function onPop() {
+      if (!latest.current.here()) return;
       setDeleting(undefined);
       if (pending.current) restorePending.current = true;
       else void latest.current.run(() => latest.current.restore(true));
@@ -290,11 +296,14 @@ function Inbox({
     !!data?.ownerAlerts,
     page.folder === "inbox" && !item && !page.contact,
   );
-  const folderLabel =
-    folders.find((folder) => folder.key === page.folder)?.label ?? folders[0].label;
+  const folder = !data && start ? readLocation(start, basePath).page.folder : page.folder;
+  const folderLabel = folders.find(({ key }) => key === folder)?.label ?? folders[0].label;
   const directory = page.folder === "contacts" && !page.contact;
   const contactTitle = page.contact?.name || page.contact?.email;
-  useWorkspaceTitle(login ? t("Sign in", "Zaloguj się") : data ? folderLabel : null, brand);
+  useWorkspaceTitle(
+    login ? t("Sign in", "Zaloguj się") : data || start ? folderLabel : null,
+    brand,
+  );
   if (login)
     return (
       <SignIn
@@ -325,7 +334,7 @@ function Inbox({
         }
       />
     );
-  if (!data)
+  if (!data && (error || !start))
     return (
       <WorkspaceStatus
         brand={brand}
@@ -349,6 +358,54 @@ function Inbox({
     folder,
     status: defaultStatus(folder),
   });
+  const sidebar = (
+    <>
+      <WorkspaceBrand brand={brand} />
+      {navigation}
+      <WorkspaceNavigation
+        label={t("Folders", "Foldery")}
+        current={folder}
+        busy={busy && !!data}
+        onSelect={(next) => go(folderPage(next))}
+        groups={folders.map((item) => ({
+          ...item,
+          href: pageUrl(new URL(window.location.href), folderPage(item.key), undefined, basePath)
+            .href,
+          trailing:
+            item.key === "inbox" && data && data.unread > 0 ? (
+              <UnreadBadge count={data.unread} />
+            ) : null,
+        }))}
+      />
+      {afterFolders}
+    </>
+  );
+  const account = (
+    <AccountMenu
+      cmsSession={mode === "cms"}
+      changeInterfaceLanguage={changeInterfaceLanguage}
+      busy={busy}
+      onSignOut={() =>
+        void run(async () => {
+          await signOut(mode);
+          navigate(initial, true);
+          clear();
+          notifySignOut(mode);
+        })
+      }
+    />
+  );
+  if (!data || veiled)
+    return (
+      <WorkspaceRoot loading={!data} className="crm-workspace" sidebar={sidebar}>
+        <WorkspacePane ref={heading} tabIndex={-1} aria-busy aria-label={folderLabel}>
+          <WorkspaceHeader>
+            <div className="ml-auto flex items-center gap-1">{account}</div>
+          </WorkspaceHeader>
+          <WorkspaceSkeleton />
+        </WorkspacePane>
+      </WorkspaceRoot>
+    );
   const openContact = (id: string) =>
     void run(async () =>
       load({ ...folderPage("contacts"), contact: await resolveContact(id, sessionSignal) }, false),
@@ -516,34 +573,7 @@ function Inbox({
       basePath,
     ).href;
   return (
-    <WorkspaceRoot
-      sidebar={
-        <>
-          <WorkspaceBrand brand={brand} />
-          {navigation}
-          <WorkspaceNavigation
-            label={t("Folders", "Foldery")}
-            current={page.folder}
-            busy={busy}
-            onSelect={(folder) => go(folderPage(folder))}
-            groups={folders.map((folder) => ({
-              ...folder,
-              href: pageUrl(
-                new URL(window.location.href),
-                folderPage(folder.key),
-                undefined,
-                basePath,
-              ).href,
-              trailing:
-                folder.key === "inbox" && data.unread > 0 ? (
-                  <UnreadBadge count={data.unread} />
-                ) : null,
-            }))}
-          />
-          {afterFolders}
-        </>
-      }
-    >
+    <WorkspaceRoot className="crm-workspace" sidebar={sidebar}>
       <WorkspacePane ref={heading} tabIndex={-1} aria-busy={busy} aria-label={folderLabel}>
         <WorkspaceHeader>
           {(item || page.contact) && (
@@ -559,19 +589,7 @@ function Inbox({
           )}
           <div className="ml-auto flex items-center gap-1">
             {notifications.bell}
-            <AccountMenu
-              cmsSession={mode === "cms"}
-              changeInterfaceLanguage={changeInterfaceLanguage}
-              busy={busy}
-              onSignOut={() =>
-                void run(async () => {
-                  await signOut(mode);
-                  navigate(initial, true);
-                  clear();
-                  notifySignOut(mode);
-                })
-              }
-            />
+            {account}
           </div>
         </WorkspaceHeader>
         {!item && page.contact && (

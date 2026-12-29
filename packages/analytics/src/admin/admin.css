@@ -1,6 +1,8 @@
 @import "../../../ui/src/styles.css";
 
 @source "./";
+@source "../../../cms/src/admin";
+@source "../../../crm/src/admin";
 
 [data-slot="traffic"],
 .ovr-report-table {

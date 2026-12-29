@@ -22,6 +22,7 @@ For a shared sidebar, mount the CMS at `/admin`, `/admin/pages` and `/admin/post
 - On the CRM page, import `CollectionLinks` from `@7ovr/cms/admin` and render `<Admin basePath="/admin" navigation={<CollectionLinks />} />`. If the site only has pages, pass `collections={["pages"]}` to `CollectionLinks`.
 - With Analytics installed, pass `afterFolders={<AnalyticsLink />}` to the CRM admin. Import `AnalyticsLink` from `@7ovr/analytics/admin`. This keeps Collections, Folders and Reports in the same order on every screen.
 - For a custom mount, pass the same `basePath` to the admin and the links.
+- To move between the products without a page reload, see [Switch Panels Without a Reload](https://unpkg.com/@7ovr/ui/dist/docs/preferences/language-and-theme.html#switch-panels-without-a-reload).
 
 For single-page installs, keep the existing routes.
 

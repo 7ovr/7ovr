@@ -16,6 +16,7 @@ import { availablePort, isolatedDatabase, withSite } from "./next-server.mjs";
 import { checkAdmin } from "./admin-flow.mjs";
 import { checkSignOut } from "./session-flow.mjs";
 import { checkReturns } from "./return-flow.mjs";
+import { checkSwitches } from "./switch-flow.mjs";
 import { checkPublication } from "./publication-flow.mjs";
 import { checkFollowUp } from "./follow-up-flow.mjs";
 import { checkAnalytics } from "./analytics-flow.mjs";
@@ -323,6 +324,7 @@ test("publishes a Polish draft and refreshes the public page independently of En
       await checkPublication(origin, password);
       await checkFollowUp(origin, password, client, schema);
       await checkReturns(origin, password, articleId);
+      await checkSwitches(origin, password, articleId);
     } finally {
       await failingEditor.close();
     }

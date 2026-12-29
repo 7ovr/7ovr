@@ -5,10 +5,17 @@ import {
   useCallback,
   useContext,
   useLayoutEffect,
+  useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
+import {
+  earlyHistoryScript,
+  PanelRouterProvider,
+  type AdminRouter,
+} from "@/components/panel-router";
 
 export const SessionMask = createContext(false);
 export type AdminLanguage = "en" | "pl";
@@ -23,16 +30,51 @@ interface Preferences {
 
 const PreferenceContext = createContext<Preferences | null>(null);
 
+const never = () => () => {};
+
+function dropEarlyTheme(key: string) {
+  const page = window as Window & { ovrTheme?: { key: string; sheet: CSSStyleSheet } };
+  const early = page.ovrTheme;
+  if (early?.key !== key) return;
+  delete page.ovrTheme;
+  document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+    (sheet) => sheet !== early.sheet,
+  );
+}
+
+function EarlyScript({ storageKey, nonce }: { storageKey: string; nonce: string | undefined }) {
+  const server = useSyncExternalStore(
+    never,
+    () => false,
+    () => true,
+  );
+  if (!server) return null;
+  const script = `${earlyHistoryScript}try{const t=localStorage.getItem(${JSON.stringify(storageKey)});if(t==="light"||t==="dark"){const s=new CSSStyleSheet();s.replaceSync(":root,.ovr-root{color-scheme:"+t+"!important}");document.adoptedStyleSheets=[...document.adoptedStyleSheets,s];window.ovrTheme={key:${JSON.stringify(storageKey)},sheet:s}}}catch{}`;
+  return (
+    <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: script }} />
+  );
+}
+
 export function AdminPreferences({
   children,
   fallback,
+  router,
+  nonce,
   ...preferences
-}: Preferences & { children: ReactNode; fallback?: ReactNode }) {
+}: Preferences & {
+  children: ReactNode;
+  fallback?: ReactNode;
+  router?: AdminRouter;
+  nonce?: string;
+}) {
   const [mounted, setMounted] = useState(false);
   useLayoutEffect(() => setMounted(true), []);
   return (
     <PreferenceContext.Provider value={preferences}>
-      {mounted || fallback === undefined ? children : fallback}
+      <EarlyScript storageKey={"7ovr-" + preferences.namespace + "-theme"} nonce={nonce} />
+      <PanelRouterProvider router={router}>
+        {mounted || fallback === undefined ? children : fallback}
+      </PanelRouterProvider>
     </PreferenceContext.Provider>
   );
 }
@@ -114,6 +156,7 @@ export function AdminProvider({
   storageKey?: string;
 }) {
   const [theme, changeTheme] = useStoredChoice<Theme>(storageKey, "system", themes);
+  useEffect(() => dropEarlyTheme(storageKey), [storageKey]);
   const value = useMemo(
     () => ({ lang, labels, theme, changeTheme }),
     [lang, labels, theme, changeTheme],

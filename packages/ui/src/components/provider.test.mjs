@@ -25,9 +25,10 @@ test("shared preferences apply before authentication and stay inside their works
   for (const namespace of ["cms", "crm", "analytics"]) {
     const product = element(Product, { namespace });
     const shared = renderToStaticMarkup(
-      element(AdminPreferences, { namespace: "cms", defaultLanguage: "pl" }, product),
+      element(AdminPreferences, { namespace: "cms", defaultLanguage: "pl", nonce: "abc" }, product),
     );
     assert.match(shared, /lang="pl" data-key="7ovr-cms-theme"/);
+    assert.match(shared, /<script nonce="abc">.*"7ovr-cms-theme"/);
     assert.equal(
       renderToStaticMarkup(product),
       `<div lang="en" data-key="7ovr-${namespace}-theme"></div>`,
@@ -43,7 +44,7 @@ test("a neutral fallback hides translated text until browser preferences are ava
       element(Product, { namespace: "analytics" }),
     ),
   );
-  assert.equal(markup, "Logo");
+  assert.equal(markup.replace(/<script.*<\/script>/, ""), "Logo");
 });
 
 test("a workspace renders without a CMS, browser or translation service", () => {

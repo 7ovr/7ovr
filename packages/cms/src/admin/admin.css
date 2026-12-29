@@ -1,6 +1,8 @@
 @import "../../../ui/src/styles.css";
 
 @source "./";
+@source "../../../analytics/src/admin";
+@source "../../../crm/src/admin";
 
 @layer base {
   @media (min-width: 80rem) {
