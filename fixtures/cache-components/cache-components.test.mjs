@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { hashEditorPassword } from "@7ovr/cms/editor";
 import { migrate, openStore } from "@7ovr/cms/postgres";
 import { migrate as migrateCrm } from "@7ovr/crm";
@@ -31,6 +32,17 @@ test("Cache Components serve the first publication and refresh a prerendered hom
     const html = await response.text();
     assert.ok(html.includes("<title>" + title + "</title>"), "stale metadata");
     assert.ok(html.includes("<h1>" + title + "</h1>"), "stale heading");
+  }
+  async function cacheState(path) {
+    const response = await fetch(origin + path);
+    await response.text();
+    return response.headers.get("x-nextjs-cache");
+  }
+  async function settled(path, title) {
+    await delay(4000);
+    const response = await fetch(origin + path);
+    assert.equal(response.status, 200, "a visit during publication left a missing page behind");
+    assert.ok((await response.text()).includes("<h1>" + title + "</h1>"), "stale heading");
   }
   async function sitemap() {
     const response = await fetch(origin + "/sitemap.xml");
@@ -99,6 +111,11 @@ test("Cache Components serve the first publication and refresh a prerendered hom
     const cookie = await signIn();
     await publish(scope, revision, cookie);
     await live("Updated");
+    await live("Updated");
+    assert.equal(await cacheState("/"), "HIT");
+    await delay(4000);
+    assert.notEqual(await cacheState("/"), "HIT", "publishing must refresh overlapping renders");
+    await live("Updated");
     const missing = await fetch(origin + "/en");
     assert.ok(missing.status === 200 || missing.status === 404);
     assert.doesNotMatch(await missing.text(), /<h1>Updated<\/h1>/);
@@ -108,9 +125,7 @@ test("Cache Components serve the first publication and refresh a prerendered hom
       content: { title: "Welcome" },
     });
     await publish(translation, english, cookie);
-    const translated = await fetch(origin + "/en");
-    assert.equal(translated.status, 200);
-    assert.match(await translated.text(), /<h1>Welcome<\/h1>/);
+    await settled("/en", "Welcome");
     assert.ok((await sitemap()).includes("<loc>" + origin + "/en</loc>"));
     await live("Updated");
   });
