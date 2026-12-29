@@ -169,6 +169,8 @@ The single-page setup above works at `/admin`. To use `/admin/pages` and `/admin
 export { default, metadata } from "../page";
 ```
 
+A site with [collections](../publishing/collections.md) adds `src/app/admin/collections/page.tsx` with the same export.
+
 Keep `/admin` as the entry point. After sign-in the editor selects the first configured collection. Existing links such as `/admin?collection=posts` open the matching path and keep the search, language, document and tab. A custom mount such as `/studio` needs the matching `basePath` and child routes. Leave the prop unset if the host serves only one page. The tab title combines the localized collection name and `brand.name`, for example `Pages - Tall Order`.
 
 ### Register the editor handlers

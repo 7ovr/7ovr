@@ -28,6 +28,7 @@ The interface language determines the displayed labels. Missing translations fal
 | `date`     | Stores a calendar date such as `2026-11-05` without a time zone.                                                                   |
 | `select`   | Displays each option's `label` and stores its stable `value`.                                                                      |
 | `url`      | Stores the entered domain, path, or fragment. Render with `urlHref(value)` from `@7ovr/cms` to add HTTPS to bare domains.          |
+| `computed` | Shows a value derived from other fields. Collections only. [Computed Fields](../publishing/collections.md#computed-fields)         |
 | `image`    | Stores a media `id`, `alt` text, and an optional `decorative` flag. [Image Alt Text](../media/image-alt-text.md)                   |
 
 ## Render Markdown

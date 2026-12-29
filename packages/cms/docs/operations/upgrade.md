@@ -6,6 +6,10 @@ Run `npx cms-migrate` against the site's `DATABASE_URL` before starting an updat
 
 Run `cms-migrate` before updating uploads or library routes. The separate `cms_library` ledger creates the fingerprint table for new uploads. Retain the table on rollback.
 
+## Collections
+
+Run `npx cms-migrate` before deploying a configuration with [collections](../publishing/collections.md). The separate `cms_collections` ledger lets entries hold collection items and adds their manual order. Sites without `collections` need no other change. An older CMS version ignores stored items, so keep the ledger and the items on rollback.
+
 ## Publication Review
 
 Update the CMS admin, preview route and editor API together. The new confirmation reads the authenticated `view=publication` response before enabling Publish. An older editor API cannot complete this check. Existing API clients can still publish with the revision alone. The extra review checks require no database migration. See [Preview a Saved Draft](../publishing/page-preview.md) for the shared field behavior.
