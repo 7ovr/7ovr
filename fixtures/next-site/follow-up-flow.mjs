@@ -1,6 +1,61 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
+async function recordControls(page, act) {
+  await page.evaluate(() => {
+    const controls = [
+      ...document.querySelectorAll("aside a, header button, header a, article button, article a"),
+    ];
+    const frames = new Set();
+    const recording = { active: true, frames };
+    window.recording = recording;
+    function sample() {
+      if (!recording.active) return;
+      frames.add(
+        JSON.stringify(
+          controls.map((control) => {
+            const { x, y, width, height } = control.getBoundingClientRect();
+            const pressed = control.matches(":active");
+            return [x, y, width, height, pressed ? "1" : getComputedStyle(control).opacity];
+          }),
+        ),
+      );
+      requestAnimationFrame(sample);
+    }
+    sample();
+  });
+  await act();
+  return page.evaluate(() => {
+    window.recording.active = false;
+    return [...window.recording.frames];
+  });
+}
+
+async function checkSteadyActions(page) {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.mouse.move(0, 0);
+  const copied = await recordControls(page, async () => {
+    await page.getByRole("button", { name: "Copy email" }).press("Enter");
+    await page.getByRole("status").filter({ hasText: "Copied" }).waitFor();
+  });
+  assert.equal(copied.length, 1, "Copying the address moves or fades a control");
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /@queue\.test$/);
+  await page.route("**/api/crm/inbox**", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    await route.continue();
+  });
+  const pressed = page.getByRole("button", { name: "Follow-up", pressed: true });
+  const flagged = await recordControls(page, async () => {
+    await page.getByRole("button", { name: "Follow-up" }).press("Enter");
+    await page.locator('[aria-busy="true"]').first().waitFor();
+    await pressed.waitFor();
+  });
+  assert.equal(flagged.length, 1, "Flagging an enquiry moves or fades a control");
+  await page.unroute("**/api/crm/inbox**");
+  await pressed.click();
+  await page.getByRole("button", { name: "Follow-up", pressed: false }).waitFor();
+}
+
 export async function checkFollowUp(origin, password, client, schema) {
   await client.query(`SET search_path TO ${schema}`);
   await client.query(`INSERT INTO ${schema}.crm_submissions(form,label,answers)
@@ -42,6 +97,7 @@ export async function checkFollowUp(origin, password, client, schema) {
     await page.getByText("Question 11", { exact: true }).waitFor();
     await page.keyboard.press("Alt+ArrowUp");
     await page.getByText("Question 10", { exact: true }).waitFor();
+    await checkSteadyActions(page);
     await page.getByRole("button", { name: "Follow-up" }).focus();
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "Follow-up", pressed: true }).waitFor();
