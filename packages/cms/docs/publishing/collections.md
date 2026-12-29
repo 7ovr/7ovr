@@ -34,12 +34,12 @@ collections: {
 },
 ```
 
-| Option     | Behavior                                                                                                                        |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `fields`   | The same field types, `localized`, `required`, `label`, `help` and `section` options as pages and posts. `id` is reserved.      |
-| `label`    | The names editors see. Without it the section uses the key, such as `Products`, and the button reads **Create Item**.           |
-| `rowLabel` | The stored `text` field that titles an item in lists and in Trash. It defaults to `title`, then to the first text field.        |
-| `columns`  | Extra list columns in order. Use `text`, `number`, `date`, `url`, `select`, `checkbox` or `computed` fields from the top level. |
+| Option     | Behavior                                                                                                                                                                                                             |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fields`   | The same field types, `localized`, `required`, `label`, `help` and `section` options as pages and posts. `id` is reserved.                                                                                           |
+| `label`    | The names editors see. Without it the section uses the key, such as `Products`, and the button reads **Create Item**.                                                                                                |
+| `rowLabel` | The stored `text` field that titles an item in lists and in Trash. It defaults to `title`, then to the first text field.                                                                                             |
+| `columns`  | Extra list columns in order. Use `text`, `number`, `date`, `url`, `select`, `checkbox` or `computed` fields from the top level. They replace the **Publication** column, because **Languages** shows the same state. |
 
 Nothing about a collection is built in. A URL, a price or a promotion switch exists only if you add the field. Fields are shared across languages unless you set `localized: true`. The picture above is localized so each language carries its own alt text.
 
