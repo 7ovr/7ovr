@@ -75,7 +75,7 @@ export function Admin({ defaultLanguage = "en", ...props }: AdminProps = {}) {
   const { language, changeLanguage, themeKey } = useAdminPreferences("analytics", defaultLanguage);
   return (
     <AdminProvider lang={language} storageKey={themeKey}>
-      <SessionBoundary owner={mode}>
+      <SessionBoundary owner={mode} brand={props.brand}>
         <Dashboard
           {...props}
           mode={mode ?? "analytics"}

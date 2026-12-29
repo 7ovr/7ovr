@@ -11,7 +11,7 @@ Before releasing a product, pack any new dependency from the tested checkout. In
 | Package | Pack                | Publish                                                                                                 | Verify                              |
 | ------- | ------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------- |
 | Core    | `npm run pack:core` | `npm publish ./packages/core/7ovr-core-0.0.5.tgz --access public --registry=https://registry.npmjs.org` | `npm view @7ovr/core@0.0.5 version` |
-| UI      | `npm run pack:ui`   | `npm publish ./packages/ui/7ovr-ui-0.0.4.tgz --access public --registry=https://registry.npmjs.org`     | `npm view @7ovr/ui@0.0.4 version`   |
+| UI      | `npm run pack:ui`   | `npm publish ./packages/ui/7ovr-ui-0.0.5.tgz --access public --registry=https://registry.npmjs.org`     | `npm view @7ovr/ui@0.0.4 version`   |
 
 Use `--tag next` for prereleases. The CMS-only prerelease command checks both exact pins against npm before packaging. Use it when both dependencies are already published.
 

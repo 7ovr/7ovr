@@ -131,7 +131,7 @@ export function Admin({ defaultLanguage = "en", ...props }: AdminProps = {}) {
   const { language, themeKey, changeLanguage } = useAdminPreferences("cms", defaultLanguage);
   return (
     <AdminProvider lang={language} storageKey={themeKey}>
-      <SessionBoundary owner="cms">
+      <SessionBoundary owner="cms" brand={props.brand}>
         <Workspace {...props} changeInterfaceLanguage={changeLanguage} />
       </SessionBoundary>
     </AdminProvider>

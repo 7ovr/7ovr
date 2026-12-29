@@ -7,14 +7,15 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogContent,
-  AlertDialogTitle,
-} from "@/components/alert-dialog";
+import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
+import { cn } from "cn";
+import { AlertDialog, AlertDialogPortal } from "@/components/alert-dialog";
+import { Brand, type AdminBrand } from "@/components/brand";
+import { Button } from "@/components/button";
 import { clearRecovery, hasSignOutStorage, onSignOut } from "@/components/cms-session";
 import { SessionMask, useAdminUI, type AdminNamespace } from "@/components/provider";
+import { Spinner } from "@/components/spinner";
+import { StatePanel } from "@/components/state-panel";
 
 const SessionExpiry = createContext<{ current: (() => void) | undefined } | null>(null);
 export function useSessionExpiry(handler: (() => void) | undefined) {
@@ -42,16 +43,19 @@ export function useSessionActive(active: boolean) {
 
 export function SessionBoundary({
   owner,
+  brand,
   children,
 }: {
   owner: AdminNamespace | undefined;
+  brand?: AdminBrand | undefined;
   children: ReactNode;
 }) {
-  const { lang } = useAdminUI();
+  const pl = useAdminUI().lang === "pl";
   const [session, setSession] = useState(() => ({ id: 0, controller: new AbortController() }));
   const expiry = useRef<(() => void) | undefined>(undefined);
   const [signedIn, setSignedIn] = useState(false);
   const [check, setCheck] = useState<"idle" | "pending" | "failed">("idle");
+  const [returning, setReturning] = useState(false);
   const checkDialog = useRef<HTMLDivElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -87,6 +91,7 @@ export function SessionBoundary({
       if (focused instanceof HTMLElement && focused.closest(".ovr-workspace, .ovr-portal")) {
         previousFocus.current ??= focused;
       }
+      setReturning(previous !== undefined);
       setCheck("pending");
       try {
         const response = await fetch("/api/" + owner + "/auth/get-session", {
@@ -162,22 +167,55 @@ export function SessionBoundary({
       </SessionActive.Provider>
       {check !== "idle" && (
         <AlertDialog open>
-          <AlertDialogContent ref={checkDialog} finalFocus={false}>
-            <AlertDialogTitle aria-live="polite">
-              {check === "pending"
-                ? lang === "pl"
-                  ? "Sprawdzanie sesji…"
-                  : "Checking your session…"
-                : lang === "pl"
-                  ? "Nie udało się sprawdzić sesji."
-                  : "Could not check your session."}
-            </AlertDialogTitle>
-            {check === "failed" && (
-              <AlertDialogAction autoFocus onClick={() => void handlers.current?.verify()}>
-                {lang === "pl" ? "Spróbuj ponownie" : "Retry"}
-              </AlertDialogAction>
-            )}
-          </AlertDialogContent>
+          <AlertDialogPortal>
+            <AlertDialogPrimitive.Popup
+              ref={checkDialog}
+              finalFocus={false}
+              className="fixed inset-0 z-50 flex flex-col overflow-y-auto overscroll-contain bg-background font-sans text-foreground antialiased outline-none"
+            >
+              <div
+                className={cn(
+                  "m-auto max-w-full p-6",
+                  returning && "transition-opacity delay-300 duration-200 starting:opacity-0",
+                )}
+              >
+                <StatePanel
+                  role={check === "failed" ? "alert" : "status"}
+                  media={<Brand brand={brand} />}
+                  title={
+                    <AlertDialogPrimitive.Title>
+                      {check === "pending"
+                        ? pl
+                          ? "Sprawdzanie sesji…"
+                          : "Checking your session…"
+                        : pl
+                          ? "Nie udało się sprawdzić sesji."
+                          : "Could not check your session."}
+                    </AlertDialogPrimitive.Title>
+                  }
+                  description={
+                    <AlertDialogPrimitive.Description>
+                      {check === "pending"
+                        ? pl
+                          ? "Upewniamy się, że nadal masz dostęp do panelu. To potrwa tylko chwilę."
+                          : "Making sure you still have access to your workspace. This takes only a moment."
+                        : pl
+                          ? "Sprawdź połączenie i spróbuj ponownie."
+                          : "Check your connection and try again."}
+                    </AlertDialogPrimitive.Description>
+                  }
+                >
+                  {check === "failed" ? (
+                    <Button autoFocus onClick={() => void handlers.current?.verify()}>
+                      {pl ? "Spróbuj ponownie" : "Retry"}
+                    </Button>
+                  ) : (
+                    <Spinner aria-hidden="true" />
+                  )}
+                </StatePanel>
+              </div>
+            </AlertDialogPrimitive.Popup>
+          </AlertDialogPortal>
         </AlertDialog>
       )}
     </>
