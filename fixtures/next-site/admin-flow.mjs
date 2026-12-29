@@ -317,6 +317,10 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByRole("option", { name: "Angielski" }).click();
     await page.keyboard.press("Escape");
     const search = page.getByRole("searchbox");
+    async function enquiryMenu(name) {
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name, exact: true }).click();
+    }
     // A bookmarked detail must persist the same read state as a row click.
     const getInbox = async () => (await context.request.get(origin + "/api/crm/inbox")).json();
     const beforeLink = await getInbox();
@@ -329,13 +333,15 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       assert.equal((await getInbox()).unread, 1);
       await bookmark.goto(origin + "/admin/inbox" + link);
       await bookmark.getByRole("heading", { name: "Submission details" }).waitFor();
-      await bookmark.getByText("Read", { exact: true }).waitFor();
+      const read = bookmark.getByRole("switch", { name: "Read", exact: true });
+      await read.and(bookmark.locator("[aria-checked=true]")).waitFor();
       const afterLink = await getInbox();
       assert.equal(afterLink.unread, 0);
       assert.equal(afterLink.items[0].read, true);
-      await bookmark.getByRole("button", { name: "Mark unread", exact: true }).click();
-      await bookmark.getByRole("heading", { name: "Inbox", exact: true }).waitFor();
+      await read.click();
+      await read.and(bookmark.locator("[aria-checked=false][aria-disabled=false]")).waitFor();
       assert.equal((await getInbox()).unread, 1);
+      await bookmark.getByRole("heading", { name: "Submission details" }).waitFor();
     } finally {
       await bookmark.close();
     }
@@ -390,26 +396,40 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     assert.equal(page.url(), origin + "/admin/inbox");
     await page.getByRole("button", { name: "reader@example.test", exact: true }).click();
     await page.getByText(message, { exact: true }).waitFor();
-    await page.getByText("After 12 months without contact").waitFor();
+    const autoDelete = page.getByRole("switch", { name: "Delete automatically" });
+    const on = page.locator("[aria-checked=true][aria-disabled=false]");
+    const off = page.locator("[aria-checked=false][aria-disabled=false]");
+    await autoDelete.and(on).waitFor();
+    await page.getByText("After 12 months without contact with this person.").waitFor();
     assert.equal(
-      await page.getByRole("link", { name: "Reply by email" }).getAttribute("href"),
+      await page.getByRole("link", { name: "Reply", exact: true }).getAttribute("href"),
       "mailto:reader@example.test",
     );
-    await page.getByRole("button", { name: "Follow-up" }).click();
-    await page.getByRole("button", { name: "Follow-up", pressed: true }).waitFor();
+    const flag = page.getByRole("switch", { name: "Flagged" });
+    await flag.click();
+    await flag.and(on).waitFor();
+    await page.getByRole("img", { name: "Flagged" }).waitFor();
     if (process.env.CRM_SCREENSHOTS)
       await page.screenshot({ path: process.env.CRM_SCREENSHOTS + "/follow-up.png" });
-    await page.getByRole("button", { name: "Record reply now" }).click();
-    await page.getByText("Last external reply", { exact: false }).waitFor();
-    await page.getByRole("button", { name: "Protect message" }).click();
-    await page.getByText("This message is protected").waitFor();
-    assert.equal(await page.locator("dd strong").count(), 0);
+    const replied = page.getByRole("switch", { name: "Replied" });
+    await replied.click();
+    await replied.and(on).waitFor();
+    assert.ok((await getInbox()).items[0].lastContactAt);
+    await replied.click();
+    await replied.and(off).waitFor();
+    assert.equal((await getInbox()).items[0].lastContactAt, null);
+    await replied.click();
+    await replied.and(on).waitFor();
+    await autoDelete.click();
+    await autoDelete.and(off).waitFor();
+    await page.getByText("Kept until you delete it.").waitFor();
+    assert.equal(await page.locator("article strong").count(), 0);
     assert.equal((await getInbox()).unread, 0);
-    await page.getByRole("button", { name: "Archive", exact: true }).click();
+    await enquiryMenu("Archive");
     await page.getByText("No matching submissions").waitFor();
     await page.getByRole("button", { name: "Undo archive" }).click();
     await page.getByRole("button", { name: "reader@example.test", exact: true }).click();
-    await page.getByRole("button", { name: "Archive", exact: true }).click();
+    await enquiryMenu("Archive");
     await page.getByText("No matching submissions").waitFor();
     await page.getByRole("button", { name: "Clear filters", exact: true }).click();
     await page.getByText("No submissions yet").waitFor();
@@ -424,10 +444,9 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
       true,
     );
-    await page.getByText("This message is protected").waitFor();
-    await page.getByRole("button", { name: "Resume auto-delete" }).click();
-    await page.getByText("After 12 months without contact").waitFor();
-    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await autoDelete.and(off).click();
+    await autoDelete.and(on).waitFor();
+    await enquiryMenu("Delete");
     await page.getByRole("button", { name: "Delete submission", exact: true }).click();
     await page.getByText("No archived submissions").waitFor();
     await page.setViewportSize({ width: 1280, height: 720 });

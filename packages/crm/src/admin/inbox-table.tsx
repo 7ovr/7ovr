@@ -5,7 +5,6 @@ import { TableFilter } from "@7ovr/ui/table-filter";
 import { TableToolbar, TableToolbarActions, TableToolbarFilters } from "@7ovr/ui/table-toolbar";
 import {
   ArchiveIcon,
-  ArchiveRestoreIcon,
   ChevronDownIcon,
   ChevronUpIcon,
   ChevronsUpDownIcon,
@@ -14,11 +13,10 @@ import {
   ListFilterIcon,
   CircleCheckIcon,
   CircleDotIcon,
-  MailIcon,
-  MailOpenIcon,
   RefreshCwIcon,
   SearchIcon,
-  Trash2Icon,
+  FunnelXIcon,
+  UserRoundIcon,
 } from "lucide-react";
 import { Badge } from "@7ovr/ui/badge";
 import { Button } from "@7ovr/ui/button";
@@ -40,7 +38,6 @@ import {
   DropdownMenuGroup,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
 } from "@7ovr/ui/dropdown-menu";
 import { EmptyState, EmptyTableRow } from "@7ovr/ui/empty-state";
 import { Spinner } from "@7ovr/ui/spinner";
@@ -52,9 +49,11 @@ import {
   Timestamp,
   FormBadge,
   SubmissionStatus,
+  FlagMark,
   senderLabel,
   type Entry,
 } from "@/admin/presentation";
+import { DeleteItem, RowItems, type Act } from "@/admin/enquiry-actions";
 import { InboxSearch } from "@/admin/filters";
 
 function RowActions({
@@ -68,41 +67,22 @@ function RowActions({
   entry: Entry;
   busy: boolean;
   open: () => void;
-  action: (value: Mutation["action"]) => void;
+  action: Act;
 }) {
   const t = useCopy();
   return (
     <TableActions name={directory ? entry.preview : senderLabel(entry)} disabled={busy}>
-      <DropdownMenuItem onClick={open}>
-        {directory ? <UsersIcon /> : <InboxIcon />}
-        {directory
-          ? t("Open contact", "Otwórz kontakt")
-          : t("Open submission", "Otwórz zgłoszenie")}
-      </DropdownMenuItem>
-      {!directory && (
+      {directory ? (
         <>
-          <DropdownMenuItem onClick={() => action(entry.read ? "unread" : "read")}>
-            {entry.read ? <MailIcon /> : <MailOpenIcon />}
-            {entry.read
-              ? t("Mark unread", "Oznacz jako nieprzeczytane")
-              : t("Mark read", "Oznacz jako przeczytane")}
+          <DropdownMenuItem onClick={open}>
+            <UserRoundIcon />
+            {t("Open contact", "Otwórz kontakt")}
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => action(entry.flagged ? "unflag" : "flag")}>
-            {entry.flagged
-              ? t("Remove flag", "Usuń flagę")
-              : t("Flag for follow-up", "Oznacz do kontaktu")}
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => action(entry.archived ? "restore" : "archive")}>
-            {entry.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
-            {entry.archived ? t("Restore", "Przywróć") : t("Archive", "Archiwizuj")}
-          </DropdownMenuItem>
+          <DeleteItem onClick={() => action("delete")} />
         </>
+      ) : (
+        <RowItems entry={entry} open={open} action={action} />
       )}
-      <DropdownMenuSeparator />
-      <DropdownMenuItem variant="destructive" onClick={() => action("delete")}>
-        <Trash2Icon />
-        {t("Delete", "Usuń")}
-      </DropdownMenuItem>
     </TableActions>
   );
 }
@@ -167,6 +147,11 @@ function EmptyInbox({ page, reset }: { page: Page; reset: () => void }) {
     >
       {(filtered || page.status !== defaultStatus(page.folder)) && (
         <Button variant="secondary" onClick={reset}>
+          {filtered || page.contact ? (
+            <FunnelXIcon data-icon="inline-start" />
+          ) : (
+            <InboxIcon data-icon="inline-start" />
+          )}
           {filtered || page.contact
             ? t("Clear filters", "Wyczyść filtry")
             : t("Back to inbox", "Wróć do skrzynki")}
@@ -228,8 +213,8 @@ export function InboxTable({
   }
   const statuses: { value: Page["status"]; label: string }[] = [
     { value: "inbox", label: t("Active", "Aktywne") },
-    { value: "flagged", label: t("Follow-up", "Do kontaktu") },
-    { value: "awaiting", label: t("No reply recorded", "Bez odnotowanej odpowiedzi") },
+    { value: "flagged", label: t("Flagged", "Z flagą") },
+    { value: "awaiting", label: t("Unanswered", "Bez odpowiedzi") },
     { value: "unread", label: t("Unread", "Nieprzeczytane") },
     { value: "read", label: t("Read", "Przeczytane") },
     { value: "archived", label: t("Archived", "Archiwum") },
@@ -263,7 +248,7 @@ export function InboxTable({
           <TableToolbarFilters>
             <TableFilter
               icon={ListFilterIcon}
-              label={t("Type", "Typ")}
+              label={t("Form", "Formularz")}
               value={page.form}
               items={[
                 { value: "", label: t("All", "Wszystkie") },
@@ -411,45 +396,48 @@ export function InboxTable({
                     directory ? contactLabel : page.contact ? labels.message : labels.submission
                   }
                 >
-                  <Button
-                    variant="link"
-                    disabled={busy}
-                    className="h-auto max-w-full justify-start px-0 text-left font-medium whitespace-normal text-foreground hover:no-underline"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      open(entry);
-                    }}
-                  >
-                    {page.contact ? (
-                      <span className="line-clamp-2 min-w-0 wrap-anywhere">
-                        {entry.message || (
-                          <span className="font-normal text-muted-foreground">
-                            {t("No message", "Brak wiadomości")}
-                          </span>
-                        )}
-                      </span>
-                    ) : (
-                      <span className="min-w-0 wrap-anywhere">
-                        <span
-                          className={
-                            directory || (!entry.read && !entry.archived)
-                              ? "font-semibold"
-                              : undefined
-                          }
-                        >
-                          <bdi>{senderLabel(entry)}</bdi>
-                        </span>
-                        {entry.contactName &&
-                          entry.senderEmail &&
-                          entry.contactName !== entry.senderEmail && (
-                            <span className="font-normal text-muted-foreground @max-[47rem]/document-list:mt-0.5 @max-[47rem]/document-list:block @max-[47rem]/document-list:text-[0.8125rem]">
-                              {" "}
-                              (<bdi>{entry.senderEmail}</bdi>)
+                  <span className="inline-flex max-w-full items-center gap-1.5">
+                    <Button
+                      variant="link"
+                      disabled={busy}
+                      className="h-auto max-w-full justify-start px-0 text-left font-medium whitespace-normal text-foreground hover:no-underline"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        open(entry);
+                      }}
+                    >
+                      {page.contact ? (
+                        <span className="line-clamp-2 min-w-0 wrap-anywhere">
+                          {entry.message || (
+                            <span className="font-normal text-muted-foreground">
+                              {t("No message", "Brak wiadomości")}
                             </span>
                           )}
-                      </span>
-                    )}
-                  </Button>
+                        </span>
+                      ) : (
+                        <span className="min-w-0 wrap-anywhere">
+                          <span
+                            className={
+                              directory || (!entry.read && !entry.archived)
+                                ? "font-semibold"
+                                : undefined
+                            }
+                          >
+                            <bdi>{senderLabel(entry)}</bdi>
+                          </span>
+                          {entry.contactName &&
+                            entry.senderEmail &&
+                            entry.contactName !== entry.senderEmail && (
+                              <span className="font-normal text-muted-foreground @max-[47rem]/document-list:mt-0.5 @max-[47rem]/document-list:block @max-[47rem]/document-list:text-[0.8125rem]">
+                                {" "}
+                                (<bdi>{entry.senderEmail}</bdi>)
+                              </span>
+                            )}
+                        </span>
+                      )}
+                    </Button>
+                    {!directory && entry.flagged && <FlagMark />}
+                  </span>
                 </TableCell>
                 {directory && (
                   <TableCell mobileLabel={labels.submissions}>

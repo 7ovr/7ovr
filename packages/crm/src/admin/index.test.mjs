@@ -2,7 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { entries, initial, readLocation, pageUrl } from "../../dist/admin/client.js";
+import {
+  answersOf,
+  applyAction,
+  entries,
+  initial,
+  overdue,
+  readLocation,
+  pageUrl,
+} from "../../dist/admin/client.js";
 import { Admin } from "@7ovr/crm/admin";
 import { AdminProvider } from "@7ovr/ui/provider";
 import { Timestamp } from "../../dist/admin/presentation.js";
@@ -39,6 +47,50 @@ test("the contact cell follows the inbox sender format without duplicating an ad
         : "Contactmaya@example.test",
     );
   }
+});
+
+test("an enquiry shows its message once and keeps every answer missing from the heading", () => {
+  const answer = (name, value) => ({ name, label: name, value });
+  const item = {
+    senderEmail: "maya@example.test",
+    messageField: "message",
+    answers: [
+      answer("name", "Maya Reed"),
+      answer("company", "Maya Reed"),
+      answer("email", "Maya@example.test"),
+      answer("message", "Hello"),
+      answer("consent", true),
+    ],
+  };
+  const { message, rest } = answersOf(item, "Maya Reed");
+  assert.equal(message, "Hello");
+  assert.deepEqual(
+    rest.map(({ name }) => name),
+    ["company", "consent"],
+  );
+  const blank = answersOf({ ...item, messageField: null }, "maya@example.test");
+  assert.equal(blank.message, undefined);
+  assert.deepEqual(
+    blank.rest.map(({ name }) => name),
+    ["name", "company", "message", "consent"],
+  );
+});
+
+test("status switches map to reversible changes and warn before an overdue cleanup", () => {
+  const item = { read: true, flagged: false, retentionHold: false, lastContactAt: null };
+  assert.equal(applyAction(item, "unread").read, false);
+  assert.equal(applyAction(item, "flag").flagged, true);
+  assert.equal(applyAction(item, "hold").retentionHold, true);
+  const replied = applyAction(item, "contacted");
+  assert.ok(replied.lastContactAt);
+  assert.equal(applyAction(replied, "uncontacted").lastContactAt, null);
+  assert.equal(applyAction(item, "archive"), undefined);
+
+  const now = new Date().toISOString();
+  const old = { createdAt: "2020-01-01T00:00:00.000Z", retentionMonths: 12 };
+  assert.equal(overdue(old), true);
+  assert.equal(overdue({ ...old, lastContactAt: now }), false);
+  assert.equal(overdue({ ...old, retentionMonths: undefined }), false);
 });
 
 test("submission dates use the active admin language across renders", () => {
@@ -183,6 +235,9 @@ test("message navigation remembers previous IDs and corrects paging after replie
   sequence.leave("1");
   sequence.rejoin("1");
   assert.equal(sequence.offset(2, 10), 9);
+  sequence.stay("1");
+  assert.equal(sequence.offset(2, 10), 10);
+  sequence.move("1");
   sequence.remember(2, [{ id: "11" }], true, null, ["1"]);
   assert.equal(sequence.offset(3, 10), 11);
   sequence.leave("1");

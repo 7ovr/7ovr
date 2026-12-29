@@ -199,6 +199,8 @@ type Row = {
   contactName: string | null;
   senderEmail: string | null;
   createdAt: Date;
+  lastContactAt?: Date | null;
+  retentionHold?: boolean;
   read: boolean;
   archived: boolean;
 };
@@ -273,13 +275,13 @@ function submissionQuery(
   const [archived, read] = statusFlags(folder);
   return {
     text: `WITH senders AS NOT MATERIALIZED (
-        SELECT id,form,label,created_at,is_read,archived,follow_up,${includeAnswers ? "answers," : ""}left(answers->0->>'value',140) AS preview,
+        SELECT id,form,label,created_at,is_read,archived,follow_up,last_contact_at,retention_hold,${includeAnswers ? "answers," : ""}left(answers->0->>'value',140) AS preview,
                sender_name AS sender, ${contactEmail("$8")} AS email FROM crm_submissions
       WHERE ($1::boolean IS NULL OR archived=$1) AND ($2::text IS NULL OR form=$2)
       AND ($3::boolean IS NULL OR is_read=$3) ${followUp(folder)}
       ${consentField ? "AND answers @> jsonb_build_array(jsonb_build_object('name',$10::text,'value',true))" : ""}
       ) ${order.start} SELECT id,form,label,${includeAnswers ? "answers," : ""}preview,created_at AS "createdAt",is_read AS read,archived,follow_up AS flagged,
-               sender AS "contactName",email AS "senderEmail" ${order.column}
+               last_contact_at AS "lastContactAt",retention_hold AS "retentionHold",sender AS "contactName",email AS "senderEmail" ${order.column}
         FROM senders WHERE ($6::text IS NULL OR strpos(lower(sender),lower($6))>0 OR strpos(email,lower($6))>0) ${order.end}`,
     values: [
       archived,
@@ -452,7 +454,7 @@ function contactQuery(
   return {
     text: `WITH target AS MATERIALIZED (SELECT ${contactEmail("$1")} AS email FROM crm_submissions WHERE id=$2::uuid),
        addresses AS NOT MATERIALIZED (
-        SELECT id, form, label, created_at, is_read, archived, follow_up,last_contact_at,
+        SELECT id, form, label, created_at, is_read, archived, follow_up,last_contact_at,retention_hold,
           CASE WHEN $2::uuid IS NOT NULL THEN left(answers->0->>'value',140) END AS preview,
           ${contactEmail("$1")} AS email,
           CASE WHEN $2::uuid IS NOT NULL THEN (
@@ -478,7 +480,8 @@ function contactQuery(
                strpos(lower(CASE WHEN $2 IS NULL THEN contact_name ELSE sender END),lower($4))>0)
       ) ${order.start}
       SELECT id, form, label, message, CASE WHEN $2 IS NULL THEN email ELSE preview END AS preview,
-        created_at AS "createdAt", is_read AS read, archived,follow_up AS flagged, submissions, email AS "senderEmail",
+        created_at AS "createdAt", is_read AS read, archived,follow_up AS flagged,
+        last_contact_at AS "lastContactAt",retention_hold AS "retentionHold", submissions, email AS "senderEmail",
         CASE WHEN $2 IS NULL THEN contact_name ELSE sender END AS "contactName" ${order.column}
       FROM ranked WHERE ($2 IS NOT NULL OR rank=1)
       ${order.end}`,
@@ -608,6 +611,7 @@ export async function change(pool: Pool, command: Mutation) {
     flag: "UPDATE crm_submissions SET follow_up=true WHERE id=$1",
     unflag: "UPDATE crm_submissions SET follow_up=false WHERE id=$1",
     contacted: "UPDATE crm_submissions SET last_contact_at=clock_timestamp() WHERE id=$1",
+    uncontacted: "UPDATE crm_submissions SET last_contact_at=NULL WHERE id=$1",
     read: "UPDATE crm_submissions SET is_read=true WHERE id=$1",
     unread: "UPDATE crm_submissions SET is_read=false WHERE id=$1",
     archive:
