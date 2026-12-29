@@ -52,6 +52,22 @@ export function Moment({ date }: { date: string }) {
   return <time dateTime={date}>{timestamp(lang, date)}</time>;
 }
 
+export function ShortMoment({ date }: { date: string }) {
+  const { lang } = useAdminUI();
+  const value = new Date(date);
+  return (
+    <time dateTime={date}>
+      {value.toLocaleString(lang, {
+        day: "numeric",
+        month: "short",
+        hour: "numeric",
+        minute: "2-digit",
+        ...(value.getFullYear() !== new Date().getFullYear() && { year: "numeric" }),
+      })}
+    </time>
+  );
+}
+
 export const Timestamp = memo(function Timestamp({ date }: { date: string }) {
   return (
     <Badge

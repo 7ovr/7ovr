@@ -78,6 +78,7 @@ import { EmptyState, EmptyTableRow } from "@7ovr/ui/empty-state";
 import { SearchInput } from "@7ovr/ui/search-input";
 import { Badge } from "@7ovr/ui/badge";
 import { LanguageStatus } from "@/admin/language-status";
+import type { LanguageFlags } from "@/admin/language-flag";
 import { StatusBadge } from "@/admin/status-badge";
 import { languageLabel } from "@/admin/language-select";
 import type { publicationSummary } from "@/admin/collection-index";
@@ -146,8 +147,10 @@ export function CollectionTable({
   list,
   onChange,
   collection,
+  languageFlags,
 }: {
   collection?: CollectionList | undefined;
+  languageFlags: LanguageFlags | undefined;
   data: DocumentItem[];
   showModel: boolean;
   kind: Kind;
@@ -469,7 +472,11 @@ export function CollectionTable({
                     );
                   })}
                   <TableCell mobileLabel={t("Languages")}>
-                    <LanguageStatus languages={row.languages} shared={row.shared} />
+                    <LanguageStatus
+                      languages={row.languages}
+                      shared={row.shared}
+                      flags={languageFlags}
+                    />
                   </TableCell>
                   {showPublication && (
                     <TableCell mobileLabel={t("Publication")} className="text-right">

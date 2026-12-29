@@ -190,7 +190,7 @@ If the dashboard returns `503` during setup, check the server warnings for missi
 The dashboard compares consecutive periods of the same length using calendar days in the site time zone. For 8–14 March, the previous period is 1–7 March. Each browser counts once in each period it visited. The comparison covers total unique visitors and page views. The daily chart, table and page ranking still describe the selected range.
 
 - For completed periods, the dashboard shows the absolute change and the percentage change. If the previous count was zero, only the absolute change is shown for that metric.
-- Today is in progress. To compare full days, choose **End range yesterday**. This moves the selected dates back one day when the full range fits in retained history. Analytics stores daily counts, so it cannot compare part of today with the same hours yesterday.
+- A **Today in progress** label marks a range that includes today. To compare full days, open its info button and choose **Show up to yesterday**. This moves the selected dates back one day when the full range fits in retained history. Analytics stores daily counts, so it cannot compare part of today with the same hours yesterday.
 - A known gap in either period hides both changes. The dashboard lists affected dates by cause and keeps the recorded totals visible. Gap markers are best effort. For example, turning collection off does not create historical gap markers.
 - Both ranges must fit in retention. With the default 365 days, a 365-day report has no previous year to compare. Analytics also requires at least one retained visit on or before the first day of the previous period. This conservative check can hide comparisons on quiet sites. The first visit cannot establish when collection began.
 

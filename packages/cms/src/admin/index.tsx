@@ -22,6 +22,7 @@ import { WorkspaceRoot } from "@7ovr/ui/shell";
 import type { AdminBrand } from "@7ovr/ui/brand";
 import { SignIn, AccountMenu } from "@7ovr/ui/account";
 import { languageLabel } from "@/admin/language-select";
+import type { LanguageFlags } from "@/admin/language-flag";
 import {
   indexCollections,
   publicationSummary,
@@ -121,6 +122,7 @@ export interface AdminProps {
     | ((page: { model: string; path?: string; locale: string }) => string | undefined);
   defaultLanguage?: AdminLanguage;
   fieldTranslations?: Partial<Record<AdminLanguage, Readonly<Record<string, string>>>>;
+  languageFlags?: LanguageFlags;
   brand?: AdminBrand;
   previewPath?: string;
   navigation?: ReactNode;
@@ -139,6 +141,7 @@ export function Admin({ defaultLanguage = "en", ...props }: AdminProps = {}) {
 }
 function Workspace({
   fieldTranslations,
+  languageFlags,
   brand,
   searchInUrl = false,
   basePath,
@@ -750,6 +753,7 @@ function Workspace({
           ) : (
             <CollectionTable
               key={section}
+              languageFlags={languageFlags}
               busy={busy}
               collection={
                 definition && {

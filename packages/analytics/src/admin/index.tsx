@@ -19,6 +19,7 @@ import { SignIn, AccountMenu } from "@7ovr/ui/account";
 import { Alert, AlertDescription, AlertTitle } from "@7ovr/ui/alert";
 import { Button } from "@7ovr/ui/button";
 import { Badge } from "@7ovr/ui/badge";
+import { InfoPopover } from "@7ovr/ui/info-popover";
 import {
   HoverPopover,
   PopoverContent,
@@ -318,26 +319,34 @@ function Dashboard({
                   <GlobeIcon data-icon="inline-start" aria-hidden="true" />
                   {data.timeZone}
                 </Badge>
+                {inProgress && (
+                  <Badge variant="secondary" className="h-auto min-h-6 overflow-visible py-0 pr-0">
+                    {t("Today in progress", "Dziś w toku")}
+                    <InfoPopover label={t("About today's numbers", "O dzisiejszych liczbach")}>
+                      <p>
+                        {t(
+                          "Today is not over yet, so its numbers will change.",
+                          "Dzisiejszy dzień jeszcze trwa, więc jego liczby się zmienią.",
+                        )}
+                      </p>
+                      {throughYesterday && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="self-start"
+                          disabled={busy}
+                          onClick={() => {
+                            pane.current?.focus({ preventScroll: true });
+                            change(throughYesterday);
+                          }}
+                        >
+                          {t("Show up to yesterday", "Pokaż do wczoraj")}
+                        </Button>
+                      )}
+                    </InfoPopover>
+                  </Badge>
+                )}
               </div>
-              {inProgress && (
-                <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                  {t("Today is still in progress", "Dzisiejsze dane są częściowe")}
-                  {throughYesterday && (
-                    <Button
-                      variant="link"
-                      size="sm"
-                      className="h-auto px-0 text-xs max-md:min-h-11"
-                      disabled={busy}
-                      onClick={() => {
-                        pane.current?.focus({ preventScroll: true });
-                        change(throughYesterday);
-                      }}
-                    >
-                      {t("End range yesterday", "Pokaż zakres do wczoraj")}
-                    </Button>
-                  )}
-                </div>
-              )}
               {data.range.clamped && (
                 <p className="text-sm text-muted-foreground">
                   {t(
@@ -396,14 +405,6 @@ function Dashboard({
               {t(
                 "Comparison unavailable. The previous period extends beyond retained history.",
                 "Porównanie niedostępne. Poprzedni okres wykracza poza zachowaną historię.",
-              )}
-            </p>
-          )}
-          {data.comparison?.status === "insufficient_history" && (
-            <p className="text-sm text-muted-foreground">
-              {t(
-                "Not enough recorded history to compare with the previous period.",
-                "Za mało danych historycznych do porównania z poprzednim okresem.",
               )}
             </p>
           )}
