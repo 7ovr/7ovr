@@ -440,6 +440,24 @@ test(
       store.createCollectionItem("products", "11111111-1111-1111-1111-111111111111"),
       /Invalid collection item ID/,
     );
+    const first = { entryId: randomUUID(), locale: null };
+    const create = { kind: "collections", model: "products" };
+    const draft = (content) => ({ content, path: null });
+    await assert.rejects(store.saveDraft(first, 0, draft({ other: 1 }), { create }), /other/);
+    await assert.rejects(store.saveDraft(first, 0, draft({ setup: 8 })), /Unknown entry/);
+    await assert.rejects(
+      store.saveDraft(first, 0, draft({}), { create: { ...create, model: "missing" } }),
+      /Unknown/,
+    );
+    assert.equal(await store.saveDraft(first, 0, draft({ setup: 8 }), { create }), 1);
+    await assert.rejects(store.saveDraft(first, 0, draft({}), { create }), RevisionConflict);
+    await assert.rejects(
+      store.saveDraft({ ...first, locale: "pl" }, 0, draft({}), {
+        create: { ...create, model: "faq" },
+      }),
+      /Unknown entry/,
+    );
+    await store.deleteEntry("collections", first.entryId);
     const planter = await store.createCollectionItem("products");
     const knob = await store.createCollectionItem("products");
     const question = await store.createCollectionItem("faq");

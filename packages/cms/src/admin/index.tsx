@@ -26,7 +26,10 @@ import {
   indexCollections,
   publicationSummary,
   recordSavedDraft,
+  readUnsaved,
+  unsavedRow,
   matchesTranslation,
+  type SavedDraft,
 } from "@/admin/collection-index";
 import { publicUrl, seoFields } from "@/admin/seo";
 import { DocumentEditor, type DocumentView } from "@/admin/document-editor";
@@ -85,6 +88,8 @@ function historyPosition() {
 }
 
 const kinds = ["pages", "posts"] as const;
+
+const noScopes: ReadonlyMap<string, Row> = new Map();
 
 const kindIcons = { pages: FileTextIcon, posts: NewspaperIcon };
 
@@ -154,6 +159,7 @@ function Workspace({
     [busy, setBusy] = useState(false);
   const [section, setSection] = useState("pages"),
     [entryId, setEntryId] = useState<string | null>(null),
+    [unsaved, setUnsaved] = useState<Row | null>(null),
     [locale, setLocale] = useState("");
 
   const [session, setSession] = useState(0);
@@ -201,9 +207,11 @@ function Workspace({
     }
     url.searchParams.delete("editPath");
     const id = url.searchParams.get("entry");
-    const row = id ? data.entries.find((item) => item.id === id) : undefined;
     const collection = readCollection(url, basePath);
     const available = sections(data.site);
+    const stored = id ? data.entries.find((item) => item.id === id) : undefined;
+    const fresh = stored ? null : readUnsaved(url, data.site, collection);
+    const row = stored ?? fresh;
     const language = url.searchParams.get("locale");
     const tab = url.searchParams.get("tab");
     const nextView =
@@ -226,10 +234,12 @@ function Workspace({
       readList(url.searchParams, sectionKind(nextKind), data.site.collections?.[nextKind]?.columns),
     );
     setEntryId(row?.id ?? null);
+    setUnsaved(fresh);
     setLocale(
       language && data.site.locales.includes(language) ? language : data.site.defaultLocale,
     );
     if (!row) url.searchParams.delete("entry");
+    if (!fresh) url.searchParams.delete("create");
     if (nextView === "content") url.searchParams.delete("tab");
     if (basePath) writeCollection(url, nextKind, basePath);
     writeLocation(url, true);
@@ -263,6 +273,7 @@ function Workspace({
     if (nextView === "content") url.searchParams.delete("tab");
     else url.searchParams.set("tab", nextView);
     writeCollection(url, nextKind, basePath);
+    if (id !== url.searchParams.get("entry")) url.searchParams.delete("create");
     if (id) url.searchParams.set("entry", id);
     else url.searchParams.delete("entry");
     if (language && language !== catalog?.site.defaultLocale)
@@ -284,6 +295,7 @@ function Workspace({
     setView(nextView);
     setSection(nextKind);
     setEntryId(id);
+    if (id !== unsaved?.id) setUnsaved(null);
     setLocale(language);
     setError("");
   }
@@ -391,11 +403,36 @@ function Workspace({
     }
   }
   function create(model: string) {
-    void run(async () => {
-      const id = await post(responses.created, { operation: "create", kind, model });
-      await refresh();
-      navigate(section, id, locale);
-    });
+    const row = unsavedRow(crypto.randomUUID(), kind, model);
+    const url = routeUrl(section, row.id, locale);
+    url.searchParams.set("create", model);
+    writeLocation(url, false);
+    setView("content");
+    setEntryId(row.id);
+    setUnsaved(row);
+    setError("");
+  }
+  function draftSaved(scope: string, draft: SavedDraft) {
+    setCatalog(
+      (current) =>
+        current && {
+          ...current,
+          entries: recordSavedDraft(
+            unsaved && !current.entries.some((item) => item.id === unsaved.id)
+              ? [...current.entries, unsaved]
+              : current.entries,
+            entryId!,
+            scope,
+            draft,
+            titleKey,
+          ),
+        },
+    );
+    if (!unsaved) return;
+    setUnsaved(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("create");
+    writeLocation(url, true);
   }
 
   const collections = useMemo(() => indexCollections(catalog?.entries ?? []), [catalog?.entries]);
@@ -411,19 +448,20 @@ function Workspace({
     catalog?.entries,
     report,
   );
-  const entry = entryId ? (collection.get(entryId)?.row ?? null) : null;
+  const opened = entryId ? collection.get(entryId) : undefined;
+  const entry = opened?.row ?? (unsaved?.id === entryId ? unsaved : null);
   const listing = useMemo(() => {
     if (!catalog) return null;
     const site = catalog.site;
     const collator = new Intl.Collator(uiLanguage, { numeric: true, sensitivity: "base" });
     function display(row: Row, nameLocale: string = uiLanguage) {
-      const document = collections.get(sectionOf(row))!.get(row.id)!;
+      const known = collections.get(sectionOf(row))?.get(row.id);
+      const scopes = known?.scopes ?? noScopes;
       const translated =
-        document.scopes.get(locale)?.title ||
-        (row.kind === "collections" ? document.scopes.get(sharedScope)?.title : undefined);
-      const fallback = document.fallbackTitle;
-      const path =
-        document.scopes.get(site.defaultLocale)?.path || document.scopes.get(locale)?.path;
+        scopes.get(locale)?.title ||
+        (row.kind === "collections" ? scopes.get(sharedScope)?.title : undefined);
+      const fallback = known?.fallbackTitle ?? null;
+      const path = scopes.get(site.defaultLocale)?.path || scopes.get(locale)?.path;
       let pageName;
       if (row.kind === "pages") {
         if (typeof pageNames === "function")
@@ -689,7 +727,8 @@ function Workspace({
               session={session}
               previewPath={preview}
               row={entry}
-              scopes={collection.get(entry.id)!.scopes}
+              scopes={opened?.scopes ?? noScopes}
+              unsaved={unsaved?.id === entry.id}
               site={site}
               locale={locale}
               busy={busy || login}
@@ -705,15 +744,7 @@ function Workspace({
               guard={guard}
               report={report}
               clearError={() => setError("")}
-              onDraftSaved={(scope, draft) =>
-                setCatalog(
-                  (current) =>
-                    current && {
-                      ...current,
-                      entries: recordSavedDraft(current.entries, entry.id, scope, draft, titleKey),
-                    },
-                )
-              }
+              onDraftSaved={draftSaved}
               refresh={() => refresh(false)}
             />
           ) : (
