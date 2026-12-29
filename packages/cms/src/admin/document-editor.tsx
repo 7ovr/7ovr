@@ -58,6 +58,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@7ovr/ui/input-gro
 import { Spinner } from "@7ovr/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@7ovr/ui/tabs";
 import { FieldShell, fieldId } from "@/admin/content-field";
+import { ConfirmDialog } from "@/admin/confirm-dialog";
 import { LanguageSelect } from "@/admin/language-select";
 import { PublicationDialog, type PublicationCheck } from "@/admin/publication-dialog";
 import {
@@ -133,6 +134,7 @@ export interface DocumentEditorProps {
   clearError: () => void;
   refresh: () => Promise<unknown>;
   onDraftSaved: (scope: string, draft: SavedDraft) => void;
+  unsaved: boolean;
 }
 
 interface ScopeEditorProps extends DocumentEditorProps {
@@ -326,6 +328,7 @@ function ScopeEditor(props: ScopeEditorProps) {
   const [pathDialogOpen, setPathDialogOpen] = useState(false);
   const [pendingPath, setPendingPath] = useState("");
   const [publishScope, setPublishScope] = useState<ScopeKey | null>(null);
+  const [unpublishing, setUnpublishing] = useState(false);
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState("");
   const [notice, setNotice] = useState("");
@@ -336,6 +339,7 @@ function ScopeEditor(props: ScopeEditorProps) {
   useEffect(() => {
     if (props.suspended) {
       setPublishScope(null);
+      setUnpublishing(false);
       setPathDialogOpen(false);
       setFocusTarget(null);
     }
@@ -545,6 +549,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         if (
           !pathDialogOpen &&
           !publishScope &&
+          !unpublishing &&
           !props.leaving &&
           dirty &&
           !props.busy &&
@@ -638,6 +643,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         operation: "save",
         includePublication: true,
         scope: scopeFor(key),
+        ...(props.unsaved && { create: { kind: row.kind, model: row.model } }),
         revision: draft.revision,
         snapshot: { content: draft.content, path: key === "local" ? draft.path : null },
       });
@@ -846,15 +852,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     setDifferences((current) => current.filter((item) => item !== d));
   }
   function unpublish() {
-    if (
-      !drafts?.local ||
-      !window.confirm(
-        t("Unpublish the {{language}} translation? Its draft and history will be kept.", {
-          language,
-        }),
-      )
-    )
-      return;
+    if (!drafts?.local) return;
     void run("unpublish", async () => {
       const result = await post(responses.published, {
         operation: "unpublish",
@@ -942,7 +940,13 @@ function ScopeEditor(props: ScopeEditorProps) {
   const documentActions = [
     ...(dirty ? [{ label: t("Discard changes"), icon: Undo2Icon, run: discard }] : []),
     ...(row.kind !== "pages" && rowFor(locale)?.liveRevision
-      ? [{ label: t("Unpublish {{language}}", { language }), icon: EyeOffIcon, run: unpublish }]
+      ? [
+          {
+            label: t("Unpublish {{language}}", { language }),
+            icon: EyeOffIcon,
+            run: () => setUnpublishing(true),
+          },
+        ]
       : []),
   ];
   const editLocked =
@@ -1562,6 +1566,21 @@ function ScopeEditor(props: ScopeEditorProps) {
           }}
         />
       )}
+      <ConfirmDialog
+        open={unpublishing}
+        title={t("Unpublish {{title}}?", { title })}
+        description={t(
+          "Unpublish the {{language}} translation? Its draft and history will be kept.",
+          { language },
+        )}
+        confirmLabel={t("Unpublish")}
+        destructive
+        onCancel={() => setUnpublishing(false)}
+        onConfirm={() => {
+          setUnpublishing(false);
+          unpublish();
+        }}
+      />
     </Tabs>
   );
 }

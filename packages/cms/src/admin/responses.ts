@@ -79,7 +79,6 @@ export const responses = {
   ),
   published: z.union([revision, z.object({ revision, refreshPending: z.literal(true) })]),
   deleted: z.object({ refreshPending: z.boolean() }),
-  created: z.uuid(),
   uploaded: z.object({ id: z.uuid(), duplicate: z.boolean().optional() }),
   usage: z.object({
     items: z.array(

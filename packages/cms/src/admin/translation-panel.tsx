@@ -18,6 +18,7 @@ import {
   fieldLabel,
   languageName,
 } from "@/admin/client";
+import { ConfirmDialog } from "@/admin/confirm-dialog";
 import { useAdminLanguage } from "@/admin/i18n";
 import { responses } from "@/admin/responses";
 import { Spinner } from "@7ovr/ui/spinner";
@@ -95,6 +96,7 @@ function Source({
   const [data, setData] = useState<ReturnType<typeof responses.translation.parse>>();
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
+  const [replacing, setReplacing] = useState<{ name: string; values: ContentObject } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     const signals = [controller.signal, AbortSignal.timeout(draftReadTimeout)];
@@ -186,11 +188,9 @@ function Source({
                   disabled={disabled}
                   aria-label={t("Copy {{field}}", { field: name })}
                   onClick={() => {
-                    if (
-                      !present ||
-                      window.confirm(t("Replace the current value of {{field}}?", { field: name }))
-                    )
-                      onCopy({ [key]: translatedValue(field, value) });
+                    const values = { [key]: translatedValue(field, value) };
+                    if (present) setReplacing({ name, values });
+                    else onCopy(values);
                   }}
                 >
                   {t("Copy field")}
@@ -200,6 +200,17 @@ function Source({
           </div>
         );
       })}
+      <ConfirmDialog
+        open={replacing !== null}
+        title={t("Replace the current value of {{field}}?", { field: replacing?.name ?? "" })}
+        description={t("The copied text is not saved until you save the draft.")}
+        confirmLabel={t("Replace")}
+        onCancel={() => setReplacing(null)}
+        onConfirm={() => {
+          if (replacing) onCopy(replacing.values);
+          setReplacing(null);
+        }}
+      />
     </>
   );
 }

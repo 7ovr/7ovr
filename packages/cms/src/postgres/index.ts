@@ -26,6 +26,10 @@ export interface Scope {
   entryId: string;
   locale: string | null;
 }
+export interface NewEntry {
+  kind: Exclude<Kind, "pages">;
+  model: string;
+}
 export interface Snapshot {
   content: Content;
   path: string | null;
@@ -167,22 +171,37 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
     );
     return rows;
   }
+  async function insertCollectionItem(client: PoolClient, collection: string, id?: string) {
+    await lockCollection(client, collection);
+    const { rows } = await client.query<{ id: string }>(
+      `INSERT INTO cms_entries(id,kind,model,position)
+       SELECT coalesce($2::text::uuid,gen_random_uuid()),'collections',$1,
+         (SELECT coalesce(max(position),-1)+1 FROM cms_entries
+          WHERE kind='collections' AND model=$1 AND deleted_at IS NULL)
+       ON CONFLICT (id) DO NOTHING RETURNING id`,
+      [collection, id ?? null],
+    );
+    return rows[0]?.id;
+  }
+  // The first save of a new post or item brings its entry with it, so one left empty is never stored.
+  async function insertEntry(client: PoolClient, entryId: string, { kind, model }: NewEntry) {
+    fieldsFor(kind, model);
+    if (!itemId.test(entryId)) throw new Error("Invalid entry ID");
+    if (kind === "collections") await insertCollectionItem(client, model, entryId);
+    else
+      await client.query(
+        "INSERT INTO cms_entries(id,kind,model) VALUES ($1,$2,$3) ON CONFLICT (id) DO NOTHING",
+        [entryId, kind, model],
+      );
+  }
   async function createCollectionItem(collection: string): Promise<string>;
   async function createCollectionItem(collection: string, id: string): Promise<string | null>;
   async function createCollectionItem(collection: string, id?: string): Promise<string | null> {
     collectionFields(collection);
     if (id !== undefined && !itemId.test(id)) throw new Error("Invalid collection item ID");
     return transaction(pool, async (client) => {
-      await lockCollection(client, collection);
-      const { rows } = await client.query<{ id: string }>(
-        `INSERT INTO cms_entries(id,kind,model,position)
-         SELECT coalesce($2::text::uuid,gen_random_uuid()),'collections',$1,
-           (SELECT coalesce(max(position),-1)+1 FROM cms_entries
-            WHERE kind='collections' AND model=$1 AND deleted_at IS NULL)
-         ON CONFLICT (id) DO NOTHING RETURNING id`,
-        [collection, id ?? null],
-      );
-      if (rows[0]) return rows[0].id;
+      const created = await insertCollectionItem(client, collection, id);
+      if (created) return created;
       const existing = await client.query<{ id: string; trashed: boolean }>(
         `SELECT id,deleted_at IS NOT NULL AS trashed FROM cms_entries
          WHERE id=$1 AND kind='collections' AND model=$2`,
@@ -256,7 +275,7 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       );
   }
   async function withLockedDraft<T>(
-    scope: Scope,
+    scope: Scope & { create?: NewEntry | undefined },
     expected: number,
     operation: (
       client: PoolClient,
@@ -268,14 +287,17 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
     ) => Promise<T>,
   ) {
     const key = scopeKey(scope);
+    const { create } = scope;
     return transaction(pool, async (client) => {
+      if (create && expected === 0) await insertEntry(client, scope.entryId, create);
       const entry = (
         await client.query<{ kind: Kind; model: string; hostPage: boolean }>(
           'SELECT kind, model, host_page AS "hostPage" FROM cms_entries WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',
           [scope.entryId],
         )
       ).rows[0];
-      if (!entry) throw new Error("Unknown entry");
+      if (!entry || (create && (entry.kind !== create.kind || entry.model !== create.model)))
+        throw new Error("Unknown entry");
       if (
         entry.hostPage !==
         (entry.kind === "pages" && Boolean(config.hostPages?.includes(entry.model)))
@@ -400,9 +422,10 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
     scope: Scope,
     expected: number,
     snapshot: Snapshot,
-    options?: { lockPagePath: boolean },
+    options?: { lockPagePath?: boolean; create?: NewEntry | undefined },
   ) {
-    return withLockedDraft(scope, expected, async (client, key, fields, draft, hostPage, kind) => {
+    const target = { ...scope, create: options?.create };
+    return withLockedDraft(target, expected, async (client, key, fields, draft, hostPage, kind) => {
       if (options?.lockPagePath && kind === "pages" && snapshot.path !== (draft?.path ?? null))
         throw new Error("Invalid path change for a developer-managed page");
       if (hostPage && snapshot.path !== null)

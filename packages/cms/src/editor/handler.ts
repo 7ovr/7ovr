@@ -40,6 +40,7 @@ const operation = z.discriminatedUnion("operation", [
   z.object({
     operation: z.literal("save"),
     includePublication: z.boolean().optional(),
+    create: z.object({ kind: z.enum(["posts", "collections"]), model: z.string() }).optional(),
     scope,
     revision,
     snapshot: z.object({ path: z.string().nullable(), content: z.record(z.string(), z.unknown()) }),
@@ -328,9 +329,7 @@ export function createAdminHandler(
           input.scope,
           input.revision,
           input.snapshot as Snapshot,
-          {
-            lockPagePath: true,
-          },
+          { lockPagePath: true, create: input.create },
         );
         return json(input.includePublication ? saved : saved.revision);
       }

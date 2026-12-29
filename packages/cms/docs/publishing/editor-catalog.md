@@ -16,7 +16,7 @@ posts: {
 },
 ```
 
-In **Posts**, choose **Create Post**, fill in the title, path, and body, then save or publish the translation. **Unpublish** takes one translation offline. Moving a post to **Trash** removes the entry from the collection. Open **Trash** to restore it.
+In **Posts**, choose **Create Post**, fill in the title, path, and body, then save or publish the translation. The post joins the list with its first save, so leaving an empty one stores nothing. **Unpublish** takes one translation offline. Moving a post to **Trash** removes the entry from the collection. Open **Trash** to restore it.
 
 The topic is shared across languages. [Seed Shared Fields](../routing/next-integration.md#seed-shared-fields) / [Render Markdown](../admin/field-presentation.md#render-markdown) / [Publication Dates](read-by-path.md#publication-dates)
 

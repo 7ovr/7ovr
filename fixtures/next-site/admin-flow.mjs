@@ -1128,6 +1128,26 @@ async function checkTranslations(page, origin) {
     }),
     "An action with one icon and a label keeps its full width",
   );
+  await create.click();
+  await page.getByRole("menuitem", { name: "Article", exact: true }).click();
+  const title = page.getByRole("textbox", { name: "Title", exact: true });
+  await title.waitFor();
+  const emptyPost = new URL(page.url()).searchParams.get("entry");
+  await page.reload();
+  await title.waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("entry"), emptyPost);
+  await page
+    .getByRole("navigation", { name: "Collections" })
+    .getByRole("link", { name: "Posts", exact: true })
+    .click();
+  await news.waitFor();
+  assert.equal(new URL(page.url()).searchParams.has("create"), false);
+  assert.equal(
+    await page.getByRole("button", { name: "Untitled article", exact: true }).count(),
+    0,
+  );
+  const { entries } = await (await page.request.get(origin + "/api/cms/edit")).json();
+  assert.ok(!entries.some(({ id }) => id === emptyPost), "An empty post was stored");
   await news.getByRole("button", { name: "Actions for News" }).click();
   await page.getByRole("menuitem", { name: "Unpublish", exact: true }).click();
   await page
@@ -1191,6 +1211,25 @@ async function checkMissedPublication(page, origin) {
       .waitFor();
     await page.keyboard.press("Escape");
   }
+  const draft = await (
+    await page.request.get(endpoint + "?view=draft&entryId=" + entryId + "&locale=en")
+  ).json();
+  const live = await page.request.post(endpoint, {
+    headers: { origin },
+    data: { operation: "publish", scope, revision: draft.revision },
+  });
+  assert.equal(live.status(), 200);
+  await page.reload();
+  const unpublish = page.getByRole("button", { name: "Unpublish English", exact: true });
+  const dialog = page.getByRole("alertdialog", { name: "Unpublish Private news?" });
+  await unpublish.click();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await unpublish.count(), 1);
+  await unpublish.click();
+  await dialog.getByRole("button", { name: "Unpublish", exact: true }).click();
+  await page.getByText("Unpublished in English", { exact: true }).waitFor();
+  assert.equal(await unpublish.count(), 0);
 }
 
 async function checkRecovery(page, origin, password) {

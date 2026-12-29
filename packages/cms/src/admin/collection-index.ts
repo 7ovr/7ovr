@@ -1,4 +1,12 @@
-import { sectionOf, sharedScope, state, type Row, type PublicationState } from "@/admin/client";
+import { kindFields, type SiteConfig } from "@/schema";
+import {
+  sectionKind,
+  sectionOf,
+  sharedScope,
+  state,
+  type Row,
+  type PublicationState,
+} from "@/admin/client";
 import type { Draft } from "@/postgres/index";
 import type { TranslationFilter } from "@/admin/collection-location";
 
@@ -46,6 +54,32 @@ interface DocumentRows {
   row: Row;
   scopes: Map<string, Row>;
   fallbackTitle: string | null;
+}
+
+// A post or item someone has opened but not saved yet, so the CMS holds nothing of it.
+export function unsavedRow(id: string, kind: Row["kind"], model: string): Row {
+  return {
+    id,
+    kind,
+    model,
+    scope: null,
+    title: null,
+    path: null,
+    revision: null,
+    liveRevision: null,
+    publicPath: null,
+  };
+}
+
+// Where the address names one, so a refresh or Back opens it again.
+export function readUnsaved(url: URL, site: SiteConfig, section: string | null | undefined) {
+  const id = url.searchParams.get("entry");
+  const model = url.searchParams.get("create");
+  if (!id || !model || !section) return null;
+  const kind = sectionKind(section);
+  if (kind === "pages" || !kindFields(site, kind, model)) return null;
+  const row = unsavedRow(id, kind, model);
+  return sectionOf(row) === section ? row : null;
 }
 
 export type SavedDraft = Draft & { publication?: Pick<Row, "liveRevision" | "publicPath"> };

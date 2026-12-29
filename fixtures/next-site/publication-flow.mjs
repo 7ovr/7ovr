@@ -57,6 +57,20 @@ export async function checkPublication(origin, password) {
     await page.getByText("Artykuł", { exact: true }).first().waitFor();
     await page.getByText(/Source fields filled: 1 of 1/).waitFor();
     assert.ok(await button("Copy to empty fields").isDisabled());
+    const target = page.getByRole("textbox", { name: "Title", exact: true });
+    const current = await target.inputValue();
+    const replace = page.getByRole("alertdialog", {
+      name: "Replace the current value of Title?",
+    });
+    await button("Copy Title").click();
+    await replace.getByRole("button", { name: "Cancel" }).click();
+    await replace.waitFor({ state: "hidden" });
+    assert.equal(await target.inputValue(), current);
+    await button("Copy Title").click();
+    await replace.getByRole("button", { name: "Replace", exact: true }).click();
+    await replace.waitFor({ state: "hidden" });
+    assert.equal(await target.inputValue(), "Artykuł");
+    await target.fill(current);
     await capture("translation");
     await page.getByText("Compare translations", { exact: true }).click();
     const publicLink = page.getByRole("link", { name: "View live page" });
