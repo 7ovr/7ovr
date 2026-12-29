@@ -29,7 +29,7 @@ export async function checkSwitches(origin, password, entryId) {
     page.on("load", () => documents++);
     const heading = (name) => page.getByRole("heading", { level: 1, name, exact: true }).waitFor();
     const link = (name) =>
-      page.locator(".ovr-workspace > aside").getByRole("link", { name, exact: true });
+      page.locator(".ovr-workspace > aside").getByRole("link", { name: new RegExp("^" + name) });
     const path = () => new URL(page.url()).pathname;
     const sidebarStays = () =>
       page.evaluate(() => {

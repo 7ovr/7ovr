@@ -12,7 +12,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { workspacePath, type WorkspaceBase } from "@/components/workspace-path";
+import { panelPath, type WorkspaceBase } from "@/components/workspace-path";
 
 export interface AdminRouter {
   push: (href: string) => void;
@@ -127,7 +127,7 @@ export function usePanelPaths(basePath: WorkspaceBase | undefined, sections: rea
   useEffect(() => {
     home.current ??= trimmed(window.location.pathname);
   }, []);
-  const paths = basePath ? sections.map((section) => workspacePath(basePath, section)) : [];
+  const paths = basePath ? sections.map((section) => panelPath(basePath, section)) : [];
   const key = paths.join("\n");
   return useCallback(() => {
     const path = trimmed(window.location.pathname);
