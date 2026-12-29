@@ -42,14 +42,14 @@ function Copyable({ value, label, href }: { value: string; label: string; href?:
     }
   }
   return (
-    <span className="inline-flex max-w-full flex-wrap items-center gap-x-1">
-      <span className="inline-flex max-w-full items-center gap-1">
+    <span className={href ? undefined : "inline-flex max-w-full flex-wrap items-center gap-x-1"}>
+      <span className={href ? undefined : "inline-flex max-w-full items-center gap-1"}>
         {href ? (
           <a
             href={href}
             target="_blank"
             rel="noopener noreferrer nofollow"
-            className="min-w-0 rounded-sm underline underline-offset-4 wrap-anywhere"
+            className="mr-1 rounded-sm underline underline-offset-4 wrap-anywhere"
           >
             <bdi>{value}</bdi>
             <ArrowUpRightIcon aria-hidden="true" className="ml-0.5 inline size-3.5" />
@@ -159,7 +159,11 @@ type AnswerValue = Detail["answers"][number];
 const isLong = ({ value }: AnswerValue) =>
   typeof value === "string" && (value.length > 60 || value.trim().includes("\n"));
 
-function Answer({ item, answer: { name, value } }: { item: Detail; answer: AnswerValue }) {
+const linkOf = (item: Detail, { name, value }: AnswerValue) =>
+  typeof value === "string" && item.linkFields?.includes(name) ? webLink(value) : undefined;
+
+function Answer({ item, answer }: { item: Detail; answer: AnswerValue }) {
+  const { name, value } = answer;
   const t = useCopy();
   if (typeof value !== "string")
     return (
@@ -172,7 +176,7 @@ function Answer({ item, answer: { name, value } }: { item: Detail; answer: Answe
       <span className="font-normal text-muted-foreground">{t("No answer", "Brak odpowiedzi")}</span>
     );
   if (item.phoneFields?.includes(name)) return <CopyablePhone value={value} />;
-  const href = item.linkFields?.includes(name) ? webLink(value) : undefined;
+  const href = linkOf(item, answer);
   return href ? <CopyableLink href={href} /> : <bdi>{value}</bdi>;
 }
 
@@ -205,7 +209,7 @@ export function Submission({
   const t = useCopy();
   const title = senderLabel(item);
   const { message, rest } = answersOf(item, title);
-  const body = message ? rest.filter(isLong) : rest;
+  const body = message ? rest.filter((answer) => isLong(answer) || linkOf(item, answer)) : rest;
   const facts = rest.filter((answer) => !body.includes(answer));
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
