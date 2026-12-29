@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, type ReactNode } from "react";
 import {
+  CheckIcon,
   CopyIcon,
   FlagIcon,
   ArrowLeftIcon,
@@ -18,6 +19,49 @@ import { type Detail, type Mutation } from "@/contract";
 import { type Contact } from "@/admin/client";
 import { useCopy, Count, Timestamp, senderLabel } from "@/admin/presentation";
 
+function CopyButton({
+  value,
+  label,
+  onFailure,
+}: {
+  value: string;
+  label: string;
+  onFailure: (failed: boolean) => void;
+}) {
+  const t = useCopy();
+  const [copied, setCopied] = useState(0);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(0), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied((count) => count + 1);
+      onFailure(false);
+    } catch {
+      setCopied(0);
+      onFailure(true);
+    }
+  }
+  const confirmation = t("Copied", "Skopiowano");
+  return (
+    <>
+      <Button size="sm" variant="ghost" aria-label={label} onClick={() => void copy()}>
+        {copied ? <CheckIcon /> : <CopyIcon />}
+        <span className="grid text-left *:col-start-1 *:row-start-1">
+          <span className={copied ? "invisible" : undefined}>{label}</span>
+          <span className={copied ? undefined : "invisible"}>{confirmation}</span>
+        </span>
+      </Button>
+      <span role="status" className="sr-only">
+        {copied ? confirmation : ""}
+      </span>
+    </>
+  );
+}
+
 function ContactActions({
   email,
   phone,
@@ -26,20 +70,7 @@ function ContactActions({
   phone?: string | null | undefined;
 }) {
   const t = useCopy();
-  const [notice, setNotice] = useState("");
-  async function copy(value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setNotice(t("Copied", "Skopiowano"));
-    } catch {
-      setNotice(
-        t(
-          "Copy unavailable. Select the text to copy it.",
-          "Kopiowanie jest niedostępne. Zaznacz tekst, aby go skopiować.",
-        ),
-      );
-    }
-  }
+  const [failed, setFailed] = useState(false);
   if (!email && !phone) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -56,21 +87,22 @@ function ContactActions({
             <MailIcon />
             {t("Reply by email", "Odpowiedz e-mailem")}
           </a>
-          <Button size="sm" variant="ghost" onClick={() => void copy(email)}>
-            <CopyIcon />
-            {t("Copy email", "Kopiuj e-mail")}
-          </Button>
+          <CopyButton
+            value={email}
+            label={t("Copy email", "Kopiuj e-mail")}
+            onFailure={setFailed}
+          />
         </>
       )}
       {phone && (
-        <Button size="sm" variant="ghost" onClick={() => void copy(phone)}>
-          <CopyIcon />
-          {t("Copy phone", "Kopiuj telefon")}
-        </Button>
+        <CopyButton value={phone} label={t("Copy phone", "Kopiuj telefon")} onFailure={setFailed} />
       )}
-      {notice && (
+      {failed && (
         <span role="status" className="text-xs text-muted-foreground">
-          {notice}
+          {t(
+            "Copy unavailable. Select the text to copy it.",
+            "Kopiowanie jest niedostępne. Zaznacz tekst, aby go skopiować.",
+          )}
         </span>
       )}
     </div>
@@ -346,12 +378,6 @@ export function Submission({
                         `Po ${item.retentionMonths} mies. bez kontaktu`,
                       )}
                 </p>
-                {item.lastContactAt && (
-                  <p>
-                    {t("Last external reply", "Ostatnia odpowiedź poza panelem")}{" "}
-                    <Timestamp date={item.lastContactAt} />
-                  </p>
-                )}
                 <div className="flex flex-wrap gap-2 max-lg:justify-end">
                   <Button
                     variant="secondary"
@@ -376,6 +402,12 @@ export function Submission({
                       : t("Protect message", "Chroń wiadomość")}
                   </Button>
                 </div>
+                {item.lastContactAt && (
+                  <p>
+                    {t("Last external reply", "Ostatnia odpowiedź poza panelem")}{" "}
+                    <Timestamp date={item.lastContactAt} />
+                  </p>
+                )}
               </dd>
             </div>
           )}

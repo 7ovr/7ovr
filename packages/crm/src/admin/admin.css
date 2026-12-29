@@ -2,6 +2,13 @@
 
 @source "./";
 
+.ovr-workspace:has(> [aria-busy="true"]) :is(button:disabled, a[aria-disabled="true"]) {
+  transition:
+    opacity 0s 700ms,
+    background-color 100ms,
+    color 100ms;
+}
+
 .ovr-notification-art {
   background-image:
     linear-gradient(transparent 40%, var(--popover)),
