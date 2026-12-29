@@ -133,6 +133,7 @@ export interface DocumentEditorProps {
   clearError: () => void;
   refresh: () => Promise<unknown>;
   onDraftSaved: (scope: string, draft: SavedDraft) => void;
+  unsaved: boolean;
 }
 
 interface ScopeEditorProps extends DocumentEditorProps {
@@ -640,6 +641,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         operation: "save",
         includePublication: true,
         scope: scopeFor(key),
+        ...(props.unsaved && { create: { kind: row.kind, model: row.model } }),
         revision: draft.revision,
         snapshot: { content: draft.content, path: key === "local" ? draft.path : null },
       });
