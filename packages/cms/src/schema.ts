@@ -284,6 +284,16 @@ export function computedLocalized(fields: Fields, name: string, seen = new Set<s
   );
 }
 
+export function storedFields<V extends Record<string, unknown>>(fields: Fields, values: V): V {
+  const stale = Object.keys(values).filter(
+    (key) => Object.hasOwn(fields, key) && fields[key]!.type === "computed",
+  );
+  if (!stale.length) return values;
+  const result: Record<string, unknown> = { ...values };
+  for (const key of stale) delete result[key];
+  return result as V;
+}
+
 function bounded(value: number) {
   return Math.max(-Number.MAX_VALUE, Math.min(Number.MAX_VALUE, value));
 }

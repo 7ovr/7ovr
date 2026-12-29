@@ -493,6 +493,20 @@ test(
       { id: knob, content: { price: 0 } },
     ]);
     await store.restoreDraft(shared(gear), 3, 2);
+    await admin.query(
+      `UPDATE ${schema}.cms_drafts SET content=content||'{"price":5}' WHERE entry_id=$1 AND scope=''`,
+      [gear],
+    );
+    await admin.query(
+      `UPDATE ${schema}.cms_history SET content=content||'{"price":5}' WHERE entry_id=$1 AND scope=''`,
+      [gear],
+    );
+    assert.equal("price" in (await store.readDraft(shared(gear))).content, false);
+    await store.publish(shared(gear), 4);
+    assert.equal((await store.readCollectionItem("products", gear, "pl")).price, 61);
+    await store.restoreDraft(shared(gear), 5, 2);
+    assert.equal("price" in (await store.readDraft(shared(gear))).content, false);
+    await store.publish(shared(gear), 6);
 
     for (const [id, name] of [
       [planter, "Osłonka"],

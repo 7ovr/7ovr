@@ -6,6 +6,7 @@ import {
   defineConfig,
   kindFields,
   validateContent,
+  storedFields,
   validatePublishedFields,
   validateLiveShared,
   type SiteConfig,
@@ -130,6 +131,25 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       );
     }
     return { id: row.id, ...computeFields(collectionFields(name), row.content) };
+  }
+  function publishedItems(
+    name: string,
+    locale: string,
+    rows: readonly { id: string; content: Content }[],
+  ) {
+    return rows.flatMap((row) => {
+      try {
+        return [publishedItem(name, locale, row)];
+      } catch (error) {
+        console.error("CMS collection item skipped", {
+          collection: name,
+          entryId: row.id,
+          locale,
+          reason: error instanceof Error ? error.message : error,
+        });
+        return [];
+      }
+    });
   }
   async function publishedItemRows(name: string, locale: string, id?: string) {
     collectionFields(name);
@@ -507,10 +527,11 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       return rows.some((row) => {
         let found = false;
         try {
+          const fields = fieldsFor(row.kind, row.model);
           validateContent(
-            fieldsFor(row.kind, row.model),
+            fields,
             row.scope === "" ? "shared" : "localized",
-            row.content,
+            storedFields(fields, row.content),
             "draft",
             (image) => {
               if (image.toLowerCase() === id) found = true;
@@ -635,7 +656,7 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       locale: string,
     ): Promise<CollectionItem<C, N>[]> {
       const rows = await publishedItemRows(collection, locale);
-      return rows.map((row) => publishedItem(collection, locale, row) as CollectionItem<C, N>);
+      return publishedItems(collection, locale, rows) as CollectionItem<C, N>[];
     },
     async readCollectionItem<N extends CollectionName<C>>(
       collection: N,
@@ -647,6 +668,7 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       return row ? (publishedItem(collection, locale, row) as CollectionItem<C, N>) : null;
     },
     publishedItem,
+    publishedItems,
     async mediaUsage(id: string) {
       const { rows } = await pool.query<{
         entryId: string;
@@ -717,11 +739,15 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
       return rows[0] ?? null;
     },
     async readDraft(scope: Scope): Promise<Draft | null> {
-      const { rows } = await pool.query<Draft>(
-        "SELECT revision, content, path FROM cms_drafts JOIN cms_entries ON id=entry_id WHERE entry_id=$1 AND scope=$2 AND deleted_at IS NULL",
+      const { rows } = await pool.query<Draft & { kind: Kind; model: string }>(
+        "SELECT revision, content, path, kind, model FROM cms_drafts JOIN cms_entries ON id=entry_id WHERE entry_id=$1 AND scope=$2 AND deleted_at IS NULL",
         scopeKey(scope),
       );
-      return rows[0] ?? null;
+      const [row] = rows;
+      if (!row) return null;
+      const { kind, model, ...draft } = row;
+      const fields = kindFields(config, kind, model);
+      return fields ? { ...draft, content: storedFields(fields, draft.content) } : draft;
     },
     async readPreview(scope: Scope, liveShared = false): Promise<Snapshot | null> {
       const row = await document(scope, false, liveShared);
@@ -784,7 +810,7 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
         validateContent(
           fields,
           scope.locale === null ? "shared" : "localized",
-          draft.content,
+          storedFields(fields, draft.content),
           "publish",
           (id) => imageIds.add(id.toLowerCase()),
         );
@@ -929,6 +955,7 @@ export function openStore<const C extends SiteConfig>(site: C, source: string | 
             )
           ).rows[0];
           if (!snapshot) throw new Error("Unknown publication");
+          snapshot.content = storedFields(fields, snapshot.content);
           validateContent(
             fields,
             scope.locale === null ? "shared" : "localized",

@@ -229,7 +229,7 @@ export function createCms<const C extends SiteConfig>(
     if (!Object.hasOwn(config.collections ?? {}, name))
       throw new Error("Unknown collection: " + name);
     const rows = config.locales.includes(locale) ? await collectionRows(name, locale) : [];
-    return rows.map((row) => store().publishedItem(name, locale, row));
+    return store().publishedItems(name, locale, rows);
   });
   const collectionItem = cache(async (name: string, id: string, locale: string) => {
     if (!Object.hasOwn(config.collections ?? {}, name))

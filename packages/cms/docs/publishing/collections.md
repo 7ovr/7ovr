@@ -58,7 +58,7 @@ Numeric results are rounded to ten decimal places, so `0.1 + 0.2` reads `0.3`, a
 
 The editor shows a computed field with the language fields when any operand is localized, and with the shared fields otherwise.
 
-The CMS never stores or accepts a computed value. A save that includes one is rejected. The editor shows the value read only, and every read calculates it again from the stored operands. Give a computed field a new key. Drafts that still hold a value under a key you turn into a computed field cannot be saved.
+The CMS never stores or accepts a computed value. A save that includes one is rejected. The editor shows the value read only, and every read calculates it again from the stored operands. When you turn a stored field into a computed field under the same key, the old stored values are ignored and disappear from each item with its next save.
 
 ## Edit Items
 
@@ -96,7 +96,7 @@ export async function Products({ locale }: { locale: string }) {
 
 Resolve pictures with `cms.media(ids)` as for [page images](../media/local-development.md#responsive-images). With Cache Components, wrap the call in the [Cached Page Reader](../routing/next-integration.md#cache-components) pattern. Publishing, unpublishing, deleting and reordering refresh the same caches as a page publication. Saving a draft does not, because drafts never reach the site. With `publicationCache`, each collection and language is one cached read.
 
-A published item that no longer fits the schema, such as one without a newly required field, makes `readCollection` throw until it is republished. `readCollectionItem` checks only the item it returns. Run `npx cms-routes <config-file>` before deploying a schema change to find such items.
+A published item that no longer fits the schema, such as one without a newly required field, is left out of `readCollection` and logged with `console.error` until it is republished. The other items stay on the site. `readCollectionItem` throws for such an item, as a page read does. Run `npx cms-routes <config-file>` before deploying a schema change to find such items.
 
 Outside Next.js, `openStore(config, url)` offers the same `readCollection` and `readCollectionItem`.
 

@@ -203,7 +203,17 @@ for (const name of ["cms-stable", "cms-before-workspace"]) {
       await Promise.all([before.close(), store.close()]);
     }
 
+    await client.query(
+      "ALTER TABLE cms_entries ADD CONSTRAINT site_kind_check CHECK (kind <> 'posts' OR model <> 'internal')",
+    );
     await Promise.all([postgres.migrate(url), postgres.migrate(url)]);
+    const checks = await client.query(
+      "SELECT conname FROM pg_constraint WHERE conrelid='cms_entries'::regclass AND contype='c' ORDER BY conname",
+    );
+    assert.deepEqual(
+      checks.rows.map((row) => row.conname).filter((check) => /kind|trash/.test(check)),
+      ["cms_entries_kind_check", "cms_entries_trash_check", "site_kind_check"],
+    );
     const updatedTables = await tables();
     assert.deepEqual(
       updatedTables.filter(
@@ -248,6 +258,53 @@ for (const name of ["cms-stable", "cms-before-workspace"]) {
     } finally {
       await Promise.all([upgraded.close(), reader.close()]);
     }
+    const shop = {
+      ...site,
+      collections: {
+        products: {
+          fields: {
+            name: { type: "text", localized: true, required: true },
+            setup: { type: "number" },
+            price: { type: "computed", operation: "sum", operands: ["setup"] },
+          },
+        },
+      },
+    };
+    const products = async () => {
+      const items = postgres.openStore(shop, url);
+      try {
+        return await items.readCollection("products", "en");
+      } finally {
+        await items.close();
+      }
+    };
+    const seller = postgres.openStore(shop, url);
+    let live;
+    try {
+      const ids = [];
+      for (const name of ["Gear", "Knob"]) {
+        const entryId = await seller.createCollectionItem("products");
+        ids.push(entryId);
+        const shared = { entryId, locale: null };
+        await seller.publish(
+          shared,
+          await seller.saveDraft(shared, 0, { content: { setup: 8 }, path: null }),
+        );
+        const item = { entryId, locale: "en" };
+        await seller.publish(
+          item,
+          await seller.saveDraft(item, 0, { content: { name }, path: null }),
+        );
+      }
+      await seller.reorderCollection("products", ids.toReversed());
+      live = [
+        { id: ids[1], name: "Knob", setup: 8, price: 8 },
+        { id: ids[0], name: "Gear", setup: 8, price: 8 },
+      ];
+    } finally {
+      await seller.close();
+    }
+    assert.deepEqual(await products(), live);
 
     await old.migrate(url);
     const rollback = oldEditor.openEditor(site, options);
@@ -258,6 +315,23 @@ for (const name of ["cms-stable", "cms-before-workspace"]) {
     } finally {
       await rollback.close();
     }
+    const previousStore = old.openStore(site, url);
+    try {
+      assert.deepEqual(
+        [...new Set((await previousStore.listEntries()).map((row) => row.kind))],
+        ["pages"],
+      );
+      const revised = await previousStore.readDraft(en);
+      await previousStore.publish(en, revised.revision);
+      assert.deepEqual(
+        (await previousStore.readPublished(en)).content,
+        snapshot("Revised").content,
+      );
+      assert.deepEqual(await previousStore.reconcileRoutes(), []);
+    } finally {
+      await previousStore.close();
+    }
+    assert.deepEqual(await products(), live);
     const restarted = editor.openEditor(site, options);
     try {
       await assert.rejects(restarted.readDraft(get(), en), { status: 401 });

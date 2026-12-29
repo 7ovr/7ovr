@@ -247,10 +247,13 @@ test(
       path: null,
     });
     await items.publish({ entryId: bare, locale: "en" }, 1);
-    await assert.rejects(
-      stricter.readCollection("products", "en"),
-      /Missing required field: setup/,
+    const logged = t.mock.method(console, "error", () => {});
+    assert.deepEqual(
+      (await stricter.readCollection("products", "en")).map((item) => item.id),
+      [knob, gear],
     );
+    assert.equal(logged.mock.calls[0].arguments[1].entryId, bare);
+    logged.mock.restore();
     assert.equal((await stricter.readCollectionItem("products", gear, "en")).price, 8);
     await assert.rejects(
       stricter.readCollectionItem("products", bare, "en"),
