@@ -74,6 +74,35 @@ async function checkSteadyActions(page) {
   await flagSwitch(page, false).waitFor();
 }
 
+// On a contact's page the message shares its line with the flag, however long it is.
+async function checkFlagBesideMessage(page, client, schema) {
+  async function message(text) {
+    await client.query(`SET search_path TO ${schema}`);
+    await client.query(
+      "UPDATE crm_submissions SET answers=jsonb_set(answers,'{1,value}',to_jsonb($1::text)) WHERE answers->0->>'value'='queue16@queue.test'",
+      [text],
+    );
+    await client.query("RESET search_path");
+  }
+  const viewport = page.viewportSize();
+  await message("Could you tell me how much a new website costs? ".repeat(6));
+  await page.reload();
+  for (const width of [390, 820]) {
+    await page.setViewportSize({ width, height: 900 });
+    const flag = page.locator("table").getByRole("img", { name: "Flagged" });
+    await flag.waitFor();
+    assert.ok(
+      await flag.evaluate((el) => {
+        const cell = el.closest("td").getBoundingClientRect();
+        return el.getBoundingClientRect().right <= cell.right;
+      }),
+      `The flag is cut off at ${width}px`,
+    );
+  }
+  await page.setViewportSize(viewport);
+  await message("Question 16");
+}
+
 export async function checkFollowUp(origin, password, client, schema) {
   await client.query(`SET search_path TO ${schema}`);
   await client.query(`INSERT INTO ${schema}.crm_submissions(form,label,answers)
@@ -178,6 +207,7 @@ export async function checkFollowUp(origin, password, client, schema) {
     await page.getByRole("button", { name: "More actions" }).click();
     await page.getByRole("menuitem", { name: "View contact" }).click();
     await page.getByText("Contact information", { exact: true }).first().waitFor();
+    await checkFlagBesideMessage(page, client, schema);
     await page.goBack();
     await page.getByRole("button", { name: "Next enquiry" }).click();
     await page.getByText("Question 17", { exact: true }).waitFor();

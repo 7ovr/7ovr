@@ -400,7 +400,7 @@ export function InboxTable({
                     <Button
                       variant="link"
                       disabled={busy}
-                      className="h-auto max-w-full justify-start px-0 text-left font-medium whitespace-normal text-foreground hover:no-underline"
+                      className="h-auto min-w-0 max-w-full shrink justify-start px-0 text-left font-medium whitespace-normal text-foreground hover:no-underline"
                       onClick={(event) => {
                         event.stopPropagation();
                         open(entry);
