@@ -13,8 +13,15 @@ import { Button } from "@7ovr/ui/button";
 import { type Detail } from "@/contract";
 import { answersOf, type Contact } from "@/admin/client";
 import { EnquiryMenu, ReplyLink, type Act, type ContactTarget } from "@/admin/enquiry-actions";
-import { useCopy, Count, FlagMark, FormBadge, Timestamp, senderLabel } from "@/admin/presentation";
-import { StatusPanel } from "@/admin/status-panel";
+import {
+  useCopy,
+  Count,
+  FlagMark,
+  ShortMoment,
+  Timestamp,
+  senderLabel,
+} from "@/admin/presentation";
+import { Group, StatusPanel } from "@/admin/status-panel";
 
 function Copyable({ value, label }: { value: string; label: string }) {
   const t = useCopy();
@@ -125,6 +132,37 @@ export function ContactSidebar({ contact }: { contact: Contact }) {
   );
 }
 
+type AnswerValue = Detail["answers"][number];
+
+const isLong = ({ value }: AnswerValue) =>
+  typeof value === "string" && (value.length > 60 || value.trim().includes("\n"));
+
+function Answer({ answer: { value }, phone }: { answer: AnswerValue; phone: boolean }) {
+  const t = useCopy();
+  if (typeof value !== "string")
+    return (
+      <Badge variant={value ? "success" : "secondary"}>
+        {value ? t("Agreed", "Wyrażono zgodę") : t("No", "Nie")}
+      </Badge>
+    );
+  if (!value.trim())
+    return (
+      <span className="font-normal text-muted-foreground">{t("No answer", "Brak odpowiedzi")}</span>
+    );
+  return phone ? <CopyablePhone value={value} /> : <bdi>{value}</bdi>;
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-baseline justify-between gap-4 px-4 py-2">
+      <dt className="max-w-1/2 min-w-0 shrink-0 wrap-anywhere text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 text-right font-medium wrap-anywhere [&_button]:-mr-1.5 max-md:[&_button]:-mr-4 pointer-coarse:[&_button]:-mr-4">
+        {children}
+      </dd>
+    </div>
+  );
+}
+
 export function Submission({
   previous,
   next,
@@ -143,6 +181,9 @@ export function Submission({
   const t = useCopy();
   const title = senderLabel(item);
   const { message, rest } = answersOf(item, title);
+  const body = message ? rest.filter(isLong) : rest;
+  const facts = rest.filter((answer) => !body.includes(answer));
+  const isPhone = ({ name }: AnswerValue) => !!item.phoneFields?.includes(name);
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (
@@ -184,6 +225,12 @@ export function Submission({
             <span className={item.flagged ? undefined : "invisible"}>
               <FlagMark />
             </span>
+            {item.archived && (
+              <Badge variant="secondary" className="gap-1.5 bg-warning/15 text-warning">
+                <ArchiveIcon aria-hidden="true" />
+                {t("Archived", "Archiwum")}
+              </Badge>
+            )}
           </div>
           {item.senderEmail && (
             <div className="text-sm text-muted-foreground">
@@ -221,45 +268,41 @@ export function Submission({
         </div>
       </header>
       <div className="grid min-w-0 flex-1 content-start @min-[46rem]/enquiry:grid-cols-[minmax(0,1fr)_17rem] @min-[46rem]/enquiry:content-stretch">
-        <div className="flex min-w-0 flex-col gap-5 px-4 py-5">
+        <div className="flex min-w-0 flex-col gap-6 px-4 py-5">
           <h2 className="sr-only">{t("Submission details", "Szczegóły zgłoszenia")}</h2>
-          <div className="flex flex-wrap items-center gap-2">
-            {item.archived && (
-              <Badge variant="secondary" className="gap-1.5 bg-warning/15 text-warning">
-                <ArchiveIcon aria-hidden="true" />
-                {t("Archived", "Archiwum")}
-              </Badge>
-            )}
-            <Timestamp date={item.createdAt} />
-            <FormBadge label={item.label} />
-          </div>
           {message && (
             <p className="max-w-prose text-base leading-7 whitespace-pre-wrap wrap-anywhere">
               {message}
             </p>
           )}
-          {rest.length > 0 && (
-            <dl className="max-w-3xl divide-y border-y [&>div]:grid [&>div]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] [&>div]:items-baseline [&>div]:gap-4 [&>div]:py-3">
-              {rest.map(({ name, label, value }) => (
-                <div key={name}>
-                  <dt className="wrap-anywhere text-muted-foreground">{label}</dt>
-                  <dd className="whitespace-pre-wrap wrap-anywhere">
-                    {typeof value !== "string" ? (
-                      <Badge variant={value ? "success" : "secondary"}>
-                        {value ? t("Agreed", "Wyrażono zgodę") : t("No", "Nie")}
-                      </Badge>
-                    ) : item.phoneFields?.includes(name) && value.trim() ? (
-                      <CopyablePhone value={value} />
-                    ) : (
-                      value
-                    )}
+          {body.length > 0 && (
+            <dl className="flex max-w-prose flex-col gap-5">
+              {body.map((answer) => (
+                <div key={answer.name} className="flex flex-col gap-1">
+                  <dt className="wrap-anywhere text-muted-foreground">{answer.label}</dt>
+                  <dd className="text-base leading-7 whitespace-pre-wrap wrap-anywhere">
+                    <Answer answer={answer} phone={isPhone(answer)} />
                   </dd>
                 </div>
               ))}
             </dl>
           )}
         </div>
-        <StatusPanel item={item} busy={busy} action={action} />
+        <StatusPanel item={item} busy={busy} action={action}>
+          <Group title={t("Details", "Szczegóły")}>
+            <dl>
+              <Fact label={t("Received", "Otrzymano")}>
+                <ShortMoment date={item.createdAt} />
+              </Fact>
+              {facts.map((answer) => (
+                <Fact key={answer.name} label={answer.label}>
+                  <Answer answer={answer} phone={isPhone(answer)} />
+                </Fact>
+              ))}
+              <Fact label={t("Form", "Formularz")}>{item.label}</Fact>
+            </dl>
+          </Group>
+        </StatusPanel>
       </div>
     </article>
   );

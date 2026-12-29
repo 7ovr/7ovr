@@ -56,7 +56,7 @@ function Setting({
   );
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+export function Group({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="border-b py-2 last:border-b-0">
@@ -68,11 +68,22 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-export function StatusPanel({ item, busy, action }: { item: Detail; busy: boolean; action: Act }) {
+export function StatusPanel({
+  item,
+  busy,
+  action,
+  children,
+}: {
+  item: Detail;
+  busy: boolean;
+  action: Act;
+  children: ReactNode;
+}) {
   const t = useCopy();
   const months = item.retentionMonths;
   return (
     <div className="min-w-0 border-t bg-card @min-[46rem]/enquiry:border-t-0 @min-[46rem]/enquiry:border-l">
+      {children}
       <Group title={t("Status", "Status")}>
         <Setting
           icon={MailOpenIcon}
