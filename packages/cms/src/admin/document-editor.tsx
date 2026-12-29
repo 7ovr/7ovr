@@ -1,4 +1,5 @@
 ﻿"use client";
+import { SessionMask } from "@7ovr/ui/provider";
 import { useSessionSignal } from "@7ovr/ui/session-boundary";
 import { RecoveryControl } from "@/admin/recovery-control";
 import { recoveryFields } from "@/admin/recovery";
@@ -9,7 +10,7 @@ import { useAdminLanguage } from "@/admin/i18n";
 import { WarningAlert } from "@7ovr/ui/alert";
 import { EmptyState } from "@7ovr/ui/empty-state";
 import { StatePanel } from "@7ovr/ui/state-panel";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   fieldValue,
   changedFields,
@@ -482,6 +483,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         : "",
     [props.recoveryEnabled, row.kind, row.model, row.id, locale, site],
   );
+  const masked = useContext(SessionMask);
   const recovery = useDraftRecovery(
     props.recoveryEnabled,
     recoveryScope,
@@ -1464,7 +1466,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       </div>
       <AlertDialog
         key={recovery.status === "retry" ? "retry" : "restore"}
-        open={props.recoveryEnabled && recovery.pending && !!drafts}
+        open={props.recoveryEnabled && recovery.pending && !!drafts && !masked}
       >
         <AlertDialogContent initialFocus={() => document.getElementById("cms-restore-edits")}>
           <AlertDialogHeader>
