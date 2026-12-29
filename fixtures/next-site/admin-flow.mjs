@@ -1357,6 +1357,18 @@ async function checkRecovery(page, origin, password) {
     await ready.waitFor();
     await interfaceLanguage(page, true);
     await page.setViewportSize({ width: 320, height: 844 });
+    const unlocked = page.waitForResponse((response) =>
+      response.url().endsWith("/auth/recovery-key"),
+    );
+    await page.route(
+      "**/api/cms/auth/get-session",
+      async (route) => {
+        await unlocked;
+        await page.waitForTimeout(500);
+        await route.continue();
+      },
+      { times: 1 },
+    );
     await page.reload();
     const polish = page.getByRole("alertdialog", { name: "Przywrócić niezapisane zmiany?" });
     await polish.waitFor();
