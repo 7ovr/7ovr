@@ -1229,7 +1229,7 @@ async function checkMissedPublication(page, origin) {
   await unpublish.click();
   await dialog.getByRole("button", { name: "Unpublish", exact: true }).click();
   await page.getByText("Unpublished in English", { exact: true }).waitFor();
-  assert.equal(await unpublish.count(), 0);
+  await unpublish.waitFor({ state: "detached" });
 }
 
 async function checkRecovery(page, origin, password) {
