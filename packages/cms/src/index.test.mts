@@ -6,6 +6,8 @@ import {
   createRouteIndex,
   read,
   type ContentValues,
+  type CollectionItem,
+  type CollectionName,
 } from "@7ovr/cms";
 import { openStore } from "@7ovr/cms/postgres";
 import { openEditor } from "@7ovr/cms/editor";
@@ -27,6 +29,32 @@ const site = defineConfig({
     },
   },
 });
+
+const shop = defineConfig({
+  locales: ["de"],
+  defaultLocale: "de",
+  collections: {
+    products: {
+      fields: {
+        name: { type: "text", required: true, localized: true },
+        setup: { type: "number" },
+        price: { type: "computed", operation: "sum", operands: ["setup"] },
+        caption: { type: "computed", operation: "concat", operands: ["name"] },
+      },
+    },
+  },
+});
+type Product = CollectionItem<typeof shop, "products">;
+export const product: Product = { id: "1", name: "Zahnrad", price: 8 };
+export type RejectsMissingPrice = AssertFalse<
+  { id: string; name: string } extends Product ? true : false
+>;
+export type RejectsTextPrice = AssertFalse<
+  { id: string; name: string; price: string } extends Product ? true : false
+>;
+export type RejectsUnknownCollection = AssertFalse<
+  "missing" extends CollectionName<typeof shop> ? true : false
+>;
 
 type Article = ContentValues<typeof site.posts.article>;
 const minimal: Article = { title: "Titel" };

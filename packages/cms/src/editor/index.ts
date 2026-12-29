@@ -73,6 +73,10 @@ export function openEditor(config: SiteConfig, options: EditorOptions | PooledEd
       if (kind === "pages") throw new EditorAccessError(403);
       return store.createEntry(kind, model);
     },
+    async createCollectionItem(request: Request, collection: string) {
+      await auth.authorize(request, "POST");
+      return store.createCollectionItem(collection);
+    },
     async saveDraft(request: Request, scope: Scope, expected: number, snapshot: Snapshot) {
       await auth.authorize(request, "POST");
       return store.saveDraft(scope, expected, snapshot, { lockPagePath: true });

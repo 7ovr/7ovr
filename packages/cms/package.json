@@ -121,6 +121,9 @@
     ],
     "cms_library": [
       "001-fingerprints.sql"
+    ],
+    "cms_collections": [
+      "001-items.sql"
     ]
   }
 }

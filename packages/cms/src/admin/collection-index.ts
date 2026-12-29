@@ -1,4 +1,4 @@
-import { sharedScope, state, type Kind, type Row, type PublicationState } from "@/admin/client";
+import { sectionOf, sharedScope, state, type Row, type PublicationState } from "@/admin/client";
 import type { Draft } from "@/postgres/index";
 import type { TranslationFilter } from "@/admin/collection-location";
 
@@ -49,14 +49,20 @@ interface DocumentRows {
 }
 
 export type SavedDraft = Draft & { publication?: Pick<Row, "liveRevision" | "publicPath"> };
-export function recordSavedDraft(entries: Row[], id: string, scope: string, draft: SavedDraft) {
+export function recordSavedDraft(
+  entries: Row[],
+  id: string,
+  scope: string,
+  draft: SavedDraft,
+  titleKey = "title",
+) {
   const first = entries.findIndex((row) => row.id === id);
   if (first < 0) return entries;
   const entry = entries[first]!;
   const index = entries.findIndex((row) => row.id === id && row.scope === scope);
   const old = entries[index];
   if (old?.revision && old.revision >= draft.revision) return entries;
-  const title = draft.content.title;
+  const title = Object.hasOwn(draft.content, titleKey) ? draft.content[titleKey] : undefined;
   const saved: Row = {
     id,
     kind: entry.kind,
@@ -82,12 +88,17 @@ export function recordSavedDraft(entries: Row[], id: string, scope: string, draf
 }
 
 export function indexCollections(rows: readonly Row[]) {
-  const collections: Record<Kind, Map<string, DocumentRows>> = {
-    pages: new Map(),
-    posts: new Map(),
-  };
+  const collections = new Map<string, Map<string, DocumentRows>>([
+    ["pages", new Map()],
+    ["posts", new Map()],
+  ]);
   for (const row of rows) {
-    const collection = collections[row.kind];
+    const section = sectionOf(row);
+    let collection = collections.get(section);
+    if (!collection) {
+      collection = new Map();
+      collections.set(section, collection);
+    }
     let document = collection.get(row.id);
     if (!document) {
       document = { row, scopes: new Map(), fallbackTitle: null };

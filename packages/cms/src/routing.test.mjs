@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRouteIndex, defineConfig } from "@7ovr/cms";
+import { reconciledRoutes } from "../dist/routing.js";
 
 const config = defineConfig({ locales: ["en", "pl", "de"], defaultLocale: "en" });
 const home = { entryId: "home", locale: "en", path: "/" };
@@ -61,4 +62,22 @@ test("malformed visitor paths return a miss and invalid published paths fail val
     assert.deepEqual(routes.resolve(path), { status: 404 });
     assert.throws(() => createRouteIndex(config, [{ ...home, path }]));
   }
+});
+
+test("route reconciliation skips pathless collection items", () => {
+  const site = defineConfig({
+    ...config,
+    pages: { home: { title: { type: "text", localized: true } } },
+    collections: { products: { fields: { name: { type: "text", localized: true } } } },
+  });
+  const page = { ...home, kind: "pages", model: "home", previous: "/" };
+  const item = {
+    entryId: "gear",
+    locale: "en",
+    path: null,
+    kind: "collections",
+    model: "products",
+    previous: null,
+  };
+  assert.deepEqual(reconciledRoutes(site, [item, page]), [page]);
 });

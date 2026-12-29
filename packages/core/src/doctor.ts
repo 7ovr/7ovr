@@ -272,7 +272,7 @@ export async function inspectDatabase(
           await client.query<Route>(`SELECT h.entry_id AS "entryId", h.scope AS locale, h.path, e.kind, e.model, d.public_path AS previous FROM cms_drafts d
      JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision)
      JOIN cms_entries e ON e.id=d.entry_id
-     WHERE d.scope<>'' AND NOT e.host_page`)
+     WHERE d.scope<>'' AND NOT e.host_page AND e.kind IN ('pages','posts')`)
         ).rows;
       }
     } finally {

@@ -25,12 +25,12 @@ test("groups translations by collection and document and keeps the first availab
   const polish = { ...english, scope: "pl", title: "Start" };
   const empty = { kind: "posts", id: "first", scope: null, title: null };
   const collections = indexCollections([shared, english, polish, empty]);
-  assert.equal(collections.pages.size, 1);
-  const home = collections.pages.get("home");
+  assert.equal(collections.get("pages").size, 1);
+  const home = collections.get("pages").get("home");
   assert.equal(home.fallbackTitle, "Home");
   assert.equal(home.scopes.get("pl"), polish);
   assert.equal(home.scopes.get(""), shared);
-  assert.equal(collections.posts.get("first").scopes.size, 0);
+  assert.equal(collections.get("posts").get("first").scopes.size, 0);
 });
 
 test("configured languages stay optional and each translation follows its own publication", () => {
@@ -139,4 +139,20 @@ test("a save across a revision gap reflects a publish or unpublish missed by the
   assert.equal(state(offline[0]), "Draft");
   assert.equal(offline[0].publicPath, null);
   assert.equal(offline[0].liveRevision, null);
+});
+
+test("collection items form one section per collection and take their title from the row label", () => {
+  const gear = { kind: "collections", model: "products", id: "gear", scope: "", title: null };
+  const question = { kind: "collections", model: "faq", id: "q1", scope: null, title: null };
+  const collections = indexCollections([question, gear, { ...gear, scope: "pl", title: "Koło" }]);
+  assert.deepEqual([...collections.keys()], ["pages", "posts", "faq", "products"]);
+  assert.equal(collections.get("products").get("gear").fallbackTitle, "Koło");
+  const saved = recordSavedDraft(
+    [gear],
+    "gear",
+    "en",
+    { revision: 1, path: null, content: { name: "Gear", title: "Ignored" } },
+    "name",
+  );
+  assert.equal(saved.find((row) => row.scope === "en").title, "Gear");
 });
