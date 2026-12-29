@@ -22,6 +22,7 @@ export function InfoPopover({ label, children }: { label: string; children: Reac
         <InfoIcon aria-hidden="true" className="size-3.5" />
       </PopoverTrigger>
       <PopoverContent
+        aria-label={label}
         align="start"
         onClick={(event) => event.stopPropagation()}
         className="w-auto min-w-60 max-w-[min(20rem,var(--available-width))] p-3"

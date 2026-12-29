@@ -33,13 +33,8 @@ const PreferenceContext = createContext<Preferences | null>(null);
 const never = () => () => {};
 
 function dropEarlyTheme(key: string) {
-  const page = window as Window & { ovrTheme?: { key: string; sheet: CSSStyleSheet } };
-  const early = page.ovrTheme;
-  if (early?.key !== key) return;
-  delete page.ovrTheme;
-  document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
-    (sheet) => sheet !== early.sheet,
-  );
+  const early = document.head.querySelector<HTMLMetaElement>('meta[name="ovr-theme"]');
+  if (early?.dataset.key === key) early.remove();
 }
 
 function EarlyScript({ storageKey, nonce }: { storageKey: string; nonce: string | undefined }) {
@@ -49,7 +44,7 @@ function EarlyScript({ storageKey, nonce }: { storageKey: string; nonce: string 
     () => true,
   );
   if (!server) return null;
-  const script = `${earlyHistoryScript}try{const t=localStorage.getItem(${JSON.stringify(storageKey)});if(t==="light"||t==="dark"){const s=new CSSStyleSheet();s.replaceSync(":root,.ovr-root{color-scheme:"+t+"!important}");document.adoptedStyleSheets=[...document.adoptedStyleSheets,s];window.ovrTheme={key:${JSON.stringify(storageKey)},sheet:s}}}catch{}`;
+  const script = `${earlyHistoryScript}try{const t=localStorage.getItem(${JSON.stringify(storageKey)});if(t==="light"||t==="dark"){const m=document.createElement("meta");m.name="ovr-theme";m.content=t;m.dataset.key=${JSON.stringify(storageKey)};document.head.append(m)}}catch{}`;
   return (
     <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: script }} />
   );
