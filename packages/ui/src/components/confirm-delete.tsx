@@ -50,7 +50,7 @@ export function ConfirmDeleteDialog({
         </AlertDialogHeader>
         <AlertDialogDescription className="flex flex-col gap-3 text-pretty">
           {summary}
-          <span>{description}</span>
+          {description && <span>{description}</span>}
         </AlertDialogDescription>
         <AlertDialogFooter className="flex-row flex-wrap justify-end gap-3 py-3">
           <AlertDialogCancel>{pl ? "Anuluj" : "Cancel"}</AlertDialogCancel>

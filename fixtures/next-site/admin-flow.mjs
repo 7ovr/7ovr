@@ -654,6 +654,15 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await library.getByText("Duplicate image", { exact: true }).first().waitFor();
     await library.getByText("Where used", { exact: true }).first().click();
     await library.getByText("No saved uses found.", { exact: true }).waitFor();
+    await library.getByRole("combobox", { name: "Filter images" }).click();
+    await page.getByRole("option", { name: "All images" }).click();
+    await library.getByRole("button", { name: "Delete cover.png", exact: true }).click();
+    const deletion = page.getByRole("alertdialog", { name: "Delete cover.png?" });
+    await deletion.getByRole("button", { name: "Delete", exact: true }).click();
+    await deletion.waitFor({ state: "hidden" });
+    await library.getByText("replacement.png", { exact: true }).waitFor();
+    assert.equal(await library.getByText("cover.png", { exact: true }).count(), 0);
+    assert.equal((await context.request.get(firstUpload)).status(), 404);
     if (process.env.CMS_SCREENSHOTS)
       await page.screenshot({ path: process.env.CMS_SCREENSHOTS + "/library.png" });
     await page.keyboard.press("Escape");

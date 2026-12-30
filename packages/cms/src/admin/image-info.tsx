@@ -75,7 +75,7 @@ export function ImageUsage({ id, filename }: { id: string; filename?: string | n
         setError("");
         setOpen(event.currentTarget.open);
       }}
-      className="text-xs wrap-anywhere"
+      className="min-w-0 flex-1 text-xs wrap-anywhere"
     >
       <summary
         aria-label={t("Where used") + " · " + (filename || id.slice(0, 8))}

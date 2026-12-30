@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { OrderConflict, RevisionConflict, type openStore } from "@/postgres/index";
 import { collectionRowLabel, type Fields, type SiteConfig } from "@/schema";
 import type { Scope, Snapshot } from "@/postgres/index";
+import { ImageInUse } from "@/editor/media";
 import { EditorAccessError, type EditorOptions } from "@/editor/options";
 
 const scope = z.object({ entryId: z.uuid(), locale: z.string().min(1).nullable() });
@@ -21,6 +22,7 @@ const operation = z.discriminatedUnion("operation", [
     query: z.string().max(255),
     offset: z.int().min(0).max(2147483647),
   }),
+  z.object({ operation: z.literal("deleteImage"), id: z.uuid() }),
   z.object({ operation: z.literal("deletePage"), entryId: z.uuid() }),
   z.object({ operation: z.literal("deletePost"), entryId: z.uuid() }),
   z.object({ operation: z.literal("recoverPost"), entryId: z.uuid() }),
@@ -167,6 +169,7 @@ export function createAdminHandler(
   onPublished?: EditorOptions["onPublished"],
   draftRecovery = false,
   publicOrigin?: string,
+  removeImage?: (id: string) => Promise<void>,
 ) {
   async function refresh(scope: Scope, token?: string) {
     try {
@@ -282,6 +285,11 @@ export function createAdminHandler(
         const items = await store.listMedia(input.offset, input.query, input.filter);
         return json({ items: items.slice(0, 24), more: items.length > 24 });
       }
+      if (input.operation === "deleteImage") {
+        if (!removeImage) throw new EditorAccessError(403);
+        await removeImage(input.id);
+        return json(null);
+      }
       if (input.operation === "deletePost") {
         const token = onPublished && randomUUID();
         await store.trashPost(input.entryId, token);
@@ -360,6 +368,7 @@ export function createAdminHandler(
           { error: "Another editor changed this draft. Reload before saving again." },
           409,
         );
+      if (error instanceof ImageInUse) return json({ error: error.message }, 409);
       if (error instanceof OrderConflict)
         return json({ error: "Another editor changed the order. Try again." }, 409);
       if (error instanceof z.ZodError || error instanceof SyntaxError)

@@ -482,6 +482,20 @@ test(
       }),
     );
     assert.equal((await search.json()).items.length, 3);
+    const unwanted = await upload();
+    const deleteImage = (headers) =>
+      editor.adminHandler(
+        new Request(origin + "/api/cms/edit", {
+          method: "POST",
+          headers: { "content-type": "application/json", ...headers },
+          body: JSON.stringify({ operation: "deleteImage", id: unwanted }),
+        }),
+      );
+    assert.equal((await deleteImage({ origin })).status, 401);
+    assert.equal((await deleteImage({ cookie, origin: "https://other.example" })).status, 403);
+    assert.equal((await fetchImage(unwanted, cookie)).status, 200);
+    assert.equal((await deleteImage({ cookie, origin })).status, 200);
+    assert.equal((await fetchImage(unwanted, cookie)).status, 404);
     const scope = { entryId: await store.createEntry("posts", "article"), locale: "en" };
     const save = (revision, cover) =>
       store.saveDraft(scope, revision, {
@@ -500,6 +514,15 @@ test(
       "live",
     ]);
     assert.deepEqual((await store.mediaUsage(other)).items, []);
+    const refused = await editor.adminHandler(
+      new Request(origin + "/api/cms/edit", {
+        method: "POST",
+        headers: { cookie, origin, "content-type": "application/json" },
+        body: JSON.stringify({ operation: "deleteImage", id }),
+      }),
+    );
+    assert.equal(refused.status, 409);
+    assert.match((await refused.json()).error, /still uses this image/);
     await store.saveDraft({ ...scope, locale: null }, 0, {
       content: { sharedPhoto: { id, alt: "Shared" } },
       path: null,

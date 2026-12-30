@@ -261,6 +261,9 @@ function ImageField({
       choose={(id) => {
         if (id !== image?.id) onChange({ id, alt: "", decorative: false });
       }}
+      deleted={(id) => {
+        if (id === image?.id) onChange(undefined);
+      }}
     />
   );
   return (

@@ -313,6 +313,63 @@ const eligible = `m.created_at < now() - $1::int * interval '24 hours'
   AND NOT EXISTS (SELECT 1 FROM cms_drafts d WHERE strpos(lower(d.content::text), m.id::text)>0)
   AND NOT EXISTS (SELECT 1 FROM cms_history h WHERE strpos(lower(h.content::text), m.id::text)>0)`;
 
+async function removeUnused(
+  pool: Pool,
+  storage: ReturnType<typeof mediaStorage>,
+  id: string,
+  olderThanDays: number,
+) {
+  const claimed = await transaction(pool, async (client) => {
+    await client.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+    const locked = await client.query(
+      "SELECT id FROM cms_media WHERE id=$1 FOR UPDATE SKIP LOCKED",
+      [id],
+    );
+    if (!locked.rowCount) return;
+    const result = await client.query<{ variant_widths: number[] }>(
+      `UPDATE cms_media m SET url=NULL WHERE m.id=$3 AND ${eligible} RETURNING variant_widths`,
+      [olderThanDays, storage.prefix, id],
+    );
+    return result.rows[0];
+  });
+  if (!claimed) return false;
+  await storage.remove(id, claimed.variant_widths);
+  const result = await pool.query("DELETE FROM cms_media WHERE id=$1 AND url IS NULL", [id]);
+  return Boolean(result.rowCount);
+}
+
+export class ImageInUse extends Error {}
+
+export async function deleteImage(
+  pool: Pool,
+  storage: ReturnType<typeof mediaStorage>,
+  id: string,
+) {
+  const key = id.toLowerCase();
+  if (await removeUnused(pool, storage, key, 0)) return;
+  const { rows } = await pool.query<{ used: boolean; kept: boolean; managed: boolean }>(
+    `SELECT EXISTS(SELECT 1 FROM cms_drafts d
+        LEFT JOIN cms_history h ON (h.entry_id,h.scope,h.revision)=(d.entry_id,d.scope,d.live_revision)
+        WHERE strpos(lower(d.content::text),m.id::text)>0 OR strpos(lower(h.content::text),m.id::text)>0) AS used,
+      EXISTS(SELECT 1 FROM cms_history h WHERE strpos(lower(h.content::text),m.id::text)>0) AS kept,
+      m.pathname=$2::text||m.id::text||'.webp'
+        AND NOT EXISTS(SELECT 1 FROM cms_media_transfers t WHERE t.id=m.id) AS managed
+     FROM cms_media m WHERE m.id=$1`,
+    [key, storage.prefix],
+  );
+  const [image] = rows;
+  if (!image) return;
+  throw new ImageInUse(
+    image.used
+      ? "A draft, live content or Trash still uses this image. Remove it there first."
+      : image.kept
+        ? "An earlier version in History uses this image, so it has to stay."
+        : image.managed
+          ? "This image is being used right now. Try again in a moment."
+          : "This image is kept in older storage. Ask your site developer to remove it.",
+  );
+}
+
 export function cleanMedia<P extends MediaCleanup>(
   pool: Pool,
   storage: ReturnType<typeof mediaStorage>,
@@ -342,25 +399,8 @@ export async function cleanMedia(
   if (!apply) return { matched, deleted: 0 };
 
   const deletedIds = new Set<string>();
-  for (const { id } of rows) {
-    const claimed = await transaction(pool, async (client) => {
-      await client.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
-      const locked = await client.query(
-        "SELECT id FROM cms_media WHERE id=$1 FOR UPDATE SKIP LOCKED",
-        [id],
-      );
-      if (!locked.rowCount) return;
-      const result = await client.query<{ variant_widths: number[] }>(
-        `UPDATE cms_media m SET url=NULL WHERE m.id=$3 AND ${eligible} RETURNING variant_widths`,
-        [olderThanDays, storage.prefix, id],
-      );
-      return result.rows[0];
-    });
-    if (!claimed) continue;
-    await storage.remove(id, claimed.variant_widths);
-    const result = await pool.query("DELETE FROM cms_media WHERE id=$1 AND url IS NULL", [id]);
-    if (result.rowCount) deletedIds.add(id);
-  }
+  for (const { id } of rows)
+    if (await removeUnused(pool, storage, id, olderThanDays)) deletedIds.add(id);
   const counts = { matched, deleted: deletedIds.size };
   return reviewedIds
     ? {

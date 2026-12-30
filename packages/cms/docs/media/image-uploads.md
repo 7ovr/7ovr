@@ -8,9 +8,15 @@ The CMS also creates private 480, 960 and 1600 pixel wide WebP files when the so
 
 The original keeps its URL. The [responsive image example](local-development.md#responsive-images) shows how the browser selects a size. Requests for unavailable widths return `404`. Existing uploads and migrated legacy files keep their original size.
 
+## Delete an image
+
+Editors can delete an image in the image library with its bin button. The CMS removes the original, its resized files and the database record. It does not wait for a retention period.
+
+It refuses, and says why, while the image is mentioned in a saved draft, live content, Trash or History. An image that was published once stays, because an earlier version can be restored. Unsaved edits are not checked, except that the field you opened the library from is cleared.
+
 ## Clean up unused uploads
 
-Run cleanup from a trusted server script. There is no automatic expiration or browser action. Choose a retention period that covers unfinished editing work. Verify your backups and confirm that the database and storage belong to the same site.
+Run cleanup from a trusted server script. There is no automatic expiration. Choose a retention period that covers unfinished editing work. Verify your backups and confirm that the database and storage belong to the same site.
 
 **Check outside references before deleting.** The CMS protects IDs mentioned in saved drafts, Trash, live and historical versions, and active media transfers. It cannot see references in host code, external sites or unsaved browser edits. Use separate storage for assets managed outside the CMS.
 

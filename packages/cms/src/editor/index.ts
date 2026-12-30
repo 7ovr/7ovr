@@ -8,6 +8,7 @@ import {
   serveMedia,
   uploadImage,
   cleanMedia,
+  deleteImage,
   type MediaCleanup,
   type MediaCleanupResult,
 } from "@/editor/media";
@@ -46,6 +47,7 @@ export function openEditor(config: SiteConfig, options: EditorOptions | PooledEd
       options.onPublished,
       options.draftRecovery === true,
       options.publicOrigin,
+      (id) => deleteImage(pool, media(), id),
     ),
     async listEntries(request: Request) {
       await auth.authorize(request, "GET");

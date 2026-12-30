@@ -5,6 +5,16 @@ export const polish = {
     "Wybierz wyróżnione pole, aby je edytować. Aby anulować, naciśnij Escape w podglądzie.",
   "This page is not available in the CMS.": "Ta strona nie jest dostępna w CMS.",
   "Where used": "Gdzie użyto",
+  "The image and its resized copies are removed for good. Fields with unsaved edits that use it will need another image.":
+    "Obraz i jego pomniejszone kopie zostaną trwale usunięte. Pola z niezapisanymi zmianami, które go używają, będą wymagały innego obrazu.",
+  "A draft, live content or Trash still uses this image. Remove it there first.":
+    "Tego obrazu używa szkic, opublikowana treść lub element w Koszu. Najpierw usuń go stamtąd.",
+  "An earlier version in History uses this image, so it has to stay.":
+    "Tego obrazu używa wcześniejsza wersja w Historii, dlatego musi pozostać.",
+  "This image is being used right now. Try again in a moment.":
+    "Ten obraz jest teraz używany. Spróbuj ponownie za chwilę.",
+  "This image is kept in older storage. Ask your site developer to remove it.":
+    "Ten obraz znajduje się w starszym magazynie. Poproś twórcę witryny o jego usunięcie.",
   "No saved uses found.": "Brak zapisanych odwołań.",
   "Showing the first 50 uses.": "Wyświetlono pierwsze 50 użyć.",
   "All images": "Wszystkie obrazy",
@@ -307,6 +317,7 @@ export const polish = {
   "Edit post": "Edytuj wpis",
   "Untitled post": "Wpis bez tytułu",
   Delete: "Usuń",
+  "Delete {{title}}": "Usuń: {{title}}",
   "Delete {{title}}?": "Usunąć {{title}}?",
   "This permanently deletes the page in every language, including drafts, published versions, and redirects.":
     "Strona zostanie trwale usunięta we wszystkich językach wraz ze szkicami, opublikowanymi wersjami i przekierowaniami.",
