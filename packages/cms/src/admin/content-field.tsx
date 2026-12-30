@@ -4,6 +4,7 @@ import { responses } from "@/admin/responses";
 import { useAdminLanguage } from "@/admin/i18n";
 import { InlineCopy } from "@/admin/inline-copy";
 import { LibraryDialog } from "@/admin/library-dialog";
+import { NumberInput } from "@/admin/number-input";
 import { LinkInput, type LinkTarget } from "@/admin/link-input";
 import { DateInput } from "@/admin/date-input";
 import { StatePanel } from "@7ovr/ui/state-panel";
@@ -401,7 +402,7 @@ export function ContentField({
   const canClear =
     field.type === "select" && !field.required && typeof value === "string" && value !== "";
   if (field.type === "image") {
-    const help = [field.help, t("You can upload `PNG`, `WebP`, or `JPEG` images.")]
+    const help = [field.help, t("You can upload `PNG`, `WebP`, or `JPEG` images up to 3 MB.")]
       .filter(Boolean)
       .join(" ");
     return (
@@ -534,17 +535,13 @@ export function ContentField({
           onChange={onChange}
         />
       ) : field.type === "number" ? (
-        <Input
+        <NumberInput
           id={fieldId(name)}
-          aria-describedby={field.help ? fieldId(name) + "-help" : undefined}
-          type="number"
-          step="any"
-          aria-required={field.required || undefined}
-          aria-invalid={error ? true : undefined}
-          value={typeof value === "number" ? value : ""}
-          onChange={(event) =>
-            onChange(event.target.value === "" ? undefined : event.target.valueAsNumber)
-          }
+          value={value}
+          required={required}
+          invalid={Boolean(error)}
+          described={Boolean(field.help)}
+          onChange={onChange}
         />
       ) : (
         <TextInput

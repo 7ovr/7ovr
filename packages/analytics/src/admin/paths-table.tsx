@@ -136,7 +136,7 @@ export function PathsTable({
                 {title && <span className="wrap-anywhere">{title}</span>}
                 <Badge
                   variant="secondary"
-                  className="h-auto min-h-6 max-w-full gap-1.5 whitespace-normal"
+                  className="h-auto min-h-6 max-w-full gap-1.5 whitespace-normal pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                   render={<a href={path} target="_blank" rel="noopener noreferrer" />}
                 >
                   <span className="min-w-0 wrap-anywhere">{path}</span>

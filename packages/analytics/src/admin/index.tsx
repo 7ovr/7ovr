@@ -157,7 +157,7 @@ function Dashboard({
         setError(
           t(
             "Too many requests. Try again in a minute.",
-            "Zbyt wiele żądań. Spróbuj ponownie za minutę.",
+            "Zbyt wiele prób. Spróbuj ponownie za minutę.",
           ),
         );
       else
@@ -403,13 +403,13 @@ function Dashboard({
               <DatabaseIcon aria-hidden="true" />
               <AlertTitle>
                 {data.storage.state === "full"
-                  ? t("Storage budget reached", "Osiągnięto limit miejsca")
+                  ? t("Storage is full", "Brak miejsca na dane")
                   : t("Storage is almost full", "Kończy się miejsce na dane")}
               </AlertTitle>
               <AlertDescription>
                 {t(
-                  `Statistics use about ${used} of ${budget}. ${data.storage.state === "full" ? "New visits are paused until you prune old history or raise the budget." : "Prune old history or raise the budget before collection pauses."}`,
-                  `Statystyki zajmują około ${used} z ${budget}. ${data.storage.state === "full" ? "Nowe wizyty są wstrzymane, dopóki nie usuniesz starej historii lub nie zwiększysz limitu." : "Usuń starą historię lub zwiększ limit, zanim zbieranie zostanie wstrzymane."}`,
+                  `Statistics use about ${used} of ${budget}. ${data.storage.state === "full" ? "New visits are not being counted. Ask your site developer to free up space." : "Ask your site developer to free up space before counting stops."}`,
+                  `Statystyki zajmują około ${used} z ${budget}. ${data.storage.state === "full" ? "Nowe wizyty nie są liczone. Poproś twórcę witryny o zwolnienie miejsca." : "Poproś twórcę witryny o zwolnienie miejsca, zanim liczenie się zatrzyma."}`,
                 )}
               </AlertDescription>
             </Alert>
@@ -419,6 +419,14 @@ function Dashboard({
               {t(
                 "Comparison unavailable. The previous period extends beyond retained history.",
                 "Porównanie niedostępne. Poprzedni okres wykracza poza zachowaną historię.",
+              )}
+            </p>
+          )}
+          {data.comparison?.status === "insufficient_history" && (
+            <p className="text-sm text-muted-foreground">
+              {t(
+                "Comparison unavailable. There is not enough earlier data.",
+                "Porównanie niedostępne. Brakuje wcześniejszych danych.",
               )}
             </p>
           )}
@@ -443,7 +451,9 @@ function Dashboard({
             <PathsTable
               pageLabels={pageLabels}
               editPageHref={editPageHref}
-              onExport={() => void run((signal) => downloadReport(view, signal, data))}
+              onExport={() =>
+                void run((signal) => downloadReport(view, signal, data, lang === "pl" ? ";" : ","))
+              }
               data={data}
               view={view}
               busy={busy}
@@ -479,8 +489,8 @@ function Dashboard({
                 </PopoverTitle>
                 <PopoverDescription>
                   {t(
-                    "This includes space PostgreSQL can reuse after old statistics are deleted.",
-                    "Ta wartość obejmuje miejsce, które PostgreSQL może ponownie wykorzystać po usunięciu starych statystyk.",
+                    "This includes space the database can reuse once old statistics are deleted.",
+                    "Ta wartość obejmuje miejsce, które baza danych wykorzysta ponownie po usunięciu starych statystyk.",
                   )}
                 </PopoverDescription>
               </PopoverContent>
@@ -496,7 +506,7 @@ function GapAlert({ gaps, period }: { gaps: Report["gaps"]; period: "current" | 
   const t = useCopy();
   const { lang } = useAdminUI();
   const labels = {
-    storage: t("Storage budget reached", "Osiągnięto limit miejsca"),
+    storage: t("Storage is full", "Brak miejsca na dane"),
     unavailable: t("Database unavailable or slow", "Baza danych niedostępna lub zbyt wolna"),
     overloaded: t("Some visits skipped during peak load", "Pominięto część wizyt w szczycie ruchu"),
   };

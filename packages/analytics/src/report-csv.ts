@@ -1,6 +1,6 @@
 import type { Report } from "@/contract";
 export const exportLimit = 5000;
-export function reportCsv(report: Report) {
+export function reportCsv(report: Report, delimiter = ",") {
   if (!report.paths.complete || report.paths.total > exportLimit)
     throw new RangeError("Incomplete report export");
   const { range, totals, gaps, days, paths, comparison } = report;
@@ -14,7 +14,7 @@ export function reportCsv(report: Report) {
           if (/^[\s]*[=+@-]/.test(text)) text = "'" + text;
           return '"' + text.replaceAll('"', '""') + '"';
         })
-        .join(","),
+        .join(delimiter),
     );
   }
   const byDay = new Map<string, Set<string>>();

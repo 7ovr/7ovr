@@ -273,8 +273,8 @@ export function Submission({
             variant="secondary"
             disabled={!previous}
             aria-disabled={busy}
-            title={t("Previous enquiry", "Poprzednie zgłoszenie") + " (Alt+↑)"}
-            aria-label={t("Previous enquiry", "Poprzednie zgłoszenie")}
+            title={t("Previous submission", "Poprzednie zgłoszenie") + " (Alt+↑)"}
+            aria-label={t("Previous submission", "Poprzednie zgłoszenie")}
             aria-keyshortcuts="Alt+ArrowUp"
             onClick={previous}
           >
@@ -285,8 +285,8 @@ export function Submission({
             variant="secondary"
             disabled={!next}
             aria-disabled={busy}
-            title={t("Next enquiry", "Następne zgłoszenie") + " (Alt+↓)"}
-            aria-label={t("Next enquiry", "Następne zgłoszenie")}
+            title={t("Next submission", "Następne zgłoszenie") + " (Alt+↓)"}
+            aria-label={t("Next submission", "Następne zgłoszenie")}
             aria-keyshortcuts="Alt+ArrowDown"
             onClick={next}
           >

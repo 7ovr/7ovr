@@ -198,8 +198,14 @@ export function exportParams(view: View, today: string) {
   return params;
 }
 
-export async function downloadReport(view: View, signal: AbortSignal, data: Report) {
+export async function downloadReport(
+  view: View,
+  signal: AbortSignal,
+  data: Report,
+  delimiter: "," | ";",
+) {
   const params = exportParams(view, data.today);
+  params.set("delimiter", delimiter);
   const response = await fetch(endpoint + "?" + params, {
     signal,
     cache: "no-store",

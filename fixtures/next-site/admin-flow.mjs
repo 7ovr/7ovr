@@ -303,7 +303,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await polishExport.click();
     await csvDialog.waitFor();
     assert.ok(await csvDialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
-    await csvDialog.getByText(/wierszy i 10 MiB/).waitFor();
+    await csvDialog.getByText(/wierszy i 10 MB/).waitFor();
     await csvDialog.getByRole("combobox", { name: "Separator" }).click();
     await page.getByRole("option", { name: /Średnik/ }).click();
     if (process.env.CRM_SCREENSHOTS)
@@ -539,13 +539,19 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByRole("option", { name: "Story", exact: true }).click();
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByLabel("Body", { exact: true }).fill("A field in another section");
+    const notes = page.getByRole("textbox", { name: "Notes", exact: true });
+    await notes.click();
+    await page.keyboard.type("Typed by hand");
+    assert.equal(await notes.innerText(), "Typed by hand");
     const sources = page.getByRole("group", { name: "Sources", exact: true });
     const addSource = sources.getByRole("button", { name: "Add item" });
     for (const [index, name] of ["Interview", "Survey"].entries()) {
       await addSource.click();
       const row = sources.locator("details").nth(index);
-      await row.locator("summary").click();
-      await row.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+      const input = row.getByRole("textbox", { name: "Name", exact: true });
+      await input.waitFor();
+      assert.ok(await input.evaluate((element) => element === document.activeElement));
+      await input.fill(name);
     }
     assert.ok(await addSource.isDisabled());
     await sources.locator("details").last().getByRole("button", { name: "Move up" }).click();
@@ -800,7 +806,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByText("Published in Polish", { exact: true }).waitFor();
     await tabs.getByRole("tab", { name: "History", exact: true }).click();
     await page.getByRole("button", { name: "Shared fields", exact: true }).click();
-    await page.getByRole("button", { name: "Version 2", exact: true }).waitFor();
+    await page.getByRole("button", { name: /^Version 2\b/ }).waitFor();
     await page.getByText("This version matches your current draft.", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Polish", exact: true }).click();
     const comparison = page.getByRole("region", { name: "Restore preview" });
@@ -810,7 +816,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       .waitFor();
     assert.ok(await restore.isDisabled());
     const versions = page.getByRole("navigation", { name: "Publication history" });
-    const earlier = versions.getByRole("button", { name: "Version 2", exact: true });
+    const earlier = versions.getByRole("button", { name: /^Version 2\b/ });
     await earlier.click();
     assert.equal(await earlier.getAttribute("aria-pressed"), "true");
     assert.equal(await comparison.locator("del").innerText(), "123");
@@ -975,7 +981,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await csvDialog.getByRole("combobox", { name: "Records" }).click();
     await page.getByRole("option", { name: "Newsletter consent records" }).click();
     assert.ok(await csvDialog.getByRole("button", { name: "Download CSV" }).isDisabled());
-    await csvDialog.getByText(/5,000 rows and 10 MiB/).waitFor();
+    await csvDialog.getByText(/5,000 rows and 10 MB/).waitFor();
     const newsletterForm = csvDialog.getByRole("combobox", { name: "Newsletter form" });
     assert.match(await newsletterForm.innerText(), /Newsletter \(newsletter\)/);
     assert.ok(await newsletterForm.isDisabled());

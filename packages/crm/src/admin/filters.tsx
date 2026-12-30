@@ -14,12 +14,15 @@ export function InboxSearch({
   busy: boolean;
   label: string;
   onSearch: (value: string) => void;
-  onPending: (pending: boolean) => void;
+  onPending: (pending: string | undefined) => void;
 }) {
   const t = useCopy();
   const [draft, setDraft] = useState(query);
   const attempted = useRef(query);
-  useEffect(() => onPending(draft.trim() !== query), [draft, query, onPending]);
+  useEffect(() => {
+    const next = draft.trim();
+    onPending(next === query ? undefined : next);
+  }, [draft, query, onPending]);
   useEffect(() => {
     if (attempted.current !== query) {
       attempted.current = query;

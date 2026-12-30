@@ -19,6 +19,7 @@ import {
 import { keymap } from "prosemirror-keymap";
 import { Slice } from "prosemirror-model";
 import {
+  editTable,
   exitTable,
   insertTable,
   markdownParser,
@@ -26,6 +27,8 @@ import {
   moveCell,
   nextTableRow,
   schema,
+  tableActions,
+  type TableAction,
 } from "@/admin/markdown-table";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { EditorState, type Command } from "prosemirror-state";
@@ -81,6 +84,18 @@ const commands = [
       (inList(state) ? liftListItem(list_item) : wrapInList(bullet_list))(state, dispatch),
   },
 ] satisfies { label: string; Icon: typeof BoldIcon; run: Command }[];
+
+const tableLabels: Record<TableAction, string> = {
+  addRow: "Add row",
+  removeRow: "Remove row",
+  addColumn: "Add column",
+  removeColumn: "Remove column",
+  removeTable: "Remove table",
+};
+
+function availableTableActions(state: EditorState) {
+  return tableActions.filter((action) => editTable(action)(state)).join();
+}
 
 function editorState(value: string, openLink: () => void) {
   return EditorState.create({
@@ -175,6 +190,11 @@ export function MarkdownInput(props: Props) {
   const source = useRef(props.value);
   const [url, setUrl] = useState<string | null>(null);
   const [quoted, setQuoted] = useState(false);
+  const [tableTools, setTableTools] = useState("");
+  const track = (state: EditorState) => {
+    setQuoted(Boolean(selectedQuote(state)));
+    setTableTools(availableTableActions(state));
+  };
   const openLink = () => {
     const pos = view.current?.state.selection.$from;
     setUrl(pos ? (link.isInSet(pos.marks())?.attrs.href ?? "") : "");
@@ -240,7 +260,7 @@ export function MarkdownInput(props: Props) {
       },
       dispatchTransaction(this: EditorView, tr) {
         this.updateState(this.state.apply(tr));
-        setQuoted(Boolean(selectedQuote(this.state)));
+        track(this.state);
         if (tr.docChanged) {
           source.current = markdownSerializer.serialize(this.state.doc);
           latest.current.onEdit(source.current);
@@ -248,7 +268,7 @@ export function MarkdownInput(props: Props) {
       },
     });
     view.current = editor;
-    setQuoted(Boolean(selectedQuote(editor.state)));
+    track(editor.state);
     return () => {
       editor.destroy();
       view.current = null;
@@ -260,7 +280,7 @@ export function MarkdownInput(props: Props) {
     if (source.current !== props.value) {
       source.current = props.value;
       editor.updateState(editorState(props.value, openLink));
-      setQuoted(Boolean(selectedQuote(editor.state)));
+      track(editor.state);
       setUrl(null);
     }
     const attributes: Record<string, string> = {
@@ -302,6 +322,13 @@ export function MarkdownInput(props: Props) {
     setUrl(null);
     editor.focus();
   }
+  function runCommand(command: Command) {
+    const editor = view.current;
+    if (!editor) return;
+    editor.dispatch(closeHistory(editor.state.tr));
+    command(editor.state, editor.dispatch, editor);
+    editor.focus();
+  }
   return (
     <div className="@container min-w-0 border border-input bg-[var(--ovr-control)] focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
       <div
@@ -316,13 +343,7 @@ export function MarkdownInput(props: Props) {
               disabled={props.disabled}
               label={t(label)}
               pressed={run === toggleQuote ? quoted : undefined}
-              onClick={() => {
-                const editor = view.current;
-                if (!editor) return;
-                editor.dispatch(closeHistory(editor.state.tr));
-                run(editor.state, editor.dispatch, editor);
-                editor.focus();
-              }}
+              onClick={() => runCommand(run)}
             >
               <Icon />
             </FormattingButton>
@@ -332,6 +353,27 @@ export function MarkdownInput(props: Props) {
           </FormattingButton>
         </TooltipProvider>
       </div>
+      {tableTools && (
+        <div
+          role="toolbar"
+          aria-label={t("Table")}
+          className="flex flex-wrap items-center gap-1 border-b p-1"
+        >
+          {tableActions.map((action) => (
+            <Button
+              key={action}
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={props.disabled || !tableTools.split(",").includes(action)}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => runCommand(editTable(action))}
+            >
+              {t(tableLabels[action])}
+            </Button>
+          ))}
+        </div>
+      )}
       {url !== null && (
         <div className="flex items-center gap-2 border-b p-2">
           <Input

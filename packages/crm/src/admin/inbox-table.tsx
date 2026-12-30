@@ -220,7 +220,7 @@ export function InboxTable({
     { value: "archived", label: t("Archived", "Archiwum") },
     { value: "all", label: t("All", "Wszystkie") },
   ];
-  const [searchPending, setSearchPending] = useState(false);
+  const [pendingSearch, setPendingSearch] = useState<string>();
   const currentPage = page.number;
   return (
     <WorkspaceContent>
@@ -238,7 +238,7 @@ export function InboxTable({
                   : t("Search submissions", "Szukaj w zgłoszeniach")
               }
               query={page.search}
-              onPending={setSearchPending}
+              onPending={setPendingSearch}
               busy={busy}
               onSearch={(search) => go({ ...page, search, ...firstPage }, true)}
             />
@@ -275,7 +275,7 @@ export function InboxTable({
                 page={page}
                 forms={data.forms}
                 status={statuses.find((s) => s.value === page.status)!.label}
-                disabled={busy || searchPending || !data.items.length}
+                disabled={busy || pendingSearch !== undefined || !data.items.length}
                 onExpired={onExpired}
               />
             )}
@@ -284,7 +284,11 @@ export function InboxTable({
               size="icon"
               aria-label={t("Refresh", "Odśwież")}
               disabled={busy}
-              onClick={onRefresh}
+              onClick={() =>
+                pendingSearch === undefined
+                  ? onRefresh()
+                  : go({ ...page, search: pendingSearch, ...firstPage }, true)
+              }
             >
               {busy ? <Spinner /> : <RefreshCwIcon />}
             </Button>
@@ -400,7 +404,7 @@ export function InboxTable({
                     <Button
                       variant="link"
                       disabled={busy}
-                      className="h-auto min-w-0 max-w-full shrink justify-start px-0 text-left font-medium whitespace-normal text-foreground hover:no-underline"
+                      className="h-auto min-w-0 max-w-full shrink justify-start px-0 text-left font-medium whitespace-normal text-foreground hover:no-underline @max-[47rem]/document-list:text-right"
                       onClick={(event) => {
                         event.stopPropagation();
                         open(entry);

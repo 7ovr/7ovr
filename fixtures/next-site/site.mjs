@@ -38,6 +38,7 @@ export const site = defineConfig({
       related: { type: "link", localized: true, label: "Related page" },
       credit: { type: "text", localized: false },
       body: { type: "text", localized: true, section: "Story" },
+      notes: { type: "text", format: "markdown", localized: true, section: "Story" },
       sources: {
         type: "array",
         localized: true,

@@ -59,7 +59,7 @@ import { Spinner } from "@7ovr/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@7ovr/ui/tabs";
 import { FieldShell, fieldId } from "@/admin/content-field";
 import { ConfirmDialog } from "@/admin/confirm-dialog";
-import { LanguageSelect } from "@/admin/language-select";
+import { languageLabel, LanguageSelect } from "@/admin/language-select";
 import { PublicationDialog, type PublicationCheck } from "@/admin/publication-dialog";
 import {
   checkedPath,
@@ -82,7 +82,6 @@ import {
   api,
   draftReadTimeout,
   endpoint,
-  label,
   languageName,
   modelLabel,
   collectionLabels,
@@ -94,7 +93,8 @@ import {
   type Row,
 } from "@/admin/client";
 import { publicUrl, seoFields } from "@/admin/seo";
-import { fieldLabel } from "@/admin/client";
+import { fieldLabel, plainMessage } from "@/admin/client";
+import { fieldIndex } from "@/admin/field-tools";
 import type { Draft, Publication, Snapshot } from "@/postgres/index";
 import {
   collectionRowLabel,
@@ -182,10 +182,10 @@ function fieldErrorFor(error: unknown): [string, string] | null {
   const alt = /^Missing image alt text: (.+)$/.exec(error.message);
   if (alt?.[1]) return [alt[1], "Add alt text or mark the image as decorative."];
   if (/^(Expected absolute pathname|Invalid path segment)/.test(error.message))
-    return ["path", "Start the path with / and use valid segments without spaces."];
+    return ["path", "Start with / and leave out spaces, ? and #. Example: /my-page"];
   if (error.message === "Missing publication path") return ["path", "Add a path to publish."];
   if (/URL is already published|Reserved|Path collides|Public path collision/.test(error.message))
-    return ["path", error.message];
+    return ["path", plainMessage(error.message)];
   return null;
 }
 
@@ -511,7 +511,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       local.errors.set(
         "path",
         drafts?.local?.path?.trim()
-          ? "Start the path with / and use valid segments without spaces."
+          ? "Start with / and leave out spaces, ? and #. Example: /my-page"
           : "Add a path to publish.",
       );
     }
@@ -935,7 +935,11 @@ function ScopeEditor(props: ScopeEditorProps) {
                 : t("All changes saved")
               : t("Not saved yet"));
   const statusTone =
-    Object.keys(errors).length > 0 ? "bg-destructive" : dirty ? "bg-warning" : "bg-success";
+    Object.keys(errors).length > 0
+      ? "bg-destructive"
+      : dirty || !local?.revision
+        ? "bg-warning"
+        : "bg-success";
   const blocked = loading || recovery.pending || conflict || differences.length > 0;
   const documentActions = [
     ...(dirty ? [{ label: t("Discard changes"), icon: Undo2Icon, run: discard }] : []),
@@ -996,13 +1000,13 @@ function ScopeEditor(props: ScopeEditorProps) {
       required
       error={value === (local.path ?? "") ? errors.path : undefined}
       description={
-        checkedPath(value) ? (
+        value === (local.path ?? "") && errors.path ? undefined : checkedPath(value) ? (
           <>
             {t("After publishing, open this page at")}{" "}
-            <InlineCode>{publicUrl(site, locale, checkedPath(value), origin)}</InlineCode>.
+            <InlineCode>{publicUrl(site, locale, checkedPath(value), origin)}</InlineCode>
           </>
         ) : value.trim() ? (
-          t("Start the path with / and use valid segments without spaces.")
+          t("Start with / and leave out spaces, ? and #. Example: /my-page")
         ) : (
           t("Enter a path to see the public address.")
         )
@@ -1239,7 +1243,11 @@ function ScopeEditor(props: ScopeEditorProps) {
             key={JSON.stringify([d.scope, d.field])}
             title={t("Resolve {{scope}} {{field}}", {
               scope: d.scope === "shared" ? t("Shared fields") : language,
-              field: d.field ? (fields[d.field]?.label ?? label(d.field)) : t("Path"),
+              field: d.field
+                ? (fieldIndex(fields, { ...local.content, ...drafts?.shared?.content }, t).get(
+                    d.field,
+                  )?.title ?? t(fieldLabel(d.field.split(".")[0]!)))
+                : t("Path"),
             })}
             description={t("Both editors changed this value.")}
           >
@@ -1307,11 +1315,11 @@ function ScopeEditor(props: ScopeEditorProps) {
               </div>
               <dl className="mb-3 divide-y border-b text-sm">
                 <div className="flex items-baseline justify-between gap-3 px-4 py-2 lg:px-3">
-                  <dt className="text-xs text-muted-foreground">{t("Model")}</dt>
+                  <dt className="text-xs text-muted-foreground">{t("Type")}</dt>
                   <dd className="min-w-0 text-right wrap-anywhere">{model}</dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-3 px-4 py-2 lg:px-3">
-                  <dt className="text-xs text-muted-foreground">{t("Revision")}</dt>
+                  <dt className="text-xs text-muted-foreground">{t("Version")}</dt>
                   <dd className="tabular-nums">{local.revision}</dd>
                 </div>
               </dl>
@@ -1459,7 +1467,7 @@ function ScopeEditor(props: ScopeEditorProps) {
                         }
                       }}
                     >
-                      {key === "local" ? language : t("Shared fields")}
+                      {key === "local" ? languageLabel(locale, uiLanguage) : t("Shared fields")}
                     </Button>
                   ))}
                 </div>

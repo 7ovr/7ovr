@@ -83,8 +83,8 @@ export function useNotificationControls(available: boolean, inbox: boolean) {
         <div className="flex min-w-0 flex-wrap items-center gap-x-3">
           <AlertDescription className="min-w-0 flex-1 basis-44 text-foreground">
             {t(
-              "Get an email when a new enquiry arrives.",
-              "Możesz otrzymywać e‑maile o nowych zapytaniach.",
+              "Get an email when a new submission arrives.",
+              "Możesz otrzymywać e‑maile o nowych zgłoszeniach.",
             )}
           </AlertDescription>
           <Button
@@ -150,11 +150,11 @@ function NotificationSettings({
   }
   const status = {
     changed: t(
-      "The address or site changed. Enable alerts here or turn them off for all deployments.",
+      "The address or site changed. Enable alerts here or turn them off everywhere.",
       "Adres lub witryna uległy zmianie. Włącz powiadomienia tutaj albo wyłącz je wszędzie.",
     ),
     off: t("Notifications are off.", "Powiadomienia są wyłączone."),
-    ready: t("Ready for new enquiries.", "Powiadomienia są włączone."),
+    ready: t("Notifications are on.", "Powiadomienia są włączone."),
     accepted: t("Last alert accepted for sending.", "Ostatnie powiadomienie przyjęte do wysyłki."),
     limit:
       t(
@@ -163,8 +163,8 @@ function NotificationSettings({
       ) + value?.suppressed,
     pending: t("Waiting to send.", "Oczekuje na wysyłkę."),
     failed: t(
-      "Alerts are failing. Enquiries still reach your inbox.",
-      "Błąd wysyłki. Zapytania nadal trafiają do skrzynki.",
+      "Emails are failing. Submissions still reach your inbox.",
+      "Błąd wysyłki. Zgłoszenia nadal trafiają do skrzynki.",
     ),
   };
   const StatusIcon =
@@ -177,7 +177,7 @@ function NotificationSettings({
           : value?.enabled
             ? CheckCircle2Icon
             : BellOffIcon;
-  const label = t("New enquiries", "Nowe zapytania");
+  const label = t("New submissions", "Nowe zgłoszenia");
   return (
     <Dialog
       onOpenChange={(open) => {
@@ -217,8 +217,8 @@ function NotificationSettings({
             <DialogTitle className="text-xl leading-tight tracking-tight">{title}</DialogTitle>
             <DialogDescription className="max-w-80 text-pretty leading-5">
               {t(
-                "Get a private inbox link when someone sends an enquiry.",
-                "Wyślemy Ci link do każdego nowego zapytania.",
+                "Get a private inbox link for every new submission.",
+                "Wyślemy Ci link do każdego nowego zgłoszenia.",
               )}
             </DialogDescription>
           </div>
@@ -313,7 +313,7 @@ function NotificationSettings({
             <span>
               {t(
                 "Emails exclude visitor details and message content.",
-                "E-mail nie zawiera danych nadawcy ani treści zapytania.",
+                "E-mail nie zawiera danych nadawcy ani treści zgłoszenia.",
               )}
             </span>
           </p>

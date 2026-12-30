@@ -4,7 +4,7 @@ Sign in and open **Inbox** or **Contacts**. Set the form, status, sort order and
 
 ## Choose the Records
 
-- **Inbox / Enquiries** includes one row per submission. The first columns give the submission ID, form key, saved form label, UTC receipt time and status. Remaining columns contain the full saved answers, including fields since removed. Each column uses the form and field keys, such as `contact.message`. A blank cell means no saved answer for that column.
+- **Inbox / Submissions** includes one row per submission. The first columns give the submission ID, form key, saved form label, UTC receipt time and status. Remaining columns contain the full saved answers, including fields since removed. Each column uses the form and field keys, such as `contact.message`. A blank cell means no saved answer for that column.
 - **Contacts** includes one row per normalized sender email. The name and total number of submissions cover the entire contact history. The timestamp identifies the most recent submission matching your filters. Submissions without an identifiable sender email are excluded. Open the main Contacts list to export.
 - **Inbox / Newsletter consent records** is available for forms with email and consent fields. The dialog selects the form when only one matches the filters and has both consent and email fields. Otherwise choose the form. Always select the exact opt-in field yourself. If the form has several email fields, choose which one holds the subscriber address. Check the keys in parentheses when labels are similar. The file includes the submission ID, form and field keys, submitted address, original wording and UTC receipt time for each affirmative choice. Repeat grants remain separate.
 
@@ -12,7 +12,7 @@ Only choose fields used for newsletter signups. A privacy acknowledgement is a d
 
 ## Open and Protect the File
 
-Choose comma or semicolon to match the spreadsheet import settings. Files use UTF-8 with a byte order mark, quoted fields and CRLF rows. Embedded quotes and line breaks stay inside their cells. The CRM prefixes formula-like text with an apostrophe. A spreadsheet may display this apostrophe, including before a phone number beginning with +48. Import as text when preserving the exact displayed characters matters.
+Choose comma or semicolon to match the spreadsheet import settings. The Polish panel starts with a semicolon, which Excel expects there. Files use UTF-8 with a byte order mark, quoted fields and CRLF rows. Embedded quotes and line breaks stay inside their cells. The CRM prefixes formula-like text with an apostrophe. A spreadsheet may display this apostrophe, including before a phone number beginning with +48. Import as text when preserving the exact displayed characters matters.
 
 Store the file privately. Deleting a record or running CRM retention leaves downloaded copies in place. Remove those copies separately when no longer needed.
 

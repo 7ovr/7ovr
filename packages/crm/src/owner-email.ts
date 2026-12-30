@@ -29,12 +29,12 @@ export function ownerEmail(
   url: string,
 ) {
   const pl = options.locale === "pl";
-  const heading = pl ? "Nowe zapytanie" : "New enquiry";
-  const subject = (pl ? "Nowe zapytanie ze strony " : "New enquiry from ") + site;
+  const heading = pl ? "Nowe zgłoszenie" : "New submission";
+  const subject = (pl ? "Nowe zgłoszenie ze strony " : "New submission from ") + site;
   const notice = pl
     ? "Ktoś wysłał wiadomość przez formularz na Twojej stronie."
     : "Someone sent you a message through your website.";
-  const link = pl ? "Otwórz zapytanie" : "Open enquiry";
+  const link = pl ? "Otwórz zgłoszenie" : "Open submission";
   const privacy = pl
     ? "Zaloguj się do skrzynki, aby przeczytać wiadomość i zobaczyć dane kontaktowe."
     : "Sign in to your inbox to read the message and see the sender’s contact details.";

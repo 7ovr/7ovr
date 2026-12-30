@@ -30,6 +30,7 @@ export class RequestError extends Error {
     super(message);
   }
 }
+const failed = "The CMS could not complete this action. Check your input and try again.";
 function requestMessage(status: number, url: string, detail: unknown) {
   if (status === 422 && detail === "Unknown or incomplete image upload")
     return "An image is unavailable. Replace or remove it before saving.";
@@ -41,7 +42,7 @@ function requestMessage(status: number, url: string, detail: unknown) {
   if (status === 401)
     return url === "/api/cms/auth/password" ? "Incorrect password." : "Sign in to continue.";
   if (typeof detail === "string" && detail.trim()) return detail;
-  return "The CMS could not complete this action. Check your input and try again.";
+  return failed;
 }
 
 export async function api<T>(schema: ZodType<T>, url: string, options?: RequestInit): Promise<T> {
@@ -136,8 +137,33 @@ export function state(row?: Row): PublicationState {
         ? "Published"
         : "Changed";
 }
+const plainMessages: [RegExp, string][] = [
+  [
+    /^(Reserved|Path collides|Public path collision)/,
+    "This address is taken or reserved by the site. Choose a different one.",
+  ],
+  [/^Image exceeds 3 MiB/, "This image is over 3 MB. Save a smaller copy and upload that."],
+  [
+    /^Image exceeds 16 megapixels/,
+    "This image is over 16 megapixels. Save a smaller copy and upload that.",
+  ],
+  [
+    /^(Invalid image file|Expected a still)/,
+    "This file can’t be used. Upload a still PNG, WebP, or JPEG image.",
+  ],
+  [
+    /^Image storage is unavailable/,
+    "Image storage is unavailable. Ask your site developer to check it.",
+  ],
+  [/^Request timed out/, "The CMS is unreachable. Check your connection and try again."],
+  [
+    /^(Missing|Unknown|Invalid|Wrong scope|Choose a translation|Published paths|Expected|Duplicate|Editor request|Shared fields cannot)/,
+    failed,
+  ],
+];
+export function plainMessage(text: string) {
+  return plainMessages.find(([pattern]) => pattern.test(text))?.[1] ?? text;
+}
 export function message(error: unknown) {
-  return error instanceof Error
-    ? error.message
-    : "The CMS couldn’t complete this action. Try again.";
+  return error instanceof Error ? plainMessage(error.message) : failed;
 }

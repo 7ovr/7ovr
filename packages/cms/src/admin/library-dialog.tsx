@@ -145,7 +145,11 @@ export function LibraryDialog(props: Props) {
   let content: ReactNode;
   if (error)
     content = (
-      <StatePanel role="alert" title={t("Could not load library")} description={error}>
+      <StatePanel
+        role="alert"
+        title={t(images ? "Could not load library" : "Could not open Trash")}
+        description={error}
+      >
         <Button onClick={() => setAttempt((n) => n + 1)}>{t("Retry")}</Button>
       </StatePanel>
     );

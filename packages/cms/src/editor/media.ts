@@ -184,6 +184,12 @@ function uploadName(request: Request) {
   }
 }
 
+function unreadable(cause: unknown): never {
+  if (cause instanceof Error && /pixel limit/.test(cause.message))
+    throw new Error("Image exceeds 16 megapixels", { cause });
+  throw new Error("Invalid image file", { cause });
+}
+
 export async function uploadImage(
   pool: Pool,
   storage: ReturnType<typeof mediaStorage>,
@@ -193,10 +199,15 @@ export async function uploadImage(
     limitInputPixels: 16_000_000,
     failOn: "warning",
   });
-  const metadata = await input.metadata();
+  const metadata = await input.metadata().catch(unreadable);
   if (!["jpeg", "png", "webp"].includes(metadata.format) || (metadata.pages ?? 1) > 1)
     throw new Error("Expected a still JPEG, PNG, or WebP image");
-  const { data, info } = await input.clone().rotate().webp().toBuffer({ resolveWithObject: true });
+  const { data, info } = await input
+    .clone()
+    .rotate()
+    .webp()
+    .toBuffer({ resolveWithObject: true })
+    .catch(unreadable);
   const id = randomUUID();
   const pathname = storage.prefix + filename(id);
   const variants = widths.filter((width) => width < info.width);

@@ -180,3 +180,68 @@ export const exitTable: Command = (state, dispatch) => {
   if (dispatch) dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 1)).scrollIntoView());
   return true;
 };
+
+export const tableActions = [
+  "addRow",
+  "removeRow",
+  "addColumn",
+  "removeColumn",
+  "removeTable",
+] as const;
+export type TableAction = (typeof tableActions)[number];
+
+export function editTable(action: TableAction): Command {
+  return (state, dispatch) => {
+    const { $from } = state.selection;
+    const { table, table_row, table_cell } = schema.nodes;
+    if ($from.depth < 3 || $from.node(-2).type !== table) return false;
+    const grid = $from.node(-2);
+    const start = $from.before(-2);
+    let row = $from.index(-2);
+    let column = $from.index(-1);
+    const rows = grid.content.content.map((item) => item.content.content);
+    const header = rows[0];
+    if (!header) return false;
+    if (action === "removeRow" && row === 0) return false;
+    if (action === "removeColumn" && header.length < 2) return false;
+    if (dispatch) {
+      const tr = state.tr;
+      if (action === "removeTable") {
+        tr.replaceWith(start, start + grid.nodeSize, schema.nodes.paragraph.create());
+        tr.setSelection(TextSelection.create(tr.doc, start + 1));
+      } else {
+        if (action === "addRow")
+          rows.splice(
+            ++row,
+            0,
+            header.map((cell) => table_cell.create(cell.attrs)),
+          );
+        if (action === "removeRow") rows.splice(row, 1);
+        if (action === "addColumn") column++;
+        const next = rows.map((cells) => {
+          const copy = cells.slice();
+          if (action === "addColumn") copy.splice(column, 0, cells[0]!.type.create());
+          if (action === "removeColumn") copy.splice(column, 1);
+          return copy;
+        });
+        row = Math.min(row, next.length - 1);
+        column = Math.min(column, next[0]!.length - 1);
+        tr.replaceWith(
+          start,
+          start + grid.nodeSize,
+          table.create(
+            null,
+            next.map((cells) => table_row.create(null, cells)),
+          ),
+        );
+        let position = start + 3;
+        for (const cells of next.slice(0, row))
+          position += cells.reduce((size, cell) => size + cell.nodeSize, 2);
+        for (const cell of next[row]!.slice(0, column)) position += cell.nodeSize;
+        tr.setSelection(TextSelection.create(tr.doc, position));
+      }
+      dispatch(tr.scrollIntoView());
+    }
+    return true;
+  };
+}

@@ -230,9 +230,12 @@ function Workspace({
       available[0] ??
       "pages";
     setSection(nextKind);
-    setList(
-      readList(url.searchParams, sectionKind(nextKind), data.site.collections?.[nextKind]?.columns),
+    const next = readList(
+      url.searchParams,
+      sectionKind(nextKind),
+      data.site.collections?.[nextKind]?.columns,
     );
+    setList((current) => (searchInUrl || nextKind !== section ? next : { ...next, q: current.q }));
     setEntryId(row?.id ?? null);
     setUnsaved(fresh);
     setLocale(
@@ -465,7 +468,7 @@ function Workspace({
   ) as NonNullable<ReturnType<typeof collections.get>>;
   const definition = kind === "collections" ? catalog?.site.collections?.[section] : undefined;
   const titleKey = definition ? collectionRowLabel(definition) : undefined;
-  const values = useCollectionValues(
+  const columnValues = useCollectionValues(
     definition && !entryId ? section : null,
     locale,
     catalog?.entries,
@@ -537,7 +540,7 @@ function Workspace({
     const documentRows = visible
       .map(({ row, scopes }) => {
         const shown = display(row);
-        const derived = titleKey ? values?.get(row.id)?.[titleKey] : undefined;
+        const derived = titleKey ? columnValues.values?.get(row.id)?.[titleKey] : undefined;
         const title =
           shown.untitled && typeof derived === "string" && derived
             ? { ...shown, text: derived, untitled: false }
@@ -582,7 +585,7 @@ function Workspace({
     entry,
     kind,
     titleKey,
-    values,
+    columnValues.values,
     locale,
     list.translation,
     pageNames,
@@ -784,25 +787,27 @@ function Workspace({
               collection={
                 definition && {
                   ...collectionLabels(site, section, translations, t),
-                  columns: (definition.columns ?? []).map((key) => {
-                    const field = definition.fields[key]!;
-                    const name = field.label ?? t(fieldLabel(key));
-                    return {
-                      key,
-                      field:
-                        field.type === "select"
-                          ? {
-                              ...field,
-                              options: field.options.map((option) => ({
-                                ...option,
-                                label: translations?.[option.label] ?? option.label,
-                              })),
-                            }
-                          : field,
-                      label: translations?.[name] ?? name,
-                    };
-                  }),
-                  values,
+                  columns: (definition.columns ?? [])
+                    .filter((key) => key !== collectionRowLabel(definition))
+                    .map((key) => {
+                      const field = definition.fields[key]!;
+                      const name = field.label ?? t(fieldLabel(key));
+                      return {
+                        key,
+                        field:
+                          field.type === "select"
+                            ? {
+                                ...field,
+                                options: field.options.map((option) => ({
+                                  ...option,
+                                  label: translations?.[option.label] ?? option.label,
+                                })),
+                              }
+                            : field,
+                        label: translations?.[name] ?? name,
+                      };
+                    }),
+                  ...columnValues,
                   order: Array.from(collection.keys()),
                   onReorder: (ids, expected) =>
                     void run(async () => {
