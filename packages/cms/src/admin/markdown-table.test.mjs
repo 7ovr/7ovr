@@ -8,7 +8,12 @@ import {
   schema,
 } from "../../dist/admin/markdown-table.js";
 import { Fragment, Slice } from "prosemirror-model";
-import { replaceCells, squareRows, webAddress } from "../../dist/admin/pasted-table.js";
+import {
+  replaceCells,
+  squareRows,
+  tableEditing,
+  webAddress,
+} from "../../dist/admin/pasted-table.js";
 
 test("pipe tables preserve alignment, inline formatting, escaped pipes and surrounding blocks", () => {
   const source = [
@@ -284,4 +289,18 @@ test("a selection reaching outside a table never moves a value to another column
     ["M|P", "A1|120", "B2|"],
     ["|9", "D|8"],
   ]);
+});
+
+test("a table at the end of the text keeps an unsaved line below it", () => {
+  const source = "| A | B |\n| --- | --- |\n| 1 | 2 |";
+  let state = EditorState.create({ doc: markdownParser.parse(source), plugins: [tableEditing] });
+  state = state.apply(state.tr);
+  assert.equal(state.doc.childCount, 2);
+  assert.equal(state.doc.lastChild.type, schema.nodes.paragraph);
+  assert.equal(
+    markdownSerializer.serialize(state.doc),
+    markdownSerializer.serialize(markdownParser.parse(source)),
+  );
+  state = state.apply(state.tr.insertText("After", state.doc.content.size - 1));
+  assert.equal(state.apply(state.tr).doc.childCount, 2);
 });

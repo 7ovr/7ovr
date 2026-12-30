@@ -112,7 +112,7 @@ function availableTableActions(state: EditorState) {
 }
 
 function editorState(value: string, openLink: () => void) {
-  return EditorState.create({
+  const state = EditorState.create({
     doc: markdownParser.parse(value),
     plugins: [
       tableEditing,
@@ -161,6 +161,7 @@ function editorState(value: string, openLink: () => void) {
       keymap(baseKeymap),
     ],
   });
+  return state.apply(state.tr.setMeta("addToHistory", false));
 }
 
 interface Props extends AriaAttributes {
@@ -209,9 +210,16 @@ export function MarkdownInput(props: Props) {
   const [url, setUrl] = useState<string | null>(null);
   const [quoted, setQuoted] = useState(false);
   const [tableTools, setTableTools] = useState("");
+  const [blocked, setBlocked] = useState("");
   const track = (state: EditorState) => {
     setQuoted(Boolean(selectedQuote(state)));
     setTableTools(availableTableActions(state));
+    setBlocked(
+      commands
+        .filter(({ run }) => !run(state))
+        .map(({ label }) => label)
+        .join(),
+    );
   };
   const openLink = () => {
     const pos = view.current?.state.selection.$from;
@@ -358,7 +366,7 @@ export function MarkdownInput(props: Props) {
           {commands.map(({ Icon, label, run }) => (
             <FormattingButton
               key={label}
-              disabled={props.disabled}
+              disabled={props.disabled || blocked.split(",").includes(label)}
               label={t(label)}
               pressed={run === toggleQuote ? quoted : undefined}
               onClick={() => runCommand(run)}

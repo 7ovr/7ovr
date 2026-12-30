@@ -281,6 +281,10 @@ export function replaceCells(state: EditorState, slice?: Slice) {
 }
 
 export const tableEditing = new Plugin({
+  appendTransaction: (_transactions, _before, { doc, tr }) =>
+    doc.lastChild?.type === schema.nodes.table
+      ? tr.insert(doc.content.size, schema.nodes.paragraph.create())
+      : null,
   props: {
     clipboardParser: pasteParser,
     transformCopied: (slice, view) => copiedCells(view.state) ?? slice,
