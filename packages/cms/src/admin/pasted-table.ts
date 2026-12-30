@@ -1,3 +1,4 @@
+import { closeHistory } from "prosemirror-history";
 import {
   DOMParser,
   Fragment,
@@ -13,7 +14,8 @@ import {
   type EditorState,
   type Transaction,
 } from "prosemirror-state";
-import { alignment, replaceTable, schema } from "@/admin/markdown-table";
+import type { EditorView } from "prosemirror-view";
+import { alignment, markdownParser, replaceTable, schema } from "@/admin/markdown-table";
 
 interface Span<T> {
   value: T;
@@ -357,6 +359,27 @@ export function replaceCells(state: EditorState, pasted?: Slice) {
   return replaceTable(tr, start, rows, row, column, rows[row]![column]!.content.size);
 }
 
+export function pasteMarkdown(view: EditorView, event: ClipboardEvent) {
+  const { state } = view;
+  const text = event.clipboardData?.getData("text/plain");
+  if (!text?.includes("|") || !text.includes("\n") || state.selection.$from.parent.type.spec.code)
+    return false;
+  const { content } = markdownParser.parse(text);
+  if (!content.content.some(isTable)) return false;
+  const slice = new Slice(content, 0, 0);
+  const tr = replaceCells(state, slice) ?? state.tr.replaceSelection(slice);
+  view.dispatch(tr.setMeta("uiEvent", "paste").scrollIntoView());
+  return true;
+}
+
+export function applyEdit(state: EditorState, tr: Transaction) {
+  const alone =
+    tr.getMeta("cut") !== undefined || ["paste", "drop"].includes(tr.getMeta("uiEvent"));
+  const replaced = tr.docChanged && !state.selection.empty;
+  const next = state.apply(alone || replaced ? closeHistory(tr) : tr);
+  return alone ? next.apply(closeHistory(next.tr)) : next;
+}
+
 interface Cut {
   before: EditorState;
   after: EditorState;
@@ -420,7 +443,8 @@ export const tableEditing: Plugin<Cut | null> = new Plugin<Cut | null>({
       const { blocks, tables } = textblocks(slice.content);
       if (tables && blocks.length > 1) return true;
       const tr = moved ? state.tr.deleteSelection() : state.tr;
-      view.dispatch(tr.insert(tr.mapping.map(at.pos), inline(slice.content)));
+      tr.insert(tr.mapping.map(at.pos), inline(slice.content));
+      view.dispatch(tr.setMeta("uiEvent", "drop"));
       return true;
     },
     handlePaste(view, event, slice) {

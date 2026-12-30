@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { history, undo } from "prosemirror-history";
 import { EditorState, TextSelection } from "prosemirror-state";
 import {
   editTable,
@@ -9,7 +10,9 @@ import {
 } from "../../dist/admin/markdown-table.js";
 import { Fragment, Slice } from "prosemirror-model";
 import {
+  applyEdit,
   copiedCells,
+  pasteMarkdown,
   replaceCells,
   squareRows,
   tableEditing,
@@ -413,4 +416,40 @@ test("a paste after a cut never brings back older content", () => {
   const typed = end.apply(end.tr.insertText("Important"));
   const again = pick(typed, cut.selection.from, cut.selection.from);
   assert.match(paste(again, "<old>", copiedCells(row)), /Important$/);
+});
+
+test("undo separates typing from what was cut, pasted, dropped or deleted right beside it", () => {
+  const start = (source) =>
+    EditorState.create({ doc: markdownParser.parse(source), plugins: [tableEditing, history()] });
+  const text = (state) => state.doc.textBetween(0, state.doc.content.size, "|");
+  const type = (state, value) => applyEdit(state, state.tr.insertText(value));
+  const back = (state) => {
+    let next;
+    undo(state, (tr) => (next = applyEdit(state, tr)));
+    return next;
+  };
+  const place = (state, at) => state.tr.setSelection(TextSelection.create(state.doc, at));
+  const paste = (state) => {
+    let next;
+    const view = { state, dispatch: (tr) => (next = applyEdit(state, tr)) };
+    const event = clipboard("| A | B |\n| --- | --- |\n| 1 | 2 |");
+    assert.equal(pasteMarkdown(view, event), true);
+    return next;
+  };
+  const intro = start("Intro");
+  const typed = type(applyEdit(intro, place(intro, 6)), " more");
+  const pasted = paste(typed);
+  assert.match(text(pasted), /Intro more\|.*A\|B\|1\|2/);
+  assert.equal(text(back(pasted)), "Intro more");
+  assert.equal(text(back(type(pasted, "ABC"))), text(pasted));
+
+  const drop = typed.tr.insertText("dropped").setMeta("uiEvent", "drop");
+  assert.equal(text(back(applyEdit(typed, drop))), "Intro more");
+  const all = typed.tr.setSelection(TextSelection.create(typed.doc, 1, 11));
+  const selected = applyEdit(typed, all);
+  assert.equal(text(back(applyEdit(selected, selected.tr.deleteSelection()))), "Intro more");
+  assert.equal(text(back(type(type(selected, "N"), "ew"))), "Intro more");
+  const cut = applyEdit(selected, selected.tr.deleteSelection().setMeta("cut", ""));
+  assert.equal(text(back(cut)), "Intro more");
+  assert.equal(text(back(type(cut, "ABC"))), "");
 });

@@ -17,7 +17,6 @@ import {
   undoInputRule,
 } from "prosemirror-inputrules";
 import { keymap } from "prosemirror-keymap";
-import { Slice } from "prosemirror-model";
 import {
   editTable,
   exitTable,
@@ -30,7 +29,13 @@ import {
   tableActions,
   type TableAction,
 } from "@/admin/markdown-table";
-import { replaceCells, tableEditing, webAddress } from "@/admin/pasted-table";
+import {
+  applyEdit,
+  pasteMarkdown,
+  replaceCells,
+  tableEditing,
+  webAddress,
+} from "@/admin/pasted-table";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { EditorState, type Command } from "prosemirror-state";
 import { liftTarget } from "prosemirror-transform";
@@ -234,21 +239,7 @@ export function MarkdownInput(props: Props) {
     source.current = initial.value;
     const editor = new EditorView(host.current!, {
       state: editorState(initial.value, openLink),
-      handlePaste(view, event) {
-        const text = event.clipboardData?.getData("text/plain");
-        if (
-          !text?.includes("|") ||
-          !text.includes("\n") ||
-          view.state.selection.$from.parent.type.spec.code
-        )
-          return false;
-        const doc = markdownParser.parse(text);
-        if (!doc.content.content.some((node) => node.type === schema.nodes.table)) return false;
-        const slice = new Slice(doc.content, 0, 0);
-        const tr = replaceCells(view.state, slice) ?? view.state.tr.replaceSelection(slice);
-        view.dispatch(tr.scrollIntoView());
-        return true;
-      },
+      handlePaste: pasteMarkdown,
       decorations(state) {
         const players: Decoration[] = [];
         state.doc.descendants((node, pos) => {
@@ -285,15 +276,11 @@ export function MarkdownInput(props: Props) {
         return DecorationSet.create(state.doc, players);
       },
       dispatchTransaction(this: EditorView, tr) {
-        const action = tr.getMeta("uiEvent");
-        if (action === "cut") {
+        if (tr.getMeta("uiEvent") === "cut") {
           const { dom } = this.serializeForClipboard(this.state.selection.content());
           tr = (replaceCells(this.state) ?? tr).setMeta("cut", dom.innerHTML);
         }
-        const alone = action === "cut" || action === "paste";
-        let state = this.state.apply(alone ? closeHistory(tr) : tr);
-        if (alone) state = state.apply(closeHistory(state.tr));
-        this.updateState(state);
+        this.updateState(applyEdit(this.state, tr));
         track(this.state);
         if (tr.docChanged) {
           source.current = markdownSerializer.serialize(this.state.doc);
@@ -352,6 +339,7 @@ export function MarkdownInput(props: Props) {
     if (from === to) tr.insertText(safeUrl, from);
     tr.addMark(from, from === to ? from + safeUrl.length : to, link.create({ href: safeUrl }));
     editor.dispatch(tr);
+    editor.dispatch(closeHistory(editor.state.tr));
     setUrl(null);
     editor.focus();
   }
@@ -360,6 +348,7 @@ export function MarkdownInput(props: Props) {
     if (!editor) return;
     editor.dispatch(closeHistory(editor.state.tr));
     command(editor.state, editor.dispatch, editor);
+    editor.dispatch(closeHistory(editor.state.tr));
     editor.focus();
   }
   return (
