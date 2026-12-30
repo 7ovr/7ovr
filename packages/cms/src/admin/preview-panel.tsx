@@ -44,6 +44,7 @@ interface PreviewPanelProps {
   linkTargets: readonly LinkTarget[];
   version: number;
   hasDraft: boolean;
+  unpublished: boolean;
   loading: boolean;
   failure?: ReactNode;
   dirty: boolean;
@@ -97,6 +98,7 @@ export function PreviewPanel(props: PreviewPanelProps) {
           publicUrl={props.publicUrl}
           editing={props.editing}
           version={props.version}
+          unpublished={props.unpublished}
         />
       ) : (
         props.failure || (
@@ -122,11 +124,13 @@ function PageFrame({
   source,
   publicUrl,
   version,
+  unpublished,
 }: {
   editing: PreviewEditing | undefined;
   source: string | null;
   publicUrl: string;
   version: number;
+  unpublished: boolean;
 }) {
   const { t } = useAdminLanguage();
   const [device, setDevice] = useState<Device>("desktop");
@@ -170,7 +174,7 @@ function PageFrame({
             <span className="min-w-0 wrap-anywhere" title={publicUrl}>
               {publicUrl}
             </span>
-            <StatusBadge status="Draft" className="ml-auto" />
+            {unpublished && <StatusBadge status="Draft" className="ml-auto" />}
           </div>
           <a
             href={source ?? undefined}

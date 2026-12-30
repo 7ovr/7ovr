@@ -851,6 +851,10 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByText("Draft saved", { exact: true }).waitFor();
     await tabs.getByRole("tab", { name: "Preview", exact: true }).click();
     await preview.getByRole("heading", { name: "English draft" }).waitFor();
+    await page
+      .getByRole("tabpanel", { name: "Preview", exact: true })
+      .getByText("Draft", { exact: true })
+      .waitFor();
     await tabs.getByRole("tab", { name: /^Content\b/ }).click();
     await page.getByRole("textbox", { name: "Title", exact: true }).fill("English draft, revised");
     await tabs.getByRole("tab", { name: "Preview", exact: true }).click();
