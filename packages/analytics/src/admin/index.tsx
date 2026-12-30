@@ -116,7 +116,8 @@ function Dashboard({
   const [expired, setExpired] = useState(false);
   const [failure, setFailure] = useState<"password" | "session">();
   const [login, setLogin] = useState(false);
-  const [error, setError] = useState("");
+  const [problem, setProblem] = useState<[string, string]>();
+  const error = problem ? t(...problem) : "";
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const active = useRef<AbortController>(undefined);
@@ -134,7 +135,7 @@ function Dashboard({
     active.current = controller;
     pending.current = true;
     setBusy(true);
-    setError("");
+    setProblem(undefined);
     try {
       await task(
         sessionSignal ? AbortSignal.any([controller.signal, sessionSignal]) : controller.signal,
@@ -147,26 +148,20 @@ function Dashboard({
         setLogin(true);
         setData(undefined);
       } else if (reason instanceof RequestError && reason.status === 413)
-        setError(
-          t(
-            "More than 5,000 pages. Narrow the filter to export.",
-            "Ponad 5000 stron. Zawęź filtr przed eksportem.",
-          ),
-        );
+        setProblem([
+          "More than 5,000 pages. Narrow the filter to export.",
+          "Ponad 5000 stron. Zawęź filtr przed eksportem.",
+        ]);
       else if (reason instanceof RequestError && reason.status === 429)
-        setError(
-          t(
-            "Too many requests. Try again in a minute.",
-            "Zbyt wiele prób. Spróbuj ponownie za minutę.",
-          ),
-        );
+        setProblem([
+          "Too many requests. Try again in a minute.",
+          "Zbyt wiele prób. Spróbuj ponownie za minutę.",
+        ]);
       else
-        setError(
-          t(
-            "Could not load the statistics. Try again.",
-            "Nie udało się wczytać statystyk. Spróbuj ponownie.",
-          ),
-        );
+        setProblem([
+          "Could not load the statistics. Try again.",
+          "Nie udało się wczytać statystyk. Spróbuj ponownie.",
+        ]);
     } finally {
       if (active.current === controller) {
         pending.current = false;
@@ -317,7 +312,7 @@ function Dashboard({
           <WorkspaceError
             message={error}
             dismiss={t("Dismiss", "Zamknij")}
-            onDismiss={() => setError("")}
+            onDismiss={() => setProblem(undefined)}
           />
         )}
         <WorkspaceContent>

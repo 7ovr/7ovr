@@ -203,7 +203,7 @@ function Workspace({
       if (target?.scope) {
         url.searchParams.set("entry", target.id);
         url.searchParams.set("locale", target.scope);
-      } else setError(t("This page is not available in the CMS."));
+      } else setError("This page is not available in the CMS.");
     }
     url.searchParams.delete("editPath");
     const id = url.searchParams.get("entry");
@@ -361,7 +361,7 @@ function Workspace({
       setError("");
       return;
     }
-    setError(t(message(e)));
+    setError(message(e));
   }
   async function refresh(restoreRoute = true) {
     const data = await api(responses.catalog, endpoint, {
@@ -606,7 +606,7 @@ function Workspace({
       maxLength={maxPasswordLength}
       changeInterfaceLanguage={changeInterfaceLanguage}
       brand={brand}
-      error={error}
+      error={t(error)}
       busy={busy}
       onSubmit={(password) =>
         void run(async () => {
@@ -626,7 +626,7 @@ function Workspace({
           }
           if (lostRecovery.current) {
             lostRecovery.current = false;
-            setError(t("Your previous sign-in ended. The recovery copy was discarded."));
+            setError("Your previous sign-in ended. The recovery copy was discarded.");
           }
           setLogin(false);
           setSession((value) => value + 1);
@@ -640,7 +640,7 @@ function Workspace({
       <WorkspaceStatus
         className="cms-root"
         brand={brand}
-        error={error}
+        error={t(error)}
         description={t("Preparing your workspace and loading the pages and posts you can edit.")}
         onRetry={() => void run(async () => void (await refresh()))}
       />
@@ -747,7 +747,11 @@ function Workspace({
             </WarningAlert>
           )}
           {error && (
-            <WorkspaceError message={error} dismiss={t("Dismiss")} onDismiss={() => setError("")} />
+            <WorkspaceError
+              message={t(error)}
+              dismiss={t("Dismiss")}
+              onDismiss={() => setError("")}
+            />
           )}
           {entry ? (
             <DocumentEditor

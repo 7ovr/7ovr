@@ -231,6 +231,7 @@ export function CollectionTable({
   const heading = (id: string) => headings.get(id)?.label ?? t(label(id));
   const moved = useRef<{ id: string; offset: number; target: number } | null>(null);
   const removed = useRef<{ id: string; title: string; index: number } | null>(null);
+  const confirmed = useRef(false);
   const listing = useRef<HTMLDivElement>(null);
   const incomplete = Boolean(collection && !collection.values);
   const [announcement, setAnnouncement] = useState("");
@@ -246,7 +247,10 @@ export function CollectionTable({
     collection.onReorder(ids, collection.order);
   }
   const order = collection?.order.join("/");
-  useEffect(() => setAnnouncement(""), [busy, data.map(({ id }) => id).join("/")]);
+  useEffect(
+    () => setAnnouncement(""),
+    [busy, locale, search, list.sort, list.translation, data.map(({ id }) => id).join("/")],
+  );
   useEffect(() => {
     const last = moved.current;
     if (busy || !last || !collection) return;
@@ -608,7 +612,13 @@ export function CollectionTable({
                             {t("Unpublish")}
                           </DropdownMenuItem>
                         )}
-                        <DropdownMenuItem variant="destructive" onClick={() => setDeleting(row)}>
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onClick={() => {
+                            confirmed.current = false;
+                            setDeleting(row);
+                          }}
+                        >
                           <Trash2Icon aria-hidden="true" />
                           {t("Delete")}
                         </DropdownMenuItem>
@@ -685,11 +695,12 @@ export function CollectionTable({
             : "This moves every translation to Trash and takes the post offline. You can restore its drafts and history.",
         )}
         confirmLabel={t("Delete")}
-        finalFocus={() => !removed.current}
+        finalFocus={() => !confirmed.current}
         onCancel={() => setDeleting(null)}
         onConfirm={() => {
           if (deleting) {
             const index = table.getRowModel().rows.findIndex((row) => row.id === deleting.id);
+            confirmed.current = true;
             removed.current = { id: deleting.id, title: deleting.title, index };
             onDelete(deleting.id);
           }

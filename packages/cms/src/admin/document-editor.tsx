@@ -333,7 +333,9 @@ function ScopeEditor(props: ScopeEditorProps) {
   const [unpublishing, setUnpublishing] = useState(false);
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [said, setSaid] = useState<Parameters<typeof t>>([""]);
+  const notice = said[0] && t(...said);
+  const setNotice = (...text: Parameters<typeof t>) => setSaid(text);
   const [conflict, setConflict] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
   const running = useRef(false);
@@ -620,7 +622,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       const fieldError = fieldErrorFor(error);
       if (fieldError) {
         setErrors((current) => ({ ...current, [fieldError[0]]: fieldError[1] }));
-        setNotice(t("Fix the highlighted fields."));
+        setNotice("Fix the highlighted fields.");
         focusField(fieldError[0]);
       } else if (error instanceof RequestError && error.status === 409) setConflict(true);
       else props.report(error);
@@ -683,7 +685,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       ...found,
     }));
     if (first === undefined) return true;
-    setNotice(t("Fill in the highlighted fields to publish."));
+    setNotice("Fill in the highlighted fields to publish.");
     focusField(invalid.find((name) => tabOf(name) === view) ?? first);
     return false;
   }
@@ -693,7 +695,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     void run("save", async () => {
       await persist(drafts);
       setSaved((value) => value + 1);
-      setNotice(t("Draft saved"));
+      setNotice("Draft saved");
     });
   }
 
@@ -713,7 +715,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         value?.local ? { ...value, local: { ...value.local, revision } } : value,
       );
       setSaved((value) => value + 1);
-      setNotice(t("Published in {{language}}", { language }));
+      setNotice("Published in {{language}}", { language });
       await props.refresh();
     });
   }
@@ -736,8 +738,8 @@ function ScopeEditor(props: ScopeEditorProps) {
       setSaved((value) => value + 1);
       setNotice(
         review.locales.length
-          ? t("Shared fields published to all live translations")
-          : t("Shared fields published"),
+          ? "Shared fields published to all live translations"
+          : "Shared fields published",
       );
       await props.refresh();
     });
@@ -755,7 +757,7 @@ function ScopeEditor(props: ScopeEditorProps) {
           body: file,
         });
         if (result.duplicate)
-          setNotice(t("An identical image exists. This upload is a separate copy."));
+          setNotice("An identical image exists. This upload is a separate copy.");
         setDrafts((current) => {
           const draft = current?.[key];
           if (!current || !draft) return current;
@@ -792,7 +794,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       setRemovals(new Map());
       setDrafts(baseline);
       setErrors({});
-      setNotice(t("Changes discarded"));
+      setNotice("Changes discarded");
     });
   }
 
@@ -840,7 +842,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         setDifferences(overlaps);
         setConflict(false);
         setErrors({});
-        setNotice(keep ? t("Latest draft loaded. Review your edits.") : t("Latest draft loaded."));
+        setNotice(keep ? "Latest draft loaded. Review your edits." : "Latest draft loaded.");
         await props.refresh();
       });
     if (keep) action();
@@ -865,7 +867,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       setBaseline((current) => ({ ...current, local: { ...current.local!, revision } }));
       setDrafts((current) => current && { ...current, local: { ...current.local!, revision } });
       setSaved((value) => value + 1);
-      setNotice(t("Unpublished in {{language}}", { language }));
+      setNotice("Unpublished in {{language}}", { language });
       await props.refresh();
     });
   }
@@ -891,7 +893,7 @@ function ScopeEditor(props: ScopeEditorProps) {
           setBaseline((value) => ({ ...value, [historyScope]: restored }));
           setSaved((value) => value + 1);
           setView("content");
-          setNotice(t("Restored version {{revision}} to draft", { revision: item.revision }));
+          setNotice("Restored version {{revision}} to draft", { revision: item.revision });
           await props.refresh();
         }),
     );
@@ -1364,7 +1366,7 @@ function ScopeEditor(props: ScopeEditorProps) {
                           ),
                         ),
                     );
-                    setNotice(t("Copied to draft. Review before saving."));
+                    setNotice("Copied to draft. Review before saving.");
                   }}
                 />
               )}

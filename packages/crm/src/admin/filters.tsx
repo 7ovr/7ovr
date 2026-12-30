@@ -19,6 +19,7 @@ export function InboxSearch({
   const t = useCopy();
   const [draft, setDraft] = useState(query);
   const attempted = useRef(query);
+  const newer = useRef(false);
   useEffect(() => {
     const next = draft.trim();
     onPending(next === query ? undefined : next);
@@ -26,15 +27,18 @@ export function InboxSearch({
   useEffect(() => {
     if (attempted.current !== query) {
       attempted.current = query;
-      setDraft(query);
+      if (!newer.current) setDraft(query);
+      newer.current = false;
     }
   }, [query]);
   useEffect(() => {
     const next = draft.trim();
+    if (!busy && next === query) newer.current = false;
     if (busy || next === query || next === attempted.current) return;
     const timer = window.setTimeout(
       () => {
         attempted.current = next;
+        newer.current = false;
         onSearch(next);
       },
       next ? 250 : 0,
@@ -49,7 +53,8 @@ export function InboxSearch({
       value={draft}
       maxLength={120}
       onChange={(value) => {
-        if (!busy) attempted.current = query;
+        if (busy) newer.current = true;
+        else attempted.current = query;
         setDraft(value);
       }}
     />

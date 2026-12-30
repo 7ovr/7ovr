@@ -113,7 +113,8 @@ function Inbox({
   const [expired, setExpired] = useState(false);
   const [failure, setFailure] = useState<"password" | "session">();
   const [login, setLogin] = useState(false);
-  const [error, setError] = useState("");
+  const [problem, setProblem] = useState<[string, string]>();
+  const error = problem ? t(...problem) : "";
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const restorePending = useRef(false);
@@ -134,7 +135,7 @@ function Inbox({
     if (sessionSignal?.aborted || pending.current) return;
     pending.current = true;
     setBusy(true);
-    setError("");
+    setProblem(undefined);
     try {
       await task();
     } catch (reason) {
@@ -143,33 +144,25 @@ function Inbox({
         if (!login) setMode(reason.auth);
         clear();
       } else if (reason instanceof RequestError && reason.status === 409)
-        setError(
-          t(
-            "This contact has changed. Refresh and review the submissions before deleting.",
-            "Kontakt uległ zmianie. Odśwież listę i sprawdź zgłoszenia przed usunięciem.",
-          ),
-        );
+        setProblem([
+          "This contact has changed. Refresh and review the submissions before deleting.",
+          "Kontakt uległ zmianie. Odśwież listę i sprawdź zgłoszenia przed usunięciem.",
+        ]);
       else if (reason instanceof RequestError && reason.status === 404)
-        setError(
-          t(
-            "This item no longer exists. Refresh the list.",
-            "Tej pozycji już nie ma. Odśwież listę.",
-          ),
-        );
+        setProblem([
+          "This item no longer exists. Refresh the list.",
+          "Tej pozycji już nie ma. Odśwież listę.",
+        ]);
       else if (reason instanceof RequestError && reason.status === 429)
-        setError(
-          t(
-            "Too many attempts. Try again in a minute.",
-            "Zbyt wiele prób. Spróbuj ponownie za minutę.",
-          ),
-        );
+        setProblem([
+          "Too many attempts. Try again in a minute.",
+          "Zbyt wiele prób. Spróbuj ponownie za minutę.",
+        ]);
       else
-        setError(
-          t(
-            "Could not complete the request. Try again.",
-            "Nie udało się wykonać operacji. Spróbuj ponownie.",
-          ),
-        );
+        setProblem([
+          "Could not complete the request. Try again.",
+          "Nie udało się wykonać operacji. Spróbuj ponownie.",
+        ]);
     } finally {
       pending.current = false;
       setBusy(false);
@@ -490,12 +483,10 @@ function Inbox({
       if (!entry) {
         if (direction === 1) current.more = false;
         if (skipped.length) return;
-        setError(
-          t(
-            "The list changed. Return to the inbox to refresh.",
-            "Lista zmieniła się. Wróć do skrzynki, aby ją odświeżyć.",
-          ),
-        );
+        setProblem([
+          "The list changed. Return to the inbox to refresh.",
+          "Lista zmieniła się. Wróć do skrzynki, aby ją odświeżyć.",
+        ]);
         return;
       }
       sequence.remember(next.number, result.items, !!result.next, result.next, skipped);
@@ -617,7 +608,7 @@ function Inbox({
           <WorkspaceError
             message={error}
             dismiss={t("Dismiss", "Zamknij")}
-            onDismiss={() => setError("")}
+            onDismiss={() => setProblem(undefined)}
           />
         )}
         {archived && !item && (

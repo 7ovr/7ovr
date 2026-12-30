@@ -311,6 +311,7 @@ export function computeFields(
   if (!names.length) return result;
   for (const name of names) delete result[name];
   const active = new Set<string>();
+  const broken = new Set<string>();
   function operand(name: string): unknown {
     const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
     if (!field) return undefined;
@@ -332,6 +333,13 @@ export function computeFields(
         )
         .filter(Boolean);
       value = parts.length ? parts.join(field.separator ?? " ") : undefined;
+    } else if (
+      field.operands.some(
+        (key, index) =>
+          broken.has(key) || (inputs[index] != null && typeof inputs[index] !== "number"),
+      )
+    ) {
+      broken.add(name);
     } else {
       const numbers = inputs.map((input) =>
         typeof input === "number" && Number.isFinite(input) ? input : undefined,
