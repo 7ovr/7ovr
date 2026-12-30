@@ -24,6 +24,7 @@ function cell(tag: "th" | "td"): NodeSpec {
       tag,
       {
         scope: tag === "th" ? "col" : null,
+        "data-uncopied": node.attrs.uncopied ? "" : null,
         style: node.attrs.align ? "text-align:" + node.attrs.align : null,
       },
       0,

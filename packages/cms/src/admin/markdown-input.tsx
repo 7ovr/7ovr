@@ -17,7 +17,7 @@ import {
   undoInputRule,
 } from "prosemirror-inputrules";
 import { keymap } from "prosemirror-keymap";
-import { Fragment, Slice } from "prosemirror-model";
+import { Slice } from "prosemirror-model";
 import {
   editTable,
   exitTable,
@@ -30,7 +30,7 @@ import {
   tableActions,
   type TableAction,
 } from "@/admin/markdown-table";
-import { inline, pasteParser, replaceCells, webAddress } from "@/admin/pasted-table";
+import { replaceCells, tableEditing, webAddress } from "@/admin/pasted-table";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { EditorState, type Command } from "prosemirror-state";
 import { liftTarget } from "prosemirror-transform";
@@ -115,6 +115,7 @@ function editorState(value: string, openLink: () => void) {
   return EditorState.create({
     doc: markdownParser.parse(value),
     plugins: [
+      tableEditing,
       history(),
       inputRules({
         rules: [
@@ -225,30 +226,7 @@ export function MarkdownInput(props: Props) {
     source.current = initial.value;
     const editor = new EditorView(host.current!, {
       state: editorState(initial.value, openLink),
-      clipboardParser: pasteParser,
-      handleTextInput(view, _from, _to, text) {
-        if (view.state.selection.$from.sameParent(view.state.selection.$to)) return false;
-        const tr = replaceCells(view.state, new Slice(Fragment.from(schema.text(text)), 0, 0));
-        if (tr) view.dispatch(tr.scrollIntoView());
-        return Boolean(tr);
-      },
-      handleDrop(view, event, slice, moved) {
-        const { state } = view;
-        const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
-        const target = at && state.doc.resolve(at.pos);
-        if (!target || target.depth < 3 || target.node(-2).type !== schema.nodes.table)
-          return false;
-        if (moved && replaceCells(state)) return true;
-        const tr = moved ? state.tr.deleteSelection() : state.tr;
-        view.dispatch(tr.insert(tr.mapping.map(at.pos), inline(slice.content)));
-        return true;
-      },
-      handlePaste(view, event, slice) {
-        const cells = replaceCells(view.state, slice);
-        if (cells) {
-          view.dispatch(cells.scrollIntoView());
-          return true;
-        }
+      handlePaste(view, event) {
         const text = event.clipboardData?.getData("text/plain");
         if (
           !text?.includes("|") ||
@@ -258,9 +236,9 @@ export function MarkdownInput(props: Props) {
           return false;
         const doc = markdownParser.parse(text);
         if (!doc.content.content.some((node) => node.type === schema.nodes.table)) return false;
-        view.dispatch(
-          view.state.tr.replaceSelection(new Slice(doc.content, 0, 0)).scrollIntoView(),
-        );
+        const slice = new Slice(doc.content, 0, 0);
+        const tr = replaceCells(view.state, slice) ?? view.state.tr.replaceSelection(slice);
+        view.dispatch(tr.scrollIntoView());
         return true;
       },
       decorations(state) {

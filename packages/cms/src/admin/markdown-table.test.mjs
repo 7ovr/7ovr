@@ -221,9 +221,9 @@ test("pasting, typing and clearing across table cells keep the other values in p
   assert.deepEqual(
     rows(replaceCells(select(find("120"), find("B2") + 2), new Slice(Fragment.from(part), 0, 0))),
     [
-      ["M", "P", ""],
-      ["A1", "", "9"],
-      ["", "225", ""],
+      ["M", "P"],
+      ["A1", "9"],
+      ["", "225"],
     ],
   );
   const cut = EditorState.create({ doc }).apply(replaceCells(select(find("120"), find("B2") + 2)));
@@ -240,4 +240,48 @@ test("pasting, typing and clearing across table cells keep the other values in p
   const cleared = replaceCells(select(find("A1") + 1, find("120") + 1), slice("x"));
   assert.equal(cleared.selection.$from.parent.textContent, "Ax");
   assert.equal(cleared.selection.$from.parentOffset, 2);
+});
+
+test("a selection reaching outside a table never moves a value to another column or row", () => {
+  const source =
+    "Before\n\n| M | P |\n| --- | --- |\n| A1 | 120 |\n| B2 | 225 |\n\nAfter\n\n| C | 9 |\n| --- | --- |\n| D | 8 |";
+  const doc = markdownParser.parse(source);
+  const find = (text) => {
+    let position;
+    doc.descendants((node, pos) => {
+      if (node.isText && node.text === text) position = pos;
+    });
+    return position;
+  };
+  const result = (from, to, slice) => {
+    const state = EditorState.create({ doc, selection: TextSelection.create(doc, from, to) });
+    const tr = replaceCells(state, slice);
+    tr.doc.check();
+    return tr.doc.children.map((node) =>
+      node.type === schema.nodes.table
+        ? node.children.map((row) => row.children.map((cell) => cell.textContent).join("|"))
+        : node.textContent,
+    );
+  };
+  const pair = markdownParser.parse("| X | 555 |\n| --- | --- |\n| Y | 888 |");
+  const slice = new Slice(pair.content, 0, 0);
+  const rest = ["C|9", "D|8"];
+  assert.deepEqual(result(find("A1"), find("After") + 5, slice), [
+    "Before",
+    ["M|P"],
+    ["X|555", "Y|888"],
+    rest,
+  ]);
+  assert.deepEqual(result(find("120"), find("After")), ["Before", ["M|P", "A1|"], "After", rest]);
+  assert.deepEqual(result(find("Before") + 3, find("A1") + 2), [
+    "Bef",
+    ["|120", "B2|225"],
+    "After",
+    rest,
+  ]);
+  assert.deepEqual(result(find("225"), find("C") + 1), [
+    "Before",
+    ["M|P", "A1|120", "B2|"],
+    ["|9", "D|8"],
+  ]);
 });
