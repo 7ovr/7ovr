@@ -1424,6 +1424,7 @@ function ScopeEditor(props: ScopeEditorProps) {
             linkTargets={props.linkTargets}
             version={saved}
             hasDraft={Boolean(baseline.local?.revision)}
+            unpublished={localState !== "Published"}
             dirty={localDirty}
             pendingShared={pendingShared}
             busy={props.busy}
