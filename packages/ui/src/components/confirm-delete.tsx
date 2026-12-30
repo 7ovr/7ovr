@@ -1,5 +1,5 @@
 "use client";
-import type { ComponentProps, ReactNode } from "react";
+import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import { Trash2Icon } from "lucide-react";
 import { useAdminUI } from "@/components/provider";
 import {
@@ -38,6 +38,10 @@ export function ConfirmDeleteDialog({
   onConfirm: () => void;
 }) {
   const pl = useAdminUI().lang === "pl";
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open && refused) close.current?.focus();
+  }, [open, refused]);
   return (
     <AlertDialog
       open={open}
@@ -60,7 +64,7 @@ export function ConfirmDeleteDialog({
           {description && <span>{description}</span>}
         </AlertDialogDescription>
         <AlertDialogFooter className="flex-row flex-wrap justify-end gap-3 py-3">
-          <AlertDialogCancel>
+          <AlertDialogCancel ref={close}>
             {refused ? (pl ? "Zamknij" : "Close") : pl ? "Anuluj" : "Cancel"}
           </AlertDialogCancel>
           {!refused && (

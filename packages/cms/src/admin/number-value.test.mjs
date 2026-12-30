@@ -27,6 +27,7 @@ test("a saved number reads back as the same number", () => {
   assert.equal(numberText(49.5, "pl"), "49,5");
   assert.equal(numberText(49.5, "en"), "49.5");
   assert.equal(numberText(undefined, "pl"), "");
+  assert.equal(numberText("12,,50", "pl"), "12,,50");
   for (const value of [0, -3, 1200.5, 0.001])
     for (const language of ["pl", "en"])
       assert.equal(parseNumber(numberText(value, language), language), value);

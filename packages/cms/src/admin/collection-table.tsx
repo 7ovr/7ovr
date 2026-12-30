@@ -116,7 +116,7 @@ export interface CollectionList {
 function cellText(field: Field, value: unknown, language: string) {
   if (field.type === "select")
     return field.options.find((option) => option.value === value)?.label ?? "";
-  if (field.type === "checkbox") return value === true ? "true" : "";
+  if (field.type === "checkbox") return value === true ? (language === "pl" ? "Tak" : "Yes") : "";
   return computedText(value, language);
 }
 const plain = (text: string, spaces: boolean) =>
@@ -246,6 +246,7 @@ export function CollectionTable({
     collection.onReorder(ids, collection.order);
   }
   const order = collection?.order.join("/");
+  useEffect(() => setAnnouncement(""), [data.map(({ id }) => id).join("/")]);
   useEffect(() => {
     const last = moved.current;
     if (busy || !last || !collection) return;
@@ -308,8 +309,9 @@ export function CollectionTable({
     );
     const kept = titles.find((button) => button.dataset.documentTitle === last.id);
     (kept ?? titles[last.index] ?? titles.at(-1) ?? listing.current)?.focus();
-    if (!data.some((item) => item.id === last.id))
+    if (!data.some((item) => item.id === last.id)) {
       setAnnouncement(t("Moved to Trash: {{title}}", { title: last.title }));
+    }
   }, [busy, data]);
   useEffect(() => {
     if (list.page > pageCount) onChange({ ...list, page: pageCount }, true);
@@ -676,7 +678,7 @@ export function CollectionTable({
       <ConfirmDeleteDialog
         open={deleting !== null}
         busy={busy}
-        title={t("Delete {{title}}?", { title: deleting?.title ?? "" })}
+        title={t("Delete “{{title}}”?", { title: deleting?.title ?? "" })}
         description={t(
           collection
             ? "This moves every translation to Trash and takes the item offline. You can restore its drafts and history."
@@ -703,7 +705,7 @@ export function CollectionTable({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {t("Unpublish {{title}}?", { title: unpublishing?.row.title ?? "" })}
+              {t("Unpublish “{{title}}”?", { title: unpublishing?.row.title ?? "" })}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {t("Unpublish the {{language}} translation? Its draft and history will be kept.", {

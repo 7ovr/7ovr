@@ -8,6 +8,8 @@ import { Button, buttonVariants } from "@/components/button";
 import { useAdminUI } from "@/components/provider";
 import { ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon } from "lucide-react";
 
+const polishWeekdays = ["nd", "pn", "wt", "śr", "cz", "pt", "so"];
+
 function Calendar({
   className,
   classNames,
@@ -38,6 +40,9 @@ function Calendar({
       formatters={{
         formatMonthDropdown: (date) =>
           date.toLocaleString(locale?.code ?? lang, { month: "short" }),
+        ...((locale?.code ?? lang) === "pl" && {
+          formatWeekdayName: (date: Date) => polishWeekdays[date.getDay()]!,
+        }),
         ...formatters,
       }}
       classNames={{

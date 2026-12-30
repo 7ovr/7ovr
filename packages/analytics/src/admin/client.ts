@@ -198,14 +198,11 @@ export function exportParams(view: View, today: string) {
   return params;
 }
 
-export async function downloadReport(
-  view: View,
-  signal: AbortSignal,
-  data: Report,
-  delimiter: "," | ";",
-) {
+export async function downloadReport(view: View, signal: AbortSignal, data: Report, lang: string) {
   const params = exportParams(view, data.today);
-  params.set("delimiter", delimiter);
+  const language = lang === "pl" ? "pl" : "en";
+  params.set("language", language);
+  params.set("delimiter", language === "pl" ? ";" : ",");
   const response = await fetch(endpoint + "?" + params, {
     signal,
     cache: "no-store",
@@ -218,7 +215,12 @@ export async function downloadReport(
   signal.throwIfAborted();
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = "analytics-" + data.range.from + "-" + data.range.to + ".csv";
+  link.download =
+    (language === "pl" ? "statystyki-" : "analytics-") +
+    data.range.from +
+    "-" +
+    data.range.to +
+    ".csv";
   try {
     link.click();
   } finally {

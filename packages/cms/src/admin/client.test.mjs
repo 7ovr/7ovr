@@ -95,11 +95,12 @@ test("server details reach editors as translated plain sentences", () => {
     ["Unknown publication", /could not complete/],
     ["Invalid editor request.", /could not complete/],
     ["Request timed out.", /unreachable/],
+    ["This URL is already published.", /Choose a different one/],
   ]) {
     const text = message(new Error(detail));
     assert.match(text, expected, detail);
     assert.ok(Object.hasOwn(polish, text), text);
   }
-  const known = "This URL is already published.";
+  const known = "Collection item limit reached.";
   assert.equal(message(new Error(known)), known);
 });

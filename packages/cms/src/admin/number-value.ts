@@ -10,7 +10,7 @@ export function parseNumber(text: string, language: string) {
 }
 
 export function numberText(value: unknown, language: string) {
-  if (typeof value !== "number") return "";
+  if (typeof value !== "number") return typeof value === "string" ? value : "";
   const text = String(value);
   return language === "pl" ? text.replace(".", ",") : text;
 }

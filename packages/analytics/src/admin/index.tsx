@@ -60,7 +60,7 @@ import { NoTraffic, TrafficChart } from "@/admin/chart";
 import { PathsTable } from "@/admin/paths-table";
 import { RangeFilter } from "@/admin/range-filter";
 import { AnalyticsLink } from "@/admin/navigation";
-import { formatBytes, formatDay, periodLabel, useCopy } from "@/admin/presentation";
+import { formatBytes, formatDay, periodLabel, timeZoneName, useCopy } from "@/admin/presentation";
 
 export { AnalyticsLink } from "@/admin/navigation";
 
@@ -331,7 +331,7 @@ function Dashboard({
                 </Badge>
                 <Badge variant="secondary" className="h-auto min-h-6 gap-1.5">
                   <GlobeIcon data-icon="inline-start" aria-hidden="true" />
-                  {data.timeZone}
+                  {timeZoneName(data.timeZone, lang)}
                 </Badge>
                 {inProgress && (
                   <Badge variant="secondary" className="h-auto min-h-6 overflow-visible py-0 pr-0">
@@ -451,9 +451,7 @@ function Dashboard({
             <PathsTable
               pageLabels={pageLabels}
               editPageHref={editPageHref}
-              onExport={() =>
-                void run((signal) => downloadReport(view, signal, data, lang === "pl" ? ";" : ","))
-              }
+              onExport={() => void run((signal) => downloadReport(view, signal, data, lang))}
               data={data}
               view={view}
               busy={busy}
@@ -474,7 +472,7 @@ function Dashboard({
                 render={
                   <Badge
                     variant="secondary"
-                    className="h-auto min-h-6 max-w-full cursor-pointer gap-1.5 whitespace-normal"
+                    className="h-auto min-h-6 max-w-full cursor-pointer gap-1.5 whitespace-normal pointer-coarse:min-h-11"
                     render={<button type="button" />}
                   />
                 }

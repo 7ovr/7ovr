@@ -202,7 +202,11 @@ export async function downloadCsv(options: ExportOptions, signal: AbortSignal) {
   signal.throwIfAborted();
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = "7ovr-" + options.kind + ".csv";
+  const names =
+    options.language === "pl"
+      ? { enquiries: "zgloszenia", contacts: "kontakty", consent: "zgody-newsletter" }
+      : { enquiries: "submissions", contacts: "contacts", consent: "newsletter-consent" };
+  link.download = names[options.kind] + "-" + new Date().toLocaleDateString("sv-SE") + ".csv";
   try {
     link.click();
   } finally {

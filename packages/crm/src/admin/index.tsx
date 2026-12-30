@@ -149,6 +149,13 @@ function Inbox({
             "Kontakt uległ zmianie. Odśwież listę i sprawdź zgłoszenia przed usunięciem.",
           ),
         );
+      else if (reason instanceof RequestError && reason.status === 404)
+        setError(
+          t(
+            "This item no longer exists. Refresh the list.",
+            "Tej pozycji już nie ma. Odśwież listę.",
+          ),
+        );
       else if (reason instanceof RequestError && reason.status === 429)
         setError(
           t(

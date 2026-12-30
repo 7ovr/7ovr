@@ -341,6 +341,10 @@ function Workspace({
   useEffect(() => {
     if (catalog && !entryId) clearRecovery();
   }, [catalog, entryId]);
+  useEffect(() => {
+    if (catalog && document.activeElement === document.body)
+      content.current?.focus({ preventScroll: true });
+  }, [section, entryId]);
   function report(e: unknown) {
     if (signal?.aborted) return;
     if (e instanceof RequestError && e.status === 401) {

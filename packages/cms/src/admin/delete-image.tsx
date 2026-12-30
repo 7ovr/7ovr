@@ -47,7 +47,7 @@ export function DeleteImageDialog({
       open={image !== null}
       busy={busy}
       refused={failure?.refused ?? false}
-      title={t("Delete {{title}}?", { title: shown?.name ?? "" })}
+      title={t("Delete “{{title}}”?", { title: shown?.name ?? "" })}
       description={
         failure
           ? ""

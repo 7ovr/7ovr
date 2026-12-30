@@ -22,6 +22,14 @@ export function formatNumber(value: number, lang: string) {
   return cached(numberFormats, lang, () => new Intl.NumberFormat(lang)).format(value);
 }
 
+export function timeZoneName(timeZone: string, lang: string) {
+  if (timeZone === "UTC") return timeZone;
+  return (
+    new Intl.DateTimeFormat(lang, { timeZone, timeZoneName: "longGeneric" })
+      .formatToParts()
+      .find((part) => part.type === "timeZoneName")?.value ?? timeZone
+  );
+}
 export function formatDay(day: string, lang: string, withYear = false) {
   const options: Intl.DateTimeFormatOptions = withYear
     ? { dateStyle: "medium", timeZone: "UTC" }

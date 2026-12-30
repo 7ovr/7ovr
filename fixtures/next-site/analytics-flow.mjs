@@ -572,7 +572,7 @@ export async function checkAnalytics(origin, password, screenshots, history) {
       page.waitForEvent("download"),
       page.getByRole("button", { name: "Eksport CSV", exact: true }).click(),
     ]);
-    assert.match(download.suggestedFilename(), /^analytics-.*\.csv$/);
+    assert.match(download.suggestedFilename(), /^statystyki-.*\.csv$/);
     if (screenshots) await page.screenshot({ path: screenshots + "/page-filter.png" });
     for (const width of [320, 1280]) {
       await page.setViewportSize({ width, height: 900 });

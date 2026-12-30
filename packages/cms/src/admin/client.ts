@@ -139,6 +139,10 @@ export function state(row?: Row): PublicationState {
 }
 const plainMessages: [RegExp, string][] = [
   [
+    /^This URL is already published/,
+    "Another published page already uses this address. Choose a different one.",
+  ],
+  [
     /^(Reserved|Path collides|Public path collision)/,
     "This address is taken or reserved by the site. Choose a different one.",
   ],

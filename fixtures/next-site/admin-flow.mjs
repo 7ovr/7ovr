@@ -20,12 +20,15 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     const page = await context.newPage();
     await page.goto(origin + "/contact");
     const csvDialog = page.getByRole("dialog", { name: /Export CSV|Eksport CSV/ });
-    async function download(kind) {
+    async function download(name) {
       const [file] = await Promise.all([
         page.waitForEvent("download"),
         csvDialog.getByRole("button", { name: /Download CSV|Pobierz CSV/ }).click(),
       ]);
-      assert.equal(file.suggestedFilename(), "7ovr-" + kind + ".csv");
+      assert.match(
+        file.suggestedFilename(),
+        new RegExp("^" + name + "-\\d{4}-\\d\\d-\\d\\d\\.csv$"),
+      );
       const text = await readFile(await file.path(), "utf8");
       await csvDialog.waitFor({ state: "hidden" });
       return text;
@@ -308,8 +311,8 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByRole("option", { name: /Średnik/ }).click();
     if (process.env.CRM_SCREENSHOTS)
       await page.screenshot({ path: process.env.CRM_SCREENSHOTS + "/polish-export.png" });
-    const enquiries = await download("enquiries");
-    assert.ok(enquiries.startsWith('\uFEFF"submission_id";"form"'));
+    const enquiries = await download("zgloszenia");
+    assert.ok(enquiries.startsWith('\uFEFF"ID zgłoszenia";"Formularz"'));
     assert.ok(enquiries.includes(message));
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("button", { name: "Ustawienia konta" }).click();
@@ -663,7 +666,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await library.getByRole("combobox", { name: "Filter images" }).click();
     await page.getByRole("option", { name: "All images" }).click();
     await library.getByRole("button", { name: "Delete cover.png", exact: true }).click();
-    const deletion = page.getByRole("alertdialog", { name: "Delete cover.png?" });
+    const deletion = page.getByRole("alertdialog", { name: "Delete “cover.png”?" });
     await deletion.getByRole("button", { name: "Delete", exact: true }).click();
     await deletion.waitFor({ state: "hidden" });
     await library.getByText("replacement.png", { exact: true }).waitFor();
@@ -989,7 +992,11 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByRole("option", { name: /Send me news/ }).click();
     if (process.env.CRM_SCREENSHOTS)
       await page.screenshot({ path: process.env.CRM_SCREENSHOTS + "/consent-export.png" });
-    assert.ok((await download("consent")).includes('"optIn","reader@example.test","Send me news"'));
+    assert.ok(
+      (await download("newsletter-consent")).includes(
+        '"optIn","reader@example.test","Send me news"',
+      ),
+    );
     assert.equal((await context.request.get(origin + "/api/cms/edit")).status(), 200);
     await page.getByRole("button", { name: "Account settings" }).click();
     await page.getByRole("button", { name: "Sign out" }).click();
@@ -1257,7 +1264,7 @@ async function checkMissedPublication(page, origin) {
   assert.equal(live.status(), 200);
   await page.reload();
   const unpublish = page.getByRole("button", { name: "Unpublish English", exact: true });
-  const dialog = page.getByRole("alertdialog", { name: "Unpublish Private news?" });
+  const dialog = page.getByRole("alertdialog", { name: "Unpublish “Private news”?" });
   await unpublish.click();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await dialog.waitFor({ state: "hidden" });

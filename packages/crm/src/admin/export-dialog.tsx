@@ -117,6 +117,8 @@ function ExportForm({ page, forms, status, onExpired, close }: Props & { close: 
       const options = exportOptions.parse({
         kind,
         delimiter,
+        language: t("en", "pl"),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         status: page.status,
         sort: page.sort.column,
         direction: page.sort.direction,

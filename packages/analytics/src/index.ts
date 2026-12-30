@@ -569,7 +569,7 @@ export function createAnalytics(options: AnalyticsOptions = {}) {
       hold(recheck);
       if ((await within(recheck, deadline)) !== undefined) throw new AccessError(403);
       if (request.signal.aborted) return empty(204);
-      return new Response(reportCsv(result, query.delimiter), {
+      return new Response(reportCsv(result, query.delimiter, query.language), {
         headers: {
           "cache-control": "private, no-store",
           "content-type": "text/csv; charset=utf-8",

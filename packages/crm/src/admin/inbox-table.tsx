@@ -122,7 +122,7 @@ function EmptyInbox({ page, reset }: { page: Page; reset: () => void }) {
             ? t("No read submissions", "Brak przeczytanych zgłoszeń")
             : t("No submissions yet", "Brak zgłoszeń");
   const description = filtered
-    ? t("Try a different search or clear the filters.", "Zmień zapytanie lub wyczyść filtry.")
+    ? t("Try a different search or clear the filters.", "Zmień szukaną frazę lub wyczyść filtry.")
     : unread
       ? t("You have no unread submissions.", "Nie masz nieprzeczytanych zgłoszeń.")
       : archived
@@ -208,8 +208,10 @@ export function InboxTable({
     : page.sort.direction === "asc"
       ? ChevronUpIcon
       : ChevronDownIcon;
+  const [pendingSearch, setPendingSearch] = useState<string>();
+  const current = pendingSearch === undefined ? page : { ...page, search: pendingSearch };
   function sortBy(column: Sort["column"], descending: boolean) {
-    go({ ...page, ...firstPage, sort: { column, direction: descending ? "desc" : "asc" } });
+    go({ ...current, ...firstPage, sort: { column, direction: descending ? "desc" : "asc" } });
   }
   const statuses: { value: Page["status"]; label: string }[] = [
     { value: "inbox", label: t("Active", "Aktywne") },
@@ -220,7 +222,6 @@ export function InboxTable({
     { value: "archived", label: t("Archived", "Archiwum") },
     { value: "all", label: t("All", "Wszystkie") },
   ];
-  const [pendingSearch, setPendingSearch] = useState<string>();
   const currentPage = page.number;
   return (
     <WorkspaceContent>
@@ -255,7 +256,7 @@ export function InboxTable({
                 ...data.forms.map((f) => ({ value: f.name, label: f.label })),
               ]}
               disabled={busy}
-              onChange={(form) => go({ ...page, form, ...firstPage })}
+              onChange={(form) => go({ ...current, form, ...firstPage })}
             />
             <TableFilter<Page["status"]>
               icon={CircleDotIcon}
@@ -263,7 +264,7 @@ export function InboxTable({
               value={page.status}
               items={statuses}
               disabled={busy}
-              onChange={(status) => go({ ...page, status, ...firstPage })}
+              onChange={(status) => go({ ...current, status, ...firstPage })}
             />
           </TableToolbarFilters>
         }
@@ -285,9 +286,7 @@ export function InboxTable({
               aria-label={t("Refresh", "Odśwież")}
               disabled={busy}
               onClick={() =>
-                pendingSearch === undefined
-                  ? onRefresh()
-                  : go({ ...page, search: pendingSearch, ...firstPage }, true)
+                pendingSearch === undefined ? onRefresh() : go({ ...current, ...firstPage }, true)
               }
             >
               {busy ? <Spinner /> : <RefreshCwIcon />}
@@ -492,9 +491,9 @@ export function InboxTable({
           sizes={pageSizes}
           size={page.pageSize}
           page={currentPage}
-          disabled={busy}
+          disabled={busy || pendingSearch !== undefined}
           canNext={!!data.next}
-          onSize={(pageSize) => go({ ...page, pageSize, ...firstPage })}
+          onSize={(pageSize) => go({ ...current, pageSize, ...firstPage })}
           onPrevious={() => go({ ...page, number: currentPage - 1, before: undefined })}
           onNext={() => {
             if (data.next) go({ ...page, number: currentPage + 1, before: data.next });

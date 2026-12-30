@@ -176,7 +176,7 @@ export const polish = {
   "Insert link": "Wstaw link",
   "After publishing, open this page at": "Po publikacji znajdziesz stronę pod adresem",
   "Enter a path to see the public address.": "Wpisz ścieżkę, aby zobaczyć publiczny adres.",
-  "Unpublish {{title}}?": "Wycofać publikację „{{title}}”?",
+  "Unpublish “{{title}}”?": "Wycofać publikację „{{title}}”?",
   "Moved to Trash: {{title}}": "Przeniesiono do kosza: {{title}}",
   "Search is incomplete": "Wyszukiwanie niepełne",
   "Searching…": "Szukanie…",
@@ -316,7 +316,7 @@ export const polish = {
   "Untitled post": "Wpis bez tytułu",
   Delete: "Usuń",
   "Delete {{title}}": "Usuń: {{title}}",
-  "Delete {{title}}?": "Usunąć „{{title}}”?",
+  "Delete “{{title}}”?": "Usunąć „{{title}}”?",
   Apply: "Zastosuj",
   "Set the path for the {{language}} draft.":
     "Ustaw ścieżkę szkicu dla wybranej wersji językowej ({{language}}).",
@@ -417,7 +417,8 @@ export const polish = {
   "Needs attention": "Wymaga uwagi",
   "Retry {{scope}} refresh": "Ponów odświeżanie ({{scope}})",
   "Resolve {{scope}} {{field}}": "Rozwiąż konflikt: {{scope}}, {{field}}",
-  "This URL is already published.": "Inna opublikowana treść ma już ten adres. Wybierz inny.",
+  "Another published page already uses this address. Choose a different one.":
+    "Inna opublikowana treść ma już ten adres. Wybierz inny.",
   "Calculated from {{fields}}.": "Obliczane z pól: {{fields}}.",
   "Create {{item}}": "Utwórz: {{item}}",
   "Edit {{item}}": "Edytuj: {{item}}",

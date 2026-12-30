@@ -7,6 +7,14 @@ import { useAdminLanguage } from "@/admin/i18n";
 import type { Field } from "@/schema";
 
 export type ImageGuide = Extract<Field, { type: "image" }>;
+function ratioText(ratio: number, language: string) {
+  for (let height = 1; height <= 20; height++) {
+    const width = Math.round(ratio * height);
+    if (Math.abs(width / height - ratio) < 0.002) return width + ":" + height;
+  }
+  return new Intl.NumberFormat(language, { maximumFractionDigits: 2 }).format(ratio) + ":1";
+}
+
 export function ImageInfo({
   guide,
   width,
@@ -27,7 +35,11 @@ export function ImageInfo({
     <span className="grid w-full gap-1 text-xs whitespace-normal text-muted-foreground">
       <span>
         {width} × {height}
-        {bytes !== undefined && " · " + format.format(bytes / 1024) + " KiB"}
+        {bytes !== undefined &&
+          " · " +
+            (bytes < 1048576
+              ? format.format(bytes / 1024) + " KB"
+              : format.format(bytes / 1048576) + " MB")}
       </span>
       {small && (
         <span className="text-warning">
@@ -37,9 +49,7 @@ export function ImageInfo({
       {mismatch && (
         <span className="text-warning">
           {t("Suggested ratio: {{ratio}}", {
-            ratio: new Intl.NumberFormat(uiLanguage, { maximumFractionDigits: 3 }).format(
-              guide!.aspectRatio!,
-            ),
+            ratio: ratioText(guide!.aspectRatio!, uiLanguage),
           })}
         </span>
       )}

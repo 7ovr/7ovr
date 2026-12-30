@@ -175,6 +175,8 @@ function fieldErrorFor(error: unknown): [string, string] | null {
   if (length?.[1]) return [length[1], "Shorten this text before publishing."];
   const url = /^Invalid URL: (.+)$/.exec(error.message);
   if (url?.[1]) return [url[1], "Enter a web address, a site path, or a fragment."];
+  const value = /^Invalid value: (.+)$/.exec(error.message);
+  if (value?.[1]) return [value[1], "Enter a number, such as 12.50."];
   const required = /^Missing required field: (.+)$/.exec(error.message);
   const arrayLength = /^Invalid array length: (.+)$/.exec(error.message);
   if (arrayLength?.[1]) return [arrayLength[1], "Check the number of items."];
@@ -1367,7 +1369,7 @@ function ScopeEditor(props: ScopeEditorProps) {
                 />
               )}
               {!loading && readiness.length > 0 && (
-                <section className="mt-4 grid min-w-0 gap-1 border-t px-4 py-3 lg:px-3">
+                <section className="mt-4 grid min-w-0 gap-1 border-t px-4 py-3 lg:px-3 [dl+&]:-mt-3 [dl+&]:border-t-0">
                   <h3 className="mb-1 text-sm font-medium">{t("Before publishing")}</h3>
                   {readiness.map(({ key, name, reason }) => (
                     <Button
@@ -1577,7 +1579,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       )}
       <ConfirmDialog
         open={unpublishing}
-        title={t("Unpublish {{title}}?", { title })}
+        title={t("Unpublish “{{title}}”?", { title })}
         description={t(
           "Unpublish the {{language}} translation? Its draft and history will be kept.",
           { language },

@@ -17,13 +17,13 @@ export function NumberInput({
   required: boolean;
   invalid: boolean;
   described: boolean;
-  onChange: (value: number | undefined) => void;
+  onChange: (value: number | string | undefined) => void;
 }) {
   const { t, uiLanguage } = useAdminLanguage();
   const [typed, setTyped] = useState<{ text: string; value: unknown } | null>(null);
   const editing = typed && Object.is(typed.value, value);
   const text = editing ? typed.text : numberText(value, uiLanguage);
-  const wrong = text.trim() !== "" && value === undefined;
+  const wrong = typeof value === "string";
   return (
     <>
       <Input
@@ -33,18 +33,21 @@ export function NumberInput({
         aria-required={required || undefined}
         aria-invalid={invalid || wrong || undefined}
         aria-describedby={described ? id + "-help" : undefined}
-        aria-errormessage={wrong ? id + "-number" : invalid ? id + "-error" : undefined}
+        aria-errormessage={invalid ? id + "-error" : wrong ? id + "-number" : undefined}
         value={text}
         onChange={(event) => {
-          const next = parseNumber(event.target.value, uiLanguage);
-          setTyped({ text: event.target.value, value: next });
+          const text = event.target.value;
+          const next = parseNumber(text, uiLanguage) ?? (text.trim() ? text : undefined);
+          setTyped({ text, value: next });
           onChange(next);
         }}
         onBlur={() => {
           if (!wrong) setTyped(null);
         }}
       />
-      {wrong && <FieldError id={id + "-number"}>{t("Enter a number, such as 12.50.")}</FieldError>}
+      {wrong && !invalid && (
+        <FieldError id={id + "-number"}>{t("Enter a number, such as 12.50.")}</FieldError>
+      )}
     </>
   );
 }
