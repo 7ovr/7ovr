@@ -226,6 +226,16 @@ test("pasting, typing and clearing across table cells keep the other values in p
       ["", "225", ""],
     ],
   );
+  const cut = EditorState.create({ doc }).apply(replaceCells(select(find("120"), find("B2") + 2)));
+  const back = table.create(null, [
+    table_row.create(null, [table_cell.create(null, schema.text("120"))]),
+    table_row.create(null, [table_cell.create({ uncopied: true })]),
+  ]);
+  assert.deepEqual(rows(replaceCells(cut, new Slice(Fragment.from(back), 0, 0))), [
+    ["M", "P"],
+    ["A1", "120"],
+    ["", "225"],
+  ]);
   assert.equal(replaceCells(select(find("A1"))), null);
   const cleared = replaceCells(select(find("A1") + 1, find("120") + 1), slice("x"));
   assert.equal(cleared.selection.$from.parent.textContent, "Ax");

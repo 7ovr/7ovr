@@ -148,7 +148,9 @@ export function replaceCells(state: EditorState, slice?: Slice) {
   }
   if (pasted) {
     const occupied = pasted.children.some((line, y) =>
-      line.children.some((_, x) => rows[row + y]?.[column + x]?.content.size),
+      line.children.some(
+        (cell, x) => !cell.attrs.uncopied && rows[row + y]?.[column + x]?.content.size,
+      ),
     );
     if (single && occupied) {
       rows.splice(++row, 0, ...pasted.children.map(() => [table_cell.create()]));
