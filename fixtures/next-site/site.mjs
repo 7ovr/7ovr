@@ -51,6 +51,12 @@ export const site = defineConfig({
       seoImage: { type: "image", localized: true },
     },
   },
+  collections: {
+    services: {
+      label: { singular: "Service", plural: "Services" },
+      fields: { title: { type: "text", localized: true, required: true } },
+    },
+  },
   pages: {
     home: {
       title: { type: "text", required: true, localized: true },

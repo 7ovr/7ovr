@@ -118,6 +118,12 @@ export async function checkSwitches(origin, password, entryId) {
     await heading("Pages");
     await page.goBack();
     await heading("Analytics");
+    await link("Services").click();
+    await heading("Services");
+    assert.equal(path(), "/admin/collections");
+    await link("Services").and(page.locator('[aria-current="page"]')).waitFor();
+    await page.goBack();
+    await heading("Analytics");
     await page.goBack();
     await heading("Inbox");
     await page.goForward();

@@ -23,8 +23,8 @@ import {
   WorkspaceBreadcrumbs,
   WorkspaceError,
 } from "@7ovr/ui/workspace";
-import { workspacePath, type WorkspaceBase } from "@7ovr/ui/workspace-path";
-import { AdminProvider, useAdminUI, useAdminPreferences } from "@7ovr/ui/provider";
+import type { WorkspaceBase } from "@7ovr/ui/workspace-path";
+import { AdminProvider, useAdminPreferences } from "@7ovr/ui/provider";
 import { WorkspaceRoot } from "@7ovr/ui/shell";
 import type { AdminBrand } from "@7ovr/ui/brand";
 import { SignIn, AccountMenu } from "@7ovr/ui/account";
@@ -43,10 +43,11 @@ import { publicUrl, seoFields } from "@/admin/seo";
 import { DocumentEditor, type DocumentView } from "@/admin/document-editor";
 import { WarningAlert } from "@7ovr/ui/alert";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDownIcon, FileTextIcon, ListIcon, NewspaperIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { collectionRowLabel, kindFields } from "@/schema";
 import { useCollectionValues } from "@/admin/collection-values";
 
+import { kinds, sectionIcon } from "@/admin/collection-links";
 import { CollectionTable } from "@/admin/collection-table";
 import { LibraryDialog } from "@/admin/library-dialog";
 import {
@@ -95,30 +96,7 @@ function historyPosition() {
   return browser.navigation?.currentEntry?.index ?? window.history.state?.cmsPosition ?? 0;
 }
 
-const kinds = ["pages", "posts"] as const;
-
 const noScopes: ReadonlyMap<string, Row> = new Map();
-
-const kindIcons = { pages: FileTextIcon, posts: NewspaperIcon };
-
-export function CollectionLinks({
-  basePath = "/admin",
-  collections = kinds,
-}: { basePath?: WorkspaceBase; collections?: readonly (typeof kinds)[number][] } = {}) {
-  const { lang } = useAdminUI();
-  const pl = lang === "pl";
-  return (
-    <WorkspaceNavigation
-      label={pl ? "Kolekcje" : "Collections"}
-      groups={collections.map((key) => ({
-        key,
-        label: pl ? (key === "pages" ? "Strony" : "Wpisy") : label(key),
-        icon: kindIcons[key],
-        href: workspacePath(basePath, key),
-      }))}
-    />
-  );
-}
 
 export interface AdminProps {
   searchInUrl?: boolean;
@@ -135,6 +113,7 @@ export interface AdminProps {
   navigation?: ReactNode;
 }
 
+export { CollectionLinks, type CollectionLink } from "@/admin/collection-links";
 export type { AdminLanguage } from "@/admin/i18n";
 export function Admin({ defaultLanguage = "en", ...props }: AdminProps = {}) {
   const { language, themeKey, changeLanguage } = useAdminPreferences("cms", defaultLanguage);
@@ -671,7 +650,7 @@ function Workspace({
         groups={shownSections.map((k) => ({
           key: k,
           label: sectionLabel(k, known),
-          icon: k === "pages" || k === "posts" ? kindIcons[k] : ListIcon,
+          icon: sectionIcon(k),
           href: routeUrl(k, null, locale).href,
         }))}
       />
