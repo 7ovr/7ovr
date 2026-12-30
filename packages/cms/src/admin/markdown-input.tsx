@@ -8,7 +8,7 @@ import {
   TableIcon,
 } from "lucide-react";
 import { baseKeymap, chainCommands, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
-import { closeHistory, history, redo, undo } from "prosemirror-history";
+import { history, redo, undo } from "prosemirror-history";
 import {
   InputRule,
   inputRules,
@@ -31,6 +31,8 @@ import {
 } from "@/admin/markdown-table";
 import {
   applyEdit,
+  changeLink,
+  linkAround,
   pasteMarkdown,
   replaceCells,
   tableEditing,
@@ -56,6 +58,11 @@ function inList(state: EditorState) {
     if (pos.node(depth).type === bullet_list) return true;
   return false;
 }
+
+const step =
+  (command: Command): Command =>
+  (state, dispatch, view) =>
+    command(state, dispatch && ((tr) => dispatch(tr.setMeta("uiEvent", "command"))), view);
 
 const clearCells: Command = (state, dispatch) => {
   const tr = replaceCells(state);
@@ -145,8 +152,8 @@ function editorState(value: string, openLink: () => void) {
       keymap({
         Tab: moveCell(false),
         "Shift-Tab": moveCell(true),
-        "Mod-b": toggleMark(strong),
-        "Mod-i": toggleMark(em),
+        "Mod-b": step(toggleMark(strong)),
+        "Mod-i": step(toggleMark(em)),
         "Mod-k": () => {
           openLink();
           return true;
@@ -160,8 +167,8 @@ function editorState(value: string, openLink: () => void) {
         Delete: clearCells,
         "Mod-Backspace": clearCells,
         "Mod-Delete": clearCells,
-        "Mod-[": liftListItem(list_item),
-        "Mod-]": sinkListItem(list_item),
+        "Mod-[": step(liftListItem(list_item)),
+        "Mod-]": step(sinkListItem(list_item)),
       }),
       keymap(baseKeymap),
     ],
@@ -213,10 +220,12 @@ export function MarkdownInput(props: Props) {
   const latest = useRef(props);
   const source = useRef(props.value);
   const [url, setUrl] = useState<string | null>(null);
+  const [linked, setLinked] = useState(false);
   const [quoted, setQuoted] = useState(false);
   const [tableTools, setTableTools] = useState("");
   const [blocked, setBlocked] = useState("");
   const track = (state: EditorState) => {
+    setLinked(Boolean(linkAround(state)));
     setQuoted(Boolean(selectedQuote(state)));
     setTableTools(availableTableActions(state));
     setBlocked(
@@ -227,8 +236,7 @@ export function MarkdownInput(props: Props) {
     );
   };
   const openLink = () => {
-    const pos = view.current?.state.selection.$from;
-    setUrl(pos ? (link.isInSet(pos.marks())?.attrs.href ?? "") : "");
+    setUrl((view.current && linkAround(view.current.state)?.mark.attrs.href) ?? "");
   };
 
   useLayoutEffect(() => {
@@ -331,24 +339,15 @@ export function MarkdownInput(props: Props) {
   ]);
 
   const safeUrl = webAddress(url);
-  function applyLink() {
-    const editor = view.current;
-    if (!editor || !safeUrl || props.disabled) return;
-    const { from, to } = editor.state.selection;
-    const tr = closeHistory(editor.state.tr);
-    if (from === to) tr.insertText(safeUrl, from);
-    tr.addMark(from, from === to ? from + safeUrl.length : to, link.create({ href: safeUrl }));
-    editor.dispatch(tr);
-    editor.dispatch(closeHistory(editor.state.tr));
+  function applyLink(href: string | undefined) {
+    if (!view.current || props.disabled) return;
     setUrl(null);
-    editor.focus();
+    runCommand(changeLink(href));
   }
   function runCommand(command: Command) {
     const editor = view.current;
     if (!editor) return;
-    editor.dispatch(closeHistory(editor.state.tr));
-    command(editor.state, editor.dispatch, editor);
-    editor.dispatch(closeHistory(editor.state.tr));
+    step(command)(editor.state, editor.dispatch, editor);
     editor.focus();
   }
   return (
@@ -407,7 +406,7 @@ export function MarkdownInput(props: Props) {
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                applyLink();
+                if (safeUrl) applyLink(safeUrl);
               }
               if (e.key === "Escape") {
                 e.preventDefault();
@@ -416,9 +415,25 @@ export function MarkdownInput(props: Props) {
               }
             }}
           />
-          <Button type="button" size="sm" disabled={!safeUrl || props.disabled} onClick={applyLink}>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!safeUrl || props.disabled}
+            onClick={() => applyLink(safeUrl)}
+          >
             {t("Apply")}
           </Button>
+          {linked && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={props.disabled}
+              onClick={() => applyLink(undefined)}
+            >
+              {t("Remove link")}
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"

@@ -174,6 +174,7 @@ export const polish = {
   Italic: "Kursywa",
   "Bulleted list": "Lista punktowana",
   "Insert link": "Wstaw link",
+  "Remove link": "Usuń link",
   "After publishing, open this page at": "Po publikacji znajdziesz stronę pod adresem",
   "Enter a path to see the public address.": "Wpisz ścieżkę, aby zobaczyć publiczny adres.",
   "Unpublish “{{title}}”?": "Wycofać publikację „{{title}}”?",

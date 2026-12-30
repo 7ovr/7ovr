@@ -3,6 +3,7 @@ import {
   DOMParser,
   Fragment,
   Slice,
+  type Mark,
   type Node,
   type ResolvedPos,
   type Schema,
@@ -11,6 +12,7 @@ import {
   Plugin,
   Selection,
   TextSelection,
+  type Command,
   type EditorState,
   type Transaction,
 } from "prosemirror-state";
@@ -63,6 +65,36 @@ export function webAddress(value: string | null, allowed = links) {
   const address = value?.trim().replace(/\s/g, "%20");
   return address && allowed.test(address) ? address : undefined;
 }
+
+export function linkAround({ selection: { $from, from, to } }: EditorState) {
+  const runs: { mark: Mark; from: number; to: number }[] = [];
+  $from.parent.forEach((node, offset) => {
+    const mark = schema.marks.link.isInSet(node.marks);
+    const start = $from.start() + offset;
+    const last = runs.at(-1);
+    if (!mark) return;
+    if (last?.to === start && last.mark.eq(mark)) last.to += node.nodeSize;
+    else runs.push({ mark, from: start, to: start + node.nodeSize });
+  });
+  return runs.find((run) => run.from <= from && to <= run.to);
+}
+
+export const changeLink =
+  (href: string | undefined): Command =>
+  (state, dispatch) => {
+    const { link } = schema.marks;
+    const found = linkAround(state);
+    const { from, to } = found ?? state.selection;
+    const { tr } = state;
+    if (!href) tr.removeMark(from, to, link);
+    else if (found?.mark.attrs.href !== href) {
+      if (from === to) tr.insertText(href, from);
+      const end = from === to ? from + href.length : to;
+      tr.addMark(from, end, link.create({ ...found?.mark.attrs, href }));
+    }
+    dispatch?.(tr);
+    return true;
+  };
 
 export const pasteParser: DOMParser = new DOMParser(schema as Schema, [
   {
@@ -374,7 +406,7 @@ export function pasteMarkdown(view: EditorView, event: ClipboardEvent) {
 
 export function applyEdit(state: EditorState, tr: Transaction) {
   const alone =
-    tr.getMeta("cut") !== undefined || ["paste", "drop"].includes(tr.getMeta("uiEvent"));
+    tr.getMeta("cut") !== undefined || ["paste", "drop", "command"].includes(tr.getMeta("uiEvent"));
   const replaced = tr.docChanged && !state.selection.empty;
   const next = state.apply(alone || replaced ? closeHistory(tr) : tr);
   return alone ? next.apply(closeHistory(next.tr)) : next;

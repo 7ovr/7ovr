@@ -86,9 +86,35 @@ function emphasised(node: Node | null) {
 
 const encoded = (text: string) => (text ? "&#" + text.codePointAt(0) + ";" : "");
 
+const { marks, nodes } = defaultMarkdownSerializer;
+const options = { escapeExtraCharacters: /&(?=#?\w+;)|#(?=#*$)/g };
+const underscored = { ...marks, em: { ...marks.em!, open: "_", close: "_" } };
+
+function readsBack({ content }: Node, set: typeof marks) {
+  const { doc, paragraph } = schema.nodes;
+  const source = doc.create(null, paragraph.create(null, content));
+  const { text } = markdownSerializer.nodes;
+  const saved = new MarkdownSerializer({ ...nodes, text: text! }, set, options).serialize(source);
+  return markdownParser.parse(saved).textContent.trim() === source.textContent.trim();
+}
+
+const inline =
+  (render: (typeof nodes)[string]): (typeof nodes)[string] =>
+  (state, node, parent, index) => {
+    const mixed = ["em", "strong"].every((name) =>
+      node.children.some((child) => child.marks.some(({ type }) => type.name === name)),
+    );
+    const set = mixed && !readsBack(node, marks) && readsBack(node, underscored);
+    Object.assign(state, { marks: set ? underscored : marks });
+    render(state, node, parent, index);
+    Object.assign(state, { marks });
+  };
+
 export const markdownSerializer: MarkdownSerializer = new MarkdownSerializer(
   {
-    ...defaultMarkdownSerializer.nodes,
+    ...nodes,
+    paragraph: inline(nodes.paragraph!),
+    heading: inline(nodes.heading!),
     text(state, node, parent, index) {
       const plain = !node.marks.length;
       const previous = index ? parent.child(index - 1) : null;
@@ -144,8 +170,8 @@ export const markdownSerializer: MarkdownSerializer = new MarkdownSerializer(
       state.closeBlock(table);
     },
   },
-  defaultMarkdownSerializer.marks,
-  { escapeExtraCharacters: /&(?=#?\w+;)|#(?=#*$)/g },
+  marks,
+  options,
 );
 
 export const insertTable: Command = (state, dispatch) => {

@@ -11,6 +11,7 @@ import {
 import { Fragment, Slice } from "prosemirror-model";
 import {
   applyEdit,
+  changeLink,
   copiedCells,
   pasteMarkdown,
   replaceCells,
@@ -452,4 +453,50 @@ test("undo separates typing from what was cut, pasted, dropped or deleted right 
   const cut = applyEdit(selected, selected.tr.deleteSelection().setMeta("cut", ""));
   assert.equal(text(back(cut)), "Intro more");
   assert.equal(text(back(type(cut, "ABC"))), "");
+});
+
+test("a link keeps its text when its address changes or goes away", () => {
+  const saved = (source, from, to, href) => {
+    const doc = markdownParser.parse(source);
+    let state = EditorState.create({ doc, selection: TextSelection.create(doc, from, to) });
+    changeLink(href)(state, (tr) => (state = state.apply(tr)));
+    return markdownSerializer.serialize(state.doc);
+  };
+  const source = 'See [Latest **news**](/news "Title") now';
+  for (let from = 5; from <= 16; from++)
+    for (let to = from; to <= 16; to++) {
+      assert.equal(saved(source, from, to, "/a"), 'See [Latest **news**](/a "Title") now');
+      assert.equal(saved(source, from, to, "/news"), source);
+      assert.equal(saved(source, from, to, undefined), "See Latest **news** now");
+    }
+  assert.equal(saved("See news", 9, 9, "/a"), "See news[/a](/a)");
+  assert.equal(saved("See news", 5, 9, "/a"), "See [news](/a)");
+});
+
+test("bold over part of an italic text never shows asterisks", () => {
+  const { doc, paragraph, heading, table, table_row, table_header } = schema.nodes;
+  const { strong, em } = schema.marks;
+  const plain = paragraph.create(null, schema.text("one three four five"));
+  const letters = (node) => {
+    const found = [];
+    node.descendants(({ text, marks }) => {
+      for (const letter of text?.replace(/\s/g, "") ?? "")
+        found.push([letter, ...marks.map(({ type }) => type.name).sort()].join());
+    });
+    return found;
+  };
+  for (let from = 1; from <= 20; from++)
+    for (let to = from + 1; to <= 20; to++) {
+      if (/^\s|\s$/.test(plain.textBetween(from - 1, to - 1))) continue;
+      const start = EditorState.create({ doc: doc.create(null, plain) });
+      const { content } = start.tr.addMark(11, 15, em.create()).addMark(from, to, strong.create())
+        .doc.firstChild;
+      const source = doc.create(null, [
+        paragraph.create(null, content),
+        heading.create({ level: 2 }, content),
+        table.create(null, table_row.create(null, table_header.create(null, content))),
+      ]);
+      const markdown = markdownSerializer.serialize(source);
+      assert.deepEqual(letters(markdownParser.parse(markdown)), letters(source), markdown);
+    }
 });
