@@ -188,11 +188,12 @@ test("pasting, typing and clearing across table cells keep the other values in p
     ["X", "555"],
     ["Y", "888"],
   ]);
-  assert.deepEqual(rows(replaceCells(select(find("B2")), pair)), [
+  assert.deepEqual(rows(replaceCells(select(find("A1")), pair)), [
     ["M", "P"],
     ["A1", "120"],
     ["X", "555"],
     ["Y", "888"],
+    ["B2", "225"],
   ]);
   assert.deepEqual(rows(replaceCells(select(find("120"), find("B2") + 1))), [
     ["M", "P"],
@@ -213,9 +214,18 @@ test("pasting, typing and clearing across table cells keep the other values in p
   ]);
   assert.deepEqual(rows(replaceCells(select(find("A1")), new Slice(Fragment.from(part), 0, 0))), [
     ["M", "P"],
-    ["A1", "9"],
+    ["A1", "120"],
+    ["", "9"],
     ["B2", "225"],
   ]);
+  assert.deepEqual(
+    rows(replaceCells(select(find("120"), find("B2") + 2), new Slice(Fragment.from(part), 0, 0))),
+    [
+      ["M", "P", ""],
+      ["A1", "", "9"],
+      ["", "225", ""],
+    ],
+  );
   assert.equal(replaceCells(select(find("A1"))), null);
   const cleared = replaceCells(select(find("A1") + 1, find("120") + 1), slice("x"));
   assert.equal(cleared.selection.$from.parent.textContent, "Ax");

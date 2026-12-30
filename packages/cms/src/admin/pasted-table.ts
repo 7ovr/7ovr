@@ -147,6 +147,13 @@ export function replaceCells(state: EditorState, slice?: Slice) {
     );
   }
   if (pasted) {
+    const occupied = pasted.children.some((line, y) =>
+      line.children.some((_, x) => rows[row + y]?.[column + x]?.content.size),
+    );
+    if (single && occupied) {
+      rows.splice(++row, 0, ...pasted.children.map(() => [table_cell.create()]));
+      column = 0;
+    }
     pasted.forEach((line, _, y) => {
       const cells = (rows[row + y] ??= []);
       line.forEach((cell, _, x) => {
