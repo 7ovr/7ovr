@@ -44,7 +44,7 @@ Wrap the admin routes in `<AdminPreferences namespace="cms" defaultLanguage="pl"
 
 Mount the dashboard at `/admin/analytics` with the same `basePath` as the other products.
 
-- On the analytics page, render `<Admin basePath="/admin" navigation={<><CollectionLinks /><FolderLinks unread={false} /></>} />` with `CollectionLinks` from `@7ovr/cms/admin` and `FolderLinks` from `@7ovr/crm/admin`. `unread={false}` keeps plain links, so an open dashboard never polls the inbox count. Requires `@7ovr/crm` 0.0.2 or later.
+- On the analytics page, render `<Admin basePath="/admin" navigation={<><CollectionLinks /><FolderLinks unread={false} /></>} />` with `CollectionLinks` from `@7ovr/cms/admin` and `FolderLinks` from `@7ovr/crm/admin`. `unread={false}` keeps plain links, so an open dashboard never polls the inbox count. Collections of your own need an entry in `CollectionLinks`, as in [Link From Other Panels](https://unpkg.com/@7ovr/cms/dist/docs/publishing/collections.html#link-from-other-panels). Requires `@7ovr/crm` 0.0.2 or later.
 - On the CMS page, put `<AnalyticsLink />` after `<FolderLinks />` in `navigation`. Import `AnalyticsLink` from `@7ovr/analytics/admin`. Pass `basePath` for a custom mount.
 - On the CRM page, use `<Admin basePath="/admin" navigation={<CollectionLinks />} afterFolders={<AnalyticsLink />} />` to keep Reports below Folders. On CRM 0.0.2, include both links in `navigation` until you upgrade.
 

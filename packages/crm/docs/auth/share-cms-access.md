@@ -19,7 +19,7 @@ export const crm = createCrm(forms, { authorizeAdmin: cms.authorizeAdmin });
 For a shared sidebar, mount the CMS at `/admin`, `/admin/pages` and `/admin/posts`, and the CRM at `/admin/inbox` and [`/admin/contacts`](../routing/next-integration.md#give-contacts-its-own-url). Each pair of child routes can reuse its product’s admin page.
 
 - On the CMS page, import `FolderLinks` from `@7ovr/crm/admin` and render `<Admin basePath="/admin" navigation={<FolderLinks />} />`. The Inbox badge fetches the unread count on mount, on return to the tab and once a minute while visible. Pass `unread={false}` for plain links without requests.
-- On the CRM page, import `CollectionLinks` from `@7ovr/cms/admin` and render `<Admin basePath="/admin" navigation={<CollectionLinks />} />`. If the site only has pages, pass `collections={["pages"]}` to `CollectionLinks`.
+- On the CRM page, import `CollectionLinks` from `@7ovr/cms/admin` and render `<Admin basePath="/admin" navigation={<CollectionLinks />} />`. If the site only has pages, pass `collections={["pages"]}` to `CollectionLinks`. For your own collections, see [Link From Other Panels](https://unpkg.com/@7ovr/cms/dist/docs/publishing/collections.html#link-from-other-panels).
 - With Analytics installed, pass `afterFolders={<AnalyticsLink />}` to the CRM admin. Import `AnalyticsLink` from `@7ovr/analytics/admin`. This keeps Collections, Folders and Reports in the same order on every screen.
 - For a custom mount, pass the same `basePath` to the admin and the links.
 - To move between the products without a page reload, see [Switch Panels Without a Reload](https://unpkg.com/@7ovr/ui/dist/docs/preferences/language-and-theme.html#switch-panels-without-a-reload).

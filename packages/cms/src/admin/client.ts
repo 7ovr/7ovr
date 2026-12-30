@@ -90,9 +90,11 @@ export function label(key: string) {
     .replace(/[-_]/g, " ");
   return words.charAt(0).toUpperCase() + words.slice(1).toLowerCase();
 }
+export function translated(text: string, translations?: Readonly<Record<string, string>>) {
+  return translations && Object.hasOwn(translations, text) ? (translations[text] ?? text) : text;
+}
 export function modelLabel(model: string, translations?: Readonly<Record<string, string>>) {
-  const name = label(model);
-  return translations && Object.hasOwn(translations, name) ? (translations[name] ?? name) : name;
+  return translated(label(model), translations);
 }
 export function collectionLabels(
   site: SiteConfig,
@@ -103,11 +105,9 @@ export function collectionLabels(
   const definition = Object.hasOwn(site.collections ?? {}, name)
     ? site.collections![name]
     : undefined;
-  const translate = (text: string) =>
-    translations && Object.hasOwn(translations, text) ? (translations[text] ?? text) : text;
   return {
-    plural: translate(definition?.label?.plural ?? label(name)),
-    singular: definition?.label ? translate(definition.label.singular) : t("Item"),
+    plural: translated(definition?.label?.plural ?? label(name), translations),
+    singular: definition?.label ? translated(definition.label.singular, translations) : t("Item"),
   };
 }
 export function fieldLabel(key: string) {

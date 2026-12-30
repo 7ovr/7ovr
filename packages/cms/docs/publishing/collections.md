@@ -68,6 +68,16 @@ The arrows in the **Order** column move an item up or down. The order applies to
 
 With `<Admin basePath="/admin" />`, add `src/app/admin/collections/page.tsx` with the same one-line export as [the pages and posts routes](../routing/next-integration.md#give-each-collection-its-own-url). Every collection opens at `/admin/collections?collection=<name>`.
 
+## Link From Other Panels
+
+The CMS sidebar lists every collection by itself. The CRM and Analytics don't load the CMS schema, so list your collections in `CollectionLinks` on their pages, in the order the sidebar should use.
+
+```tsx
+<CollectionLinks collections={["pages", "posts", { name: "products", label: "Products" }]} />
+```
+
+Set `label` to the collection's `label.plural`. Without it the link uses the key, such as `Products`. Leave out `"posts"` when the site has none. To translate a label, pass the same `fieldTranslations` as on the CMS `<Admin />`.
+
 ## Read Items
 
 `cms.readCollection(name, locale)` returns the items published in that language, in their manual order. Each item has its `id`, its fields and its computed values, typed from the schema. `cms.readCollectionItem(name, id, locale)` returns one item or `null`.
