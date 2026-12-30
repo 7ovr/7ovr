@@ -143,6 +143,8 @@ export function TextInput({
   placeholder,
   described,
 }: TextInputProps) {
+  const [broken, setBroken] = useState(false);
+  if (!broken && value.includes("\n")) setBroken(true);
   const shared = {
     id: fieldId(name),
     value,
@@ -158,7 +160,7 @@ export function TextInput({
         <MarkdownInput {...shared} disabled={disabled} onEdit={onChange} />
       </Suspense>
     );
-  return multiline ? (
+  return multiline || broken ? (
     <Textarea {...shared} rows={3} onChange={(event) => onChange(event.target.value)} />
   ) : (
     <Input {...shared} onChange={(event) => onChange(event.target.value)} />

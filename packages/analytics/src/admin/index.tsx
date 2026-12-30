@@ -387,8 +387,8 @@ function Dashboard({
               </AlertTitle>
               <AlertDescription>
                 {t(
-                  "ANALYTICS_ENABLED is false, so new visits are not counted.",
-                  "ANALYTICS_ENABLED ma wartość false, więc nowe wizyty nie są liczone.",
+                  "New visits are not counted. Ask your site developer to turn statistics on again.",
+                  "Nowe wizyty nie są liczone. Aby włączyć statystyki, skontaktuj się z twórcą witryny.",
                 )}
               </AlertDescription>
             </Alert>

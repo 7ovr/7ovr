@@ -58,6 +58,25 @@ async headers() {
 }
 ```
 
+A root layout cannot read `searchParams`. If yours needs the locale, for example to set the document language, create the page at `src/app/cms-preview/[locale]/[entryId]/page.tsx` instead, read both values from `params`, and add this rewrite before your own.
+
+```ts
+async rewrites() {
+  return [
+    {
+      source: "/cms-preview",
+      has: [
+        { type: "query", key: "entryId", value: "(?<entryId>[0-9a-f-]{36})" },
+        { type: "query", key: "locale", value: "(?<locale>en|pl)" },
+      ],
+      destination: "/cms-preview/:locale/:entryId",
+    },
+  ];
+}
+```
+
+List your own locales in the last pattern. Keep `previewPath="/cms-preview"`, use `/cms-preview/:path*` as the header source, and exclude the address from your locale rewrites and proxy matcher.
+
 Save a new heading and open **Preview**. The public page keeps its published heading. Keep the request-dependent draft inside `Suspense`, outside every `"use cache"` function. Verify the response is private and marked `no-store`. Opening the same URL while signed out must show the not-found page without any draft content. A streamed response can already have HTTP 200 headers when Next.js renders that page.
 
 ## Select a field in Preview
