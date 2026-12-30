@@ -1067,7 +1067,7 @@ function ScopeEditor(props: ScopeEditorProps) {
   };
   const renderLocalField = (name: string) => renderField("local", name);
   const sharedFields = hasShared && (
-    <Card>
+    <Card className="mx-auto w-full max-w-[38rem] xl:has-[nav]:max-w-[59rem]">
       <CardHeader>
         <CardTitle className="col-span-full flex flex-wrap items-center gap-2 @[28rem]/card-header:col-span-1">
           <h2>{t("Shared fields")}</h2>

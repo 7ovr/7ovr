@@ -629,6 +629,18 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       .getByRole("button", { name: "Publish", exact: true })
       .click();
     await page.getByText("Shared fields published", { exact: true }).waitFor();
+    await page.setViewportSize({ width: 1700, height: 720 });
+    const sharedEdges = await page
+      .locator('[data-slot="card"]')
+      .filter({ has: page.getByRole("heading", { name: "Shared fields", exact: true }) })
+      .evaluate((card) =>
+        ['[data-slot="card-header"]', '[data-field-pane="shared"] > fieldset > *'].map((part) => {
+          const { left, right } = card.querySelector(part).getBoundingClientRect();
+          return [Math.round(left), Math.round(right)];
+        }),
+      );
+    assert.deepEqual(sharedEdges[0], sharedEdges[1], "The shared heading leaves its fields");
+    await page.setViewportSize({ width: 1280, height: 720 });
     const tabs = page.getByRole("tablist", { name: "Document views" });
     await tabs.getByRole("tab", { name: /^SEO\b/ }).click();
     const snippet = page.getByRole("region", { name: "Search result preview" });
