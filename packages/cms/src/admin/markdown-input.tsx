@@ -17,7 +17,7 @@ import {
   undoInputRule,
 } from "prosemirror-inputrules";
 import { keymap } from "prosemirror-keymap";
-import { Slice } from "prosemirror-model";
+import { Fragment, Slice } from "prosemirror-model";
 import {
   editTable,
   exitTable,
@@ -30,7 +30,7 @@ import {
   tableActions,
   type TableAction,
 } from "@/admin/markdown-table";
-import { inline, pasteParser } from "@/admin/pasted-table";
+import { inline, pasteParser, replaceCells, webAddress } from "@/admin/pasted-table";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { EditorState, type Command } from "prosemirror-state";
 import { liftTarget } from "prosemirror-transform";
@@ -52,9 +52,11 @@ function inList(state: EditorState) {
   return false;
 }
 
-function inCell({ selection: { $from, $to } }: EditorState) {
-  return $from.sameParent($to) && $from.depth > 2 && $from.node(-2).type === schema.nodes.table;
-}
+const clearCells: Command = (state, dispatch) => {
+  const tr = replaceCells(state);
+  if (tr) dispatch?.(tr.scrollIntoView());
+  return Boolean(tr);
+};
 
 function selectedQuote({ selection: { $from, $to } }: EditorState) {
   return $from.blockRange($to, (node) => node.type === blockquote);
@@ -99,7 +101,14 @@ const tableLabels: Record<TableAction, string> = {
 };
 
 function availableTableActions(state: EditorState) {
-  return tableActions.filter((action) => editTable(action)(state)).join();
+  let found = false;
+  state.doc.descendants((node) => {
+    found ||= node.type === schema.nodes.table;
+    return !found && !node.isTextblock;
+  });
+  return found
+    ? ["table", ...tableActions.filter((action) => editTable(action)(state))].join()
+    : "";
 }
 
 function editorState(value: string, openLink: () => void) {
@@ -141,7 +150,10 @@ function editorState(value: string, openLink: () => void) {
         "Mod-y": redo,
         Enter: chainCommands(nextTableRow, splitListItem(list_item)),
         "Mod-Enter": exitTable,
-        Backspace: undoInputRule,
+        Backspace: chainCommands(undoInputRule, clearCells),
+        Delete: clearCells,
+        "Mod-Backspace": clearCells,
+        "Mod-Delete": clearCells,
         "Mod-[": liftListItem(list_item),
         "Mod-]": sinkListItem(list_item),
       }),
@@ -214,15 +226,34 @@ export function MarkdownInput(props: Props) {
     const editor = new EditorView(host.current!, {
       state: editorState(initial.value, openLink),
       clipboardParser: pasteParser,
-      transformPasted: (slice, view) =>
-        inCell(view.state) ? new Slice(inline(slice.content), 0, 0) : slice,
-      handlePaste(view, event) {
+      handleTextInput(view, _from, _to, text) {
+        if (view.state.selection.$from.sameParent(view.state.selection.$to)) return false;
+        const tr = replaceCells(view.state, new Slice(Fragment.from(schema.text(text)), 0, 0));
+        if (tr) view.dispatch(tr.scrollIntoView());
+        return Boolean(tr);
+      },
+      handleDrop(view, event, slice, moved) {
+        const { state } = view;
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+        const target = at && state.doc.resolve(at.pos);
+        if (!target || target.depth < 3 || target.node(-2).type !== schema.nodes.table)
+          return false;
+        if (moved && replaceCells(state)) return true;
+        const tr = moved ? state.tr.deleteSelection() : state.tr;
+        view.dispatch(tr.insert(tr.mapping.map(at.pos), inline(slice.content)));
+        return true;
+      },
+      handlePaste(view, event, slice) {
+        const cells = replaceCells(view.state, slice);
+        if (cells) {
+          view.dispatch(cells.scrollIntoView());
+          return true;
+        }
         const text = event.clipboardData?.getData("text/plain");
         if (
           !text?.includes("|") ||
           !text.includes("\n") ||
-          view.state.selection.$from.parent.type.spec.code ||
-          inCell(view.state)
+          view.state.selection.$from.parent.type.spec.code
         )
           return false;
         const doc = markdownParser.parse(text);
@@ -268,6 +299,7 @@ export function MarkdownInput(props: Props) {
         return DecorationSet.create(state.doc, players);
       },
       dispatchTransaction(this: EditorView, tr) {
+        if (tr.getMeta("uiEvent") === "cut") tr = replaceCells(this.state) ?? tr;
         this.updateState(this.state.apply(tr));
         track(this.state);
         if (tr.docChanged) {
@@ -318,11 +350,10 @@ export function MarkdownInput(props: Props) {
     props["aria-errormessage"],
   ]);
 
-  const safeUrl = url?.trim().replace(/\s/g, "%20");
-  const valid = !!safeUrl && /^(?:https?:\/\/|mailto:|tel:|\/|#|\.\.?\/)/i.test(safeUrl);
+  const safeUrl = webAddress(url);
   function applyLink() {
     const editor = view.current;
-    if (!editor || !valid || !safeUrl || props.disabled) return;
+    if (!editor || !safeUrl || props.disabled) return;
     const { from, to } = editor.state.selection;
     const tr = closeHistory(editor.state.tr);
     if (from === to) tr.insertText(safeUrl, from);
@@ -403,7 +434,7 @@ export function MarkdownInput(props: Props) {
               }
             }}
           />
-          <Button type="button" size="sm" disabled={!valid || props.disabled} onClick={applyLink}>
+          <Button type="button" size="sm" disabled={!safeUrl || props.disabled} onClick={applyLink}>
             {t("Apply")}
           </Button>
           <Button

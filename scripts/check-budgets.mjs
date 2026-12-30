@@ -11,7 +11,7 @@ function measure(name, files, limit) {
 for (const [pkg, js, css] of [
   ["analytics", 17500, 23000],
   ["crm", 26000, 23000],
-  ["cms", 82000, 23000],
+  ["cms", 84000, 23000],
   ["ui", 29500, 19000],
 ]) {
   const dir = "packages/" + pkg + "/dist/" + (pkg === "ui" ? "" : "admin/");

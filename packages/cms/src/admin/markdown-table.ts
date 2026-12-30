@@ -6,8 +6,8 @@ import {
   defaultMarkdownSerializer,
   schema as basic,
 } from "prosemirror-markdown";
-import { Schema, type NodeSpec } from "prosemirror-model";
-import { TextSelection, type Command } from "prosemirror-state";
+import { Schema, type Node, type NodeSpec } from "prosemirror-model";
+import { TextSelection, type Command, type Transaction } from "prosemirror-state";
 
 type Align = "left" | "center" | "right";
 export function alignment(value: string | null): Align | null {
@@ -18,7 +18,7 @@ function cell(tag: "th" | "td"): NodeSpec {
   return {
     content: "(text | image)*",
     isolating: true,
-    attrs: { align: { default: null } },
+    attrs: { align: { default: null }, uncopied: { default: false } },
     parseDOM: [{ tag, getAttrs: (el) => ({ align: alignment(el.style.textAlign) }) }],
     toDOM: (node) => [
       tag,
@@ -77,9 +77,46 @@ export const markdownParser = new MarkdownParser(schema, createMarkdownParser(),
   },
 });
 
-export const markdownSerializer = new MarkdownSerializer(
+function emphasised(node: Node | null) {
+  return node?.isText && node.marks.some(({ type: { name } }) => name === "strong" || name === "em")
+    ? node.text!
+    : "";
+}
+
+const encoded = (text: string) => (text ? "&#" + text.codePointAt(0) + ";" : "");
+
+export const markdownSerializer: MarkdownSerializer = new MarkdownSerializer(
   {
     ...defaultMarkdownSerializer.nodes,
+    text(state, node, parent, index) {
+      const plain = !node.marks.length;
+      const previous = index ? parent.child(index - 1) : null;
+      const before = plain ? emphasised(previous) : "";
+      const after = plain ? emphasised(parent.maybeChild(index + 1)) : "";
+      let text = node.text!;
+      if (
+        plain &&
+        (previous
+          ? previous.type === schema.nodes.hard_break
+          : parent.type !== schema.nodes.heading)
+      ) {
+        text = text.trimStart();
+        const start = /^(\d{1,9}(?=[.)](?:\s|$))|(?=[-+=#>|:]))(.)/.exec(text);
+        if (start && (previous || start[2] !== "|")) {
+          state.text(start[1] + "\\" + start[2], false);
+          text = text.slice(start[0].length);
+        }
+      }
+      const first = /[\p{P}\p{S}]$/u.test(before) ? (/^[\p{L}\p{N}]/u.exec(text)?.[0] ?? "") : "";
+      text = text.slice(first.length);
+      const last = /^[\p{P}\p{S}]/u.test(after) ? (/[\p{L}\p{N}]$/u.exec(text)?.[0] ?? "") : "";
+      state.text(encoded(first), false);
+      state.text(
+        text.slice(0, text.length - last.length),
+        !("inAutolink" in state && state.inAutolink),
+      );
+      state.text(encoded(last), false);
+    },
     table(state, table) {
       const delimiters: Record<Align, string> = { left: ":---", center: ":---:", right: "---:" };
       let width = 0;
@@ -89,7 +126,7 @@ export const markdownSerializer = new MarkdownSerializer(
         const dividers: string[] = [];
         row.forEach((cell) => {
           const paragraph = schema.nodes.paragraph.create(null, cell.content);
-          const inline = defaultMarkdownSerializer.serialize(
+          const inline: string = markdownSerializer.serialize(
             schema.nodes.doc.create(null, paragraph),
           );
           cells.push(inline.replace(/\|/g, "\\|"));
@@ -107,6 +144,7 @@ export const markdownSerializer = new MarkdownSerializer(
     },
   },
   defaultMarkdownSerializer.marks,
+  { escapeExtraCharacters: /&(?=#?\w+;)|#(?=#*$)/g },
 );
 
 export const insertTable: Command = (state, dispatch) => {
@@ -196,10 +234,31 @@ export const tableActions = [
 ] as const;
 export type TableAction = (typeof tableActions)[number];
 
+export function replaceTable(
+  tr: Transaction,
+  start: number,
+  rows: Node[][],
+  row: number,
+  column: number,
+  offset = 0,
+) {
+  const { table, table_row } = schema.nodes;
+  const grid = table.create(
+    null,
+    rows.map((cells) => table_row.create(null, cells)),
+  );
+  tr.replaceWith(start, start + tr.doc.nodeAt(start)!.nodeSize, grid);
+  let position = start + 3 + offset;
+  for (const cells of rows.slice(0, row))
+    position += cells.reduce((size, cell) => size + cell.nodeSize, 2);
+  for (const cell of rows[row]!.slice(0, column)) position += cell.nodeSize;
+  return tr.setSelection(TextSelection.create(tr.doc, position));
+}
+
 export function editTable(action: TableAction): Command {
   return (state, dispatch) => {
     const { $from } = state.selection;
-    const { table, table_row, table_cell } = schema.nodes;
+    const { table, table_cell } = schema.nodes;
     if ($from.depth < 3 || $from.node(-2).type !== table) return false;
     const grid = $from.node(-2);
     const start = $from.before(-2);
@@ -232,19 +291,7 @@ export function editTable(action: TableAction): Command {
         });
         row = Math.min(row, next.length - 1);
         column = Math.min(column, next[0]!.length - 1);
-        tr.replaceWith(
-          start,
-          start + grid.nodeSize,
-          table.create(
-            null,
-            next.map((cells) => table_row.create(null, cells)),
-          ),
-        );
-        let position = start + 3;
-        for (const cells of next.slice(0, row))
-          position += cells.reduce((size, cell) => size + cell.nodeSize, 2);
-        for (const cell of next[row]!.slice(0, column)) position += cell.nodeSize;
-        tr.setSelection(TextSelection.create(tr.doc, position));
+        replaceTable(tr, start, next, row, column);
       }
       dispatch(tr.scrollIntoView());
     }

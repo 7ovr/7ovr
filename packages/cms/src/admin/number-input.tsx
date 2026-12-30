@@ -24,6 +24,11 @@ export function NumberInput({
   const editing = typed && Object.is(typed.value, value);
   const text = editing ? typed.text : numberText(value, uiLanguage);
   const wrong = typeof value === "string";
+  function change(text: string) {
+    const next = parseNumber(text, uiLanguage) ?? (text.trim() ? text : undefined);
+    setTyped({ text, value: next });
+    onChange(next);
+  }
   return (
     <>
       <Input
@@ -35,11 +40,12 @@ export function NumberInput({
         aria-describedby={described ? id + "-help" : undefined}
         aria-errormessage={invalid ? id + "-error" : wrong ? id + "-number" : undefined}
         value={text}
-        onChange={(event) => {
-          const text = event.target.value;
-          const next = parseNumber(text, uiLanguage) ?? (text.trim() ? text : undefined);
-          setTyped({ text, value: next });
-          onChange(next);
+        onChange={(event) => change(event.target.value)}
+        onPaste={(event) => {
+          const pasted = event.clipboardData.getData("text").trim();
+          if (!/[\t\r\n]/.test(pasted)) return;
+          event.preventDefault();
+          change(pasted.split(/\s*[\t\r\n]\s*/).join(" / "));
         }}
         onBlur={() => {
           if (!wrong) setTyped(null);

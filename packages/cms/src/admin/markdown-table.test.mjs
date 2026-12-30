@@ -7,7 +7,8 @@ import {
   markdownSerializer,
   schema,
 } from "../../dist/admin/markdown-table.js";
-import { squareRows } from "../../dist/admin/pasted-table.js";
+import { Fragment, Slice } from "prosemirror-model";
+import { replaceCells, squareRows, webAddress } from "../../dist/admin/pasted-table.js";
 
 test("pipe tables preserve alignment, inline formatting, escaped pipes and surrounding blocks", () => {
   const source = [
@@ -105,4 +106,118 @@ test("a table with a short heading row keeps every cell after saving", () => {
   ]);
   const saved = markdownParser.parse(markdownSerializer.serialize(doc.create(null, grid)));
   assert.equal(saved.firstChild.lastChild.lastChild.textContent, "120");
+});
+
+test("a pasted address is kept only when it works on a website", () => {
+  assert.equal(webAddress(" https://example.com/a b "), "https://example.com/a%20b");
+  assert.equal(webAddress("tel:+48 600 100 200"), "tel:+48%20600%20100%20200");
+  for (const value of ["/offer", "#prices", "mailto:a@example.com"])
+    assert.equal(webAddress(value), value);
+  for (const value of [null, "", "file:///C:/price.doc", "C:\\price.doc", "javascript:alert(1)"])
+    assert.equal(webAddress(value), undefined);
+});
+
+test("bold and italic text next to a letter or a sign never shows asterisks", () => {
+  const { doc, paragraph } = schema.nodes;
+  const { strong, em } = schema.marks;
+  for (const [before, marked, after] of [
+    ["", "Cena:", "120 zł"],
+    ["cena", ":", " 120"],
+    ["tel", "(24h)", "żółty"],
+    ["a", "b", "c"],
+    ["x ", "Uwaga:", " tekst"],
+    ["a", "!", ""],
+  ])
+    for (const marks of [[strong.create()], [em.create()], [em.create(), strong.create()]]) {
+      const source = doc.create(
+        null,
+        paragraph.create(null, [
+          ...(before ? [schema.text(before)] : []),
+          schema.text(marked, marks),
+          ...(after ? [schema.text(after)] : []),
+        ]),
+      );
+      const markdown = markdownSerializer.serialize(source);
+      assert.ok(markdownParser.parse(markdown).eq(source), markdown);
+    }
+});
+
+test("typed lines keep their numbers and signs after saving", () => {
+  const { doc, paragraph, heading, hard_break } = schema.nodes;
+  const lines = [
+    "2) Returns",
+    "7) Delivery",
+    "120.",
+    "1. First",
+    "+",
+    "- dash",
+    "a &copy; b",
+    "= 5",
+  ];
+  const paragraphs = lines.map((line) => paragraph.create(null, schema.text(line)));
+  const broken = paragraph.create(
+    null,
+    lines.flatMap((line, index) => [...(index ? [hard_break.create()] : []), schema.text(line)]),
+  );
+  const source = doc.create(null, [
+    heading.create({ level: 2 }, schema.text("1. Guide to C #")),
+    ...paragraphs,
+    broken,
+  ]);
+  const markdown = markdownSerializer.serialize(source);
+  assert.ok(markdownParser.parse(markdown).eq(source), markdown);
+});
+
+test("pasting, typing and clearing across table cells keep the other values in place", () => {
+  const doc = markdownParser.parse("| M | P |\n| --- | --- |\n| A1 | 120 |\n| B2 | 225 |");
+  const find = (text) => {
+    let position;
+    doc.descendants((node, pos) => {
+      if (node.isText && node.text === text) position = pos;
+    });
+    return position;
+  };
+  const select = (from, to) =>
+    EditorState.create({ doc, selection: TextSelection.create(doc, from, to) });
+  const rows = (tr) =>
+    tr.doc.firstChild.children.map((row) => row.children.map((cell) => cell.textContent));
+  const slice = (markdown) => new Slice(markdownParser.parse(markdown).content, 0, 0);
+  const pair = slice("| X | 555 |\n| --- | --- |\n| Y | 888 |");
+  assert.deepEqual(rows(replaceCells(select(find("A1"), find("225") + 3), pair)), [
+    ["M", "P"],
+    ["X", "555"],
+    ["Y", "888"],
+  ]);
+  assert.deepEqual(rows(replaceCells(select(find("B2")), pair)), [
+    ["M", "P"],
+    ["A1", "120"],
+    ["X", "555"],
+    ["Y", "888"],
+  ]);
+  assert.deepEqual(rows(replaceCells(select(find("120"), find("B2") + 1))), [
+    ["M", "P"],
+    ["A1", ""],
+    ["2", "225"],
+  ]);
+  assert.deepEqual(rows(replaceCells(select(find("A1") + 2), slice("one\n\ntwo"))), [
+    ["M", "P"],
+    ["A1one two", "120"],
+    ["B2", "225"],
+  ]);
+  const { table, table_row, table_cell } = schema.nodes;
+  const part = table.create(null, [
+    table_row.create(null, [
+      table_cell.create({ uncopied: true }),
+      table_cell.create(null, schema.text("9")),
+    ]),
+  ]);
+  assert.deepEqual(rows(replaceCells(select(find("A1")), new Slice(Fragment.from(part), 0, 0))), [
+    ["M", "P"],
+    ["A1", "9"],
+    ["B2", "225"],
+  ]);
+  assert.equal(replaceCells(select(find("A1"))), null);
+  const cleared = replaceCells(select(find("A1") + 1, find("120") + 1), slice("x"));
+  assert.equal(cleared.selection.$from.parent.textContent, "Ax");
+  assert.equal(cleared.selection.$from.parentOffset, 2);
 });
