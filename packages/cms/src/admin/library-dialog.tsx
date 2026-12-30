@@ -1,3 +1,4 @@
+import { DeleteImage } from "@/admin/delete-image";
 import { ImageInfo, ImageUsage, type ImageGuide } from "@/admin/image-info";
 import {
   Select,
@@ -37,6 +38,7 @@ type Props = { disabled?: boolean } & (
       guide?: ImageGuide | undefined;
       size: "sm" | "default";
       choose: (id: string) => void;
+      deleted: (id: string) => void;
     }
   | { view: "trash"; locale: string; collection?: string; refresh: () => Promise<unknown> }
 );
@@ -128,6 +130,12 @@ export function LibraryDialog(props: Props) {
     } finally {
       setRestoring(false);
     }
+  }
+  function gone(id: string) {
+    if (props.view !== "images") return;
+    if (page && result?.items.length === 1) setPage(page - 1);
+    else setAttempt((n) => n + 1);
+    props.deleted(id);
   }
   const title = t(images ? "Image library" : "Trash");
   let content: ReactNode;
@@ -264,7 +272,10 @@ export function LibraryDialog(props: Props) {
                 <span className="text-xs text-warning">{t("Duplicate image")}</span>
               )}
             </Button>
-            <ImageUsage filename={item.filename} id={item.id} />
+            <div className="flex items-start gap-1">
+              <ImageUsage filename={item.filename} id={item.id} />
+              <DeleteImage id={item.id} filename={item.filename} onDeleted={() => gone(item.id)} />
+            </div>
           </div>
         ))}
       </div>
