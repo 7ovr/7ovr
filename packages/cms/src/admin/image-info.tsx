@@ -24,7 +24,7 @@ export function ImageInfo({
   const mismatch = guide?.aspectRatio && Math.abs(width / height / guide.aspectRatio - 1) > 0.02;
   const format = new Intl.NumberFormat(uiLanguage, { maximumFractionDigits: 1 });
   return (
-    <span className="grid gap-1 text-xs whitespace-normal text-muted-foreground">
+    <span className="grid w-full gap-1 text-xs whitespace-normal text-muted-foreground">
       <span>
         {width} × {height}
         {bytes !== undefined && " · " + format.format(bytes / 1024) + " KiB"}

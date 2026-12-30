@@ -338,7 +338,14 @@ async function removeUnused(
   return Boolean(result.rowCount);
 }
 
-export class ImageInUse extends Error {}
+export class ImageInUse extends Error {
+  constructor(
+    message: string,
+    readonly busy: boolean,
+  ) {
+    super(message);
+  }
+}
 
 export async function deleteImage(
   pool: Pool,
@@ -367,6 +374,7 @@ export async function deleteImage(
         : image.managed
           ? "This image is being used right now. Try again in a moment."
           : "This image is kept in older storage. Ask your site developer to remove it.",
+    !image.used && !image.kept && image.managed,
   );
 }
 

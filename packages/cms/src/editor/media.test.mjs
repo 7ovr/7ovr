@@ -428,3 +428,18 @@ test(
     assert.equal(rowCount, 0);
   },
 );
+
+test("a delete that meets a locked image can be retried", { skip: !database }, async (t) => {
+  const { pool, storage, add } = await setup(t);
+  const id = await add(0);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT id FROM cms_media WHERE id=$1 FOR SHARE", [id]);
+    await assert.rejects(deleteImage(pool, storage, id), { busy: true });
+    await client.query("ROLLBACK");
+  } finally {
+    client.release();
+  }
+  await deleteImage(pool, storage, id);
+});

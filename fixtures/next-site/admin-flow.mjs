@@ -663,6 +663,11 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await library.getByText("replacement.png", { exact: true }).waitFor();
     assert.equal(await library.getByText("cover.png", { exact: true }).count(), 0);
     assert.equal((await context.request.get(firstUpload)).status(), 404);
+    assert.equal(
+      await library.evaluate((dialog) => dialog.contains(document.activeElement)),
+      true,
+      "Focus leaves the image library after a delete",
+    );
     if (process.env.CMS_SCREENSHOTS)
       await page.screenshot({ path: process.env.CMS_SCREENSHOTS + "/library.png" });
     await page.keyboard.press("Escape");

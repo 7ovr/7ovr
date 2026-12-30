@@ -251,6 +251,13 @@ function ImageField({
 }: ImageFieldProps) {
   const { t } = useAdminLanguage();
   const picker = useRef<HTMLInputElement>(null);
+  const uploadButton = useRef<HTMLButtonElement>(null);
+  const filled = useRef(Boolean(image));
+  useEffect(() => {
+    if (filled.current && !image && document.activeElement === document.body)
+      uploadButton.current?.focus();
+    filled.current = Boolean(image);
+  }, [image]);
   const altId = fieldId(name) + "-alt";
   const library = (
     <LibraryDialog
@@ -347,7 +354,12 @@ function ImageField({
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2 max-md:[&>button]:grow">
-          <Button disabled={uploading} onClick={() => picker.current?.click()} className="w-fit">
+          <Button
+            ref={uploadButton}
+            disabled={uploading}
+            onClick={() => picker.current?.click()}
+            className="w-fit"
+          >
             {uploading ? <Spinner /> : <ImageIcon className="size-5" />}
             <span>{uploading ? t("Uploading…") : t("Upload image")}</span>
           </Button>

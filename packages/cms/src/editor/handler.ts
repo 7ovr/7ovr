@@ -368,7 +368,8 @@ export function createAdminHandler(
           { error: "Another editor changed this draft. Reload before saving again." },
           409,
         );
-      if (error instanceof ImageInUse) return json({ error: error.message }, 409);
+      if (error instanceof ImageInUse)
+        return json({ error: error.message }, error.busy ? 423 : 409);
       if (error instanceof OrderConflict)
         return json({ error: "Another editor changed the order. Try again." }, 409);
       if (error instanceof z.ZodError || error instanceof SyntaxError)
