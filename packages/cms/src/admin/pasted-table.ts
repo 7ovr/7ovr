@@ -344,9 +344,10 @@ export function replaceCells(state: EditorState, pasted?: Slice) {
       0,
       ...Array.from({ length: count }, () => [schema.nodes.table_cell.create()]),
     );
-  if (!single && !fits(rows, head, row, column))
+  const wide = column > 0 && column + head.child(0).childCount > rows[0]!.length;
+  if (!single && !wide && !fits(rows, head, row, column))
     insertRows(Math.max(0, head.childCount - (last - row + 1)));
-  if (!fits(rows, head, row, column)) {
+  if (wide || !fits(rows, head, row, column)) {
     insertRows(head.childCount);
     row = last + 1;
     column = 0;
@@ -374,8 +375,7 @@ function pasteBack(state: EditorState, slice: Slice) {
   const cut = tableEditing.getState(state);
   if (!cut?.after.doc.eq(state.doc) || !cut.after.selection.eq(state.selection)) return null;
   const { doc, selection } = cut.before;
-  const text = textOf(selection.content().content);
-  if (!text || text !== textOf(slice.content)) return null;
+  if (textOf(selection.content().content) !== textOf(slice.content)) return null;
   const tr = state.tr.replaceWith(0, state.doc.content.size, doc.content);
   return tr.setSelection(TextSelection.create(tr.doc, selection.to));
 }

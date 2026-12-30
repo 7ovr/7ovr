@@ -201,6 +201,13 @@ test("pasting, typing and clearing across table cells keep the other values in p
     ["Y", "888"],
     ["B2", "225"],
   ]);
+  assert.deepEqual(rows(replaceCells(select(find("120"), find("120") + 3), pair)), [
+    ["M", "P"],
+    ["A1", ""],
+    ["X", "555"],
+    ["Y", "888"],
+    ["B2", "225"],
+  ]);
   assert.deepEqual(rows(replaceCells(select(find("120"), find("B2") + 1))), [
     ["M", "P"],
     ["A1", ""],
