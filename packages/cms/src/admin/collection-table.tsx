@@ -246,7 +246,7 @@ export function CollectionTable({
     collection.onReorder(ids, collection.order);
   }
   const order = collection?.order.join("/");
-  useEffect(() => setAnnouncement(""), [data.map(({ id }) => id).join("/")]);
+  useEffect(() => setAnnouncement(""), [busy, data.map(({ id }) => id).join("/")]);
   useEffect(() => {
     const last = moved.current;
     if (busy || !last || !collection) return;
