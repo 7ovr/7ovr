@@ -333,9 +333,9 @@ function ScopeEditor(props: ScopeEditorProps) {
   const [unpublishing, setUnpublishing] = useState(false);
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState("");
-  const [said, setSaid] = useState<Parameters<typeof t>>([""]);
-  const notice = said[0] && t(...said);
-  const setNotice = (...text: Parameters<typeof t>) => setSaid(text);
+  const [said, setSaid] = useState<[string, Record<string, string | number>?]>([""]);
+  const notice = said[0] && t(said[0], { language, ...said[1] });
+  const setNotice = (...text: typeof said) => setSaid(text);
   const [conflict, setConflict] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
   const running = useRef(false);
@@ -715,7 +715,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         value?.local ? { ...value, local: { ...value.local, revision } } : value,
       );
       setSaved((value) => value + 1);
-      setNotice("Published in {{language}}", { language });
+      setNotice("Published in {{language}}");
       await props.refresh();
     });
   }
@@ -867,7 +867,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       setBaseline((current) => ({ ...current, local: { ...current.local!, revision } }));
       setDrafts((current) => current && { ...current, local: { ...current.local!, revision } });
       setSaved((value) => value + 1);
-      setNotice("Unpublished in {{language}}", { language });
+      setNotice("Unpublished in {{language}}");
       await props.refresh();
     });
   }

@@ -9,6 +9,8 @@ test("numbers accept the separators people type and never drop a decimal comma",
     ["12.5", "pl", 12.5],
     ["1 200,50", "pl", 1200.5],
     ["1\u00a0200,50", "pl", 1200.5],
+    [" 1\u202f200\u00a0500,5 ", "pl", 1200500.5],
+    ["-1 200", "en", -1200],
     ["1.200,50", "pl", 1200.5],
     ["1,200.50", "en", 1200.5],
     ["1,200", "en", 1200],
@@ -19,7 +21,21 @@ test("numbers accept the separators people type and never drop a decimal comma",
     [",5", "pl", 0.5],
   ])
     assert.equal(parseNumber(text, language), expected, text + " in " + language);
-  for (const text of ["", "abc", "12 zł", "1,2,3", "1.2.3", "-", ",", "9".repeat(400)])
+  for (const text of [
+    "",
+    "abc",
+    "12 zł",
+    "1,2,3",
+    "1.2.3",
+    "12 50",
+    "12\t500",
+    "1234 567",
+    "1 2",
+    "5 ,5",
+    "-",
+    ",",
+    "9".repeat(400),
+  ])
     assert.equal(parseNumber(text, "pl"), undefined, text);
 });
 

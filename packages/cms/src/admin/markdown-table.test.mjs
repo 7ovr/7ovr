@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { EditorState, TextSelection } from "prosemirror-state";
-import { editTable, markdownParser, markdownSerializer } from "../../dist/admin/markdown-table.js";
+import {
+  editTable,
+  markdownParser,
+  markdownSerializer,
+  schema,
+} from "../../dist/admin/markdown-table.js";
+import { squareRows } from "../../dist/admin/pasted-table.js";
 
 test("pipe tables preserve alignment, inline formatting, escaped pipes and surrounding blocks", () => {
   const source = [
@@ -61,4 +67,42 @@ test("table rows and columns can be added and removed around the cursor", () => 
   assert.equal(editTable("removeColumn")(narrow), false);
   assert.equal(editTable("removeRow")(at(start, "A")), false);
   assert.equal(text(run(at(start, "4"), "removeTable")), "");
+});
+
+test("pasted tables with merged cells become a full grid without losing a value", () => {
+  const cell = (value, columns = 1, rows = 1) => ({ value, columns, rows });
+  assert.deepEqual(squareRows([[cell("Prices", 2)], [cell("A"), cell("120")]]), [
+    ["Prices", undefined],
+    ["A", "120"],
+  ]);
+  assert.deepEqual(
+    squareRows([
+      [cell("Material"), cell("Size"), cell("Price")],
+      [cell("PLA", 1, 2), cell("S"), cell("10")],
+      [cell("L"), cell("20")],
+      [],
+    ]),
+    [
+      ["Material", "Size", "Price"],
+      ["PLA", "S", "10"],
+      [undefined, "L", "20"],
+    ],
+  );
+  assert.deepEqual(squareRows([[cell("Title", 1000)], [cell("A")]]), [["Title"], ["A"]]);
+  assert.deepEqual(squareRows([]), []);
+});
+
+test("a table with a short heading row keeps every cell after saving", () => {
+  const { doc, table, table_row, table_header, table_cell } = schema.nodes;
+  const cells = (type, ...texts) =>
+    table_row.create(
+      null,
+      texts.map((text) => type.create(null, schema.text(text))),
+    );
+  const grid = table.create(null, [
+    cells(table_header, "Prices"),
+    cells(table_cell, "Model A", "120"),
+  ]);
+  const saved = markdownParser.parse(markdownSerializer.serialize(doc.create(null, grid)));
+  assert.equal(saved.firstChild.lastChild.lastChild.textContent, "120");
 });

@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@7ovr/ui/button";
 import { EmptyState } from "@7ovr/ui/empty-state";
 import { SearchInput } from "@7ovr/ui/search-input";
@@ -33,7 +33,14 @@ export function PathsTable({
   const t = useCopy();
   const { lang } = useAdminUI();
   const [query, setQuery] = useState(view.filter ?? "");
-  useEffect(() => setQuery(view.filter ?? ""), [view.filter]);
+  const submitted = useRef<string>(undefined);
+  useEffect(() => {
+    const filter = view.filter ?? "";
+    if (submitted.current !== filter) setQuery(filter);
+  }, [view.filter]);
+  useEffect(() => {
+    if (!busy) submitted.current = undefined;
+  }, [busy]);
   const prior = data.comparison?.status === "available" ? data.comparison : undefined;
   const incomplete = !!(
     data.gaps.length ||
@@ -49,6 +56,7 @@ export function PathsTable({
   }
   function clearFilter() {
     setQuery("");
+    submitted.current = "";
     onChange({ ...view, filter: undefined, page: 1 });
   }
   return (
@@ -66,6 +74,7 @@ export function PathsTable({
         className="flex flex-wrap items-center gap-2 border-b p-3 [&>button]:bg-clip-border max-lg:[&>*]:h-12 pointer-coarse:[&>*]:h-12"
         onSubmit={(event) => {
           event.preventDefault();
+          submitted.current = query.trim();
           onChange({ ...view, filter: query.trim() || undefined, page: 1 });
         }}
       >

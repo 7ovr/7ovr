@@ -30,6 +30,7 @@ import {
   tableActions,
   type TableAction,
 } from "@/admin/markdown-table";
+import { inline, pasteParser } from "@/admin/pasted-table";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { EditorState, type Command } from "prosemirror-state";
 import { liftTarget } from "prosemirror-transform";
@@ -49,6 +50,10 @@ function inList(state: EditorState) {
   for (let depth = pos.depth; depth > 0; depth--)
     if (pos.node(depth).type === bullet_list) return true;
   return false;
+}
+
+function inCell({ selection: { $from, $to } }: EditorState) {
+  return $from.sameParent($to) && $from.depth > 2 && $from.node(-2).type === schema.nodes.table;
 }
 
 function selectedQuote({ selection: { $from, $to } }: EditorState) {
@@ -208,12 +213,16 @@ export function MarkdownInput(props: Props) {
     source.current = initial.value;
     const editor = new EditorView(host.current!, {
       state: editorState(initial.value, openLink),
+      clipboardParser: pasteParser,
+      transformPasted: (slice, view) =>
+        inCell(view.state) ? new Slice(inline(slice.content), 0, 0) : slice,
       handlePaste(view, event) {
         const text = event.clipboardData?.getData("text/plain");
         if (
           !text?.includes("|") ||
           !text.includes("\n") ||
-          view.state.selection.$from.parent.type.spec.code
+          view.state.selection.$from.parent.type.spec.code ||
+          inCell(view.state)
         )
           return false;
         const doc = markdownParser.parse(text);
@@ -309,7 +318,7 @@ export function MarkdownInput(props: Props) {
     props["aria-errormessage"],
   ]);
 
-  const safeUrl = url?.trim();
+  const safeUrl = url?.trim().replace(/\s/g, "%20");
   const valid = !!safeUrl && /^(?:https?:\/\/|mailto:|tel:|\/|#|\.\.?\/)/i.test(safeUrl);
   function applyLink() {
     const editor = view.current;

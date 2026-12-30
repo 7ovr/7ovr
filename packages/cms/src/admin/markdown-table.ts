@@ -10,7 +10,7 @@ import { Schema, type NodeSpec } from "prosemirror-model";
 import { TextSelection, type Command } from "prosemirror-state";
 
 type Align = "left" | "center" | "right";
-function alignment(value: string | null): Align | null {
+export function alignment(value: string | null): Align | null {
   return value === "left" || value === "center" || value === "right" ? value : null;
 }
 
@@ -82,6 +82,8 @@ export const markdownSerializer = new MarkdownSerializer(
     ...defaultMarkdownSerializer.nodes,
     table(state, table) {
       const delimiters: Record<Align, string> = { left: ":---", center: ":---:", right: "---:" };
+      let width = 0;
+      table.forEach((row) => (width = Math.max(width, row.childCount)));
       table.forEach((row, _, index) => {
         const cells: string[] = [];
         const dividers: string[] = [];
@@ -94,6 +96,10 @@ export const markdownSerializer = new MarkdownSerializer(
           const align = alignment(cell.attrs.align);
           dividers.push(align ? delimiters[align] : "---");
         });
+        while (cells.length < width) {
+          cells.push("");
+          dividers.push("---");
+        }
         state.write("| " + cells.join(" | ") + " |\n");
         if (index === 0) state.write("| " + dividers.join(" | ") + " |\n");
       });

@@ -87,7 +87,7 @@ function RowActions({
   );
 }
 
-function EmptyInbox({ page, reset }: { page: Page; reset: () => void }) {
+function EmptyInbox({ page, busy, reset }: { page: Page; busy: boolean; reset: () => void }) {
   const t = useCopy();
   const filtered = Boolean(
     page.status === "flagged" ||
@@ -146,7 +146,7 @@ function EmptyInbox({ page, reset }: { page: Page; reset: () => void }) {
       tone={unread && !filtered ? "success" : "neutral"}
     >
       {(filtered || page.status !== defaultStatus(page.folder)) && (
-        <Button variant="secondary" onClick={reset}>
+        <Button variant="secondary" disabled={busy} onClick={reset}>
           {filtered || page.contact ? (
             <FunnelXIcon data-icon="inline-start" />
           ) : (
@@ -208,6 +208,7 @@ export function InboxTable({
     : page.sort.direction === "asc"
       ? ChevronUpIcon
       : ChevronDownIcon;
+  const [resets, setResets] = useState(0);
   const [pendingSearch, setPendingSearch] = useState<string>();
   const current = pendingSearch === undefined ? page : { ...page, search: pendingSearch };
   function sortBy(column: Sort["column"], descending: boolean) {
@@ -232,7 +233,7 @@ export function InboxTable({
           <>
             {notice}
             <InboxSearch
-              key={page.contact?.id ?? page.folder}
+              key={(page.contact?.id ?? page.folder) + resets}
               label={
                 directory
                   ? t("Search contacts", "Szukaj kontaktów")
@@ -471,15 +472,17 @@ export function InboxTable({
               <EmptyTableRow columns={directory ? 4 : 5}>
                 <EmptyInbox
                   page={page}
-                  reset={() =>
+                  busy={busy}
+                  reset={() => {
+                    setResets(resets + 1);
                     go({
                       ...page,
                       status: defaultStatus(page.folder),
                       form: "",
                       search: "",
                       ...firstPage,
-                    })
-                  }
+                    });
+                  }}
                 />
               </EmptyTableRow>
             )}

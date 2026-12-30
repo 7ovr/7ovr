@@ -249,7 +249,15 @@ export function CollectionTable({
   const order = collection?.order.join("/");
   useEffect(
     () => setAnnouncement(""),
-    [busy, locale, search, list.sort, list.translation, data.map(({ id }) => id).join("/")],
+    [
+      busy,
+      uiLanguage,
+      locale,
+      search,
+      list.sort,
+      list.translation,
+      data.map(({ id }) => id).join("/"),
+    ],
   );
   useEffect(() => {
     const last = moved.current;

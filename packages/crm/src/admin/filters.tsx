@@ -32,6 +32,15 @@ export function InboxSearch({
     }
   }, [query]);
   useEffect(() => {
+    function onPop() {
+      attempted.current = query;
+      newer.current = false;
+      setDraft(query);
+    }
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [query]);
+  useEffect(() => {
     const next = draft.trim();
     if (!busy && next === query) newer.current = false;
     if (busy || next === query || next === attempted.current) return;
