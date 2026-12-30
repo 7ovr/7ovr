@@ -1,3 +1,4 @@
+import { closeHistory } from "prosemirror-history";
 import {
   DOMParser,
   Fragment,
@@ -6,7 +7,13 @@ import {
   type ResolvedPos,
   type Schema,
 } from "prosemirror-model";
-import { Plugin, TextSelection, type EditorState, type Transaction } from "prosemirror-state";
+import {
+  Plugin,
+  Selection,
+  TextSelection,
+  type EditorState,
+  type Transaction,
+} from "prosemirror-state";
 import { alignment, replaceTable, schema } from "@/admin/markdown-table";
 
 interface Span<T> {
@@ -72,9 +79,6 @@ export const pasteParser: DOMParser = new DOMParser(schema as Schema, [
       );
       if (caption) source.unshift([{ value: caption, columns: 1, rows: 1 }]);
       const own = (dom as Element).closest("[data-pm-slice]");
-      if (own && source[1])
-        while (source[0]!.length < source[1].length)
-          source[0]!.unshift({ value: undefined, columns: 1, rows: 1 });
       return Fragment.fromArray(
         squareRows(source).map((cells, index) => {
           const heading = own ? cells.some((cell) => cell?.tagName === "TH") : index === 0;
@@ -115,179 +119,290 @@ export const pasteParser: DOMParser = new DOMParser(schema as Schema, [
   ),
 ]);
 
-function singleTable(slice: Slice | undefined) {
-  const filled = slice?.content.content.filter(
-    (node) => !node.isTextblock || inline(Fragment.from(node)).size,
-  );
-  const grid = filled?.length === 1 ? filled[0]! : null;
-  return grid?.type === schema.nodes.table && (grid.childCount > 1 || grid.child(0).childCount > 1)
-    ? grid
-    : null;
+interface Edge {
+  row: number;
+  column: number;
+  offset: number;
 }
+
+const isTable = (node?: Node | null) => node?.type === schema.nodes.table;
+const rowsOf = (grid: Node) => grid.children.map((row) => row.children.slice());
+const edgeOf = (position: ResolvedPos): Edge => ({
+  row: position.index(-2),
+  column: position.index(-1),
+  offset: position.parentOffset,
+});
+const tableFrom = (rows: Node[][]) =>
+  schema.nodes.table.create(
+    null,
+    rows.map((cells) => schema.nodes.table_row.create(null, cells)),
+  );
 
 function tableAround(position: ResolvedPos) {
-  return position.depth > 2 && position.node(-2).type === schema.nodes.table
-    ? position.before(-2)
-    : null;
+  return position.depth > 2 && isTable(position.node(-2)) ? position.before(-2) : null;
 }
 
-export function copiedCells({ selection: { $from, $to } }: EditorState) {
-  const start = tableAround($from);
-  if (start === null || start !== tableAround($to) || $from.sameParent($to)) return null;
-  const { table, table_row } = schema.nodes;
-  const first = $from.index(-2);
-  const last = $to.index(-2);
-  const rows = $from.node(-2).children.slice(first, last + 1);
-  const copied = rows.map((row, y) => {
-    const cells = row.children.map((cell, x) => {
-      const before = y === 0 && x < $from.index(-1);
-      const after = first + y === last && x > $to.index(-1);
-      const to = first + y === last && x === $to.index(-1) ? $to.parentOffset : undefined;
-      const from = y === 0 && x === $from.index(-1) ? $from.parentOffset : 0;
-      return before || after
-        ? cell.type.create({ uncopied: true })
-        : cell.type.create({ align: cell.attrs.align }, cell.content.cut(from, to));
-    });
-    return table_row.create(
-      null,
-      first === last ? cells.slice($from.index(-1), $to.index(-1) + 1) : cells,
-    );
+function textblocks(content: Fragment) {
+  const blocks: Node[] = [];
+  let tables = 0;
+  content.descendants((node) => {
+    if (node.isTextblock) blocks.push(node);
+    if (isTable(node)) tables++;
+    return !node.isTextblock;
   });
-  return new Slice(Fragment.from(table.create(null, copied)), 0, 0);
+  return { blocks, tables };
 }
 
-function trimmed(position: ResolvedPos, after: boolean, added = Fragment.empty) {
-  const row = position.index(-2);
-  const column = position.index(-1);
-  const rows = position.node(-2).children.map((line, y) =>
-    line.children.map((cell, x) => {
-      const order = (y - row || x - column) * (after ? 1 : -1);
-      if (order > 0) return cell;
-      if (order < 0) return cell.copy(Fragment.empty);
-      return cell.copy(
-        after
-          ? cell.content.cut(position.parentOffset)
-          : cell.content.cut(0, position.parentOffset).append(added),
-      );
+function selected({ doc, selection: { $from, $to } }: EditorState): [ResolvedPos, ResolvedPos] {
+  if ($from.sameParent($to) || (tableAround($from) === null && tableAround($to) === null))
+    return [$from, $to];
+  const untouched = (position: ResolvedPos, offset: number) =>
+    position.parentOffset === offset &&
+    (position.parent.content.size > 0 || tableAround(position) === null);
+  const start = untouched($from, $from.parent.content.size)
+    ? Selection.findFrom(doc.resolve($from.after()), 1, true)?.$from
+    : $from;
+  const end = untouched($to, 0)
+    ? Selection.findFrom(doc.resolve($to.before()), -1, true)?.$to
+    : $to;
+  return start && end && start.pos <= end.pos ? [start, end] : [$from, $from];
+}
+
+function split(grid: Node, from: Edge | null, to: Edge | null, copy: boolean) {
+  return grid.children.map((row, y) =>
+    row.children.map((cell, x) => {
+      const size = cell.content.size;
+      const before = from ? y - from.row || x - from.column : 1;
+      const after = to ? to.row - y || to.column - x : 1;
+      const inside = before >= 0 && after >= 0;
+      const start = before ? 0 : from!.offset;
+      const end = after ? size : to!.offset;
+      if (copy)
+        return cell.type.create(
+          { align: cell.attrs.align, uncopied: !inside },
+          inside ? cell.content.cut(start, end) : null,
+        );
+      return inside ? cell.copy(cell.content.cut(0, start).append(cell.content.cut(end))) : cell;
     }),
   );
-  return rows.filter(
-    (cells, y) =>
-      (after ? y >= row : y <= row) && (y !== row || cells.some((cell) => cell.childCount)),
+}
+
+function openDepth(slice: Slice, side: "firstChild" | "lastChild", limit: number) {
+  let depth = 0;
+  for (let node = slice.content[side]; node && depth < limit && !isTable(node); node = node[side])
+    depth++;
+  return depth;
+}
+
+function closeTables(slice: Slice) {
+  return textblocks(slice.content).blocks.length > 1
+    ? new Slice(
+        slice.content,
+        openDepth(slice, "firstChild", slice.openStart),
+        openDepth(slice, "lastChild", slice.openEnd),
+      )
+    : slice;
+}
+
+function withTable(content: Fragment, last: boolean, grid: Node): Fragment {
+  const index = last ? content.childCount - 1 : 0;
+  const node = content.child(index);
+  return content.replaceChild(
+    index,
+    isTable(node) ? grid : node.copy(withTable(node.content, last, grid)),
   );
 }
 
-function insertBelow(tr: Transaction, slice?: Slice) {
-  const end = tr.selection.$from.after(-2);
-  if (slice || !tr.doc.nodeAt(end)?.isTextblock) tr.insert(end, schema.nodes.paragraph.create());
-  tr.setSelection(TextSelection.create(tr.doc, end + 1));
-  return slice ? tr.replaceSelection(slice) : tr;
-}
-
-function replaceAcross(state: EditorState, slice?: Slice) {
-  const { $from, $to } = state.selection;
-  const { paragraph, table, table_row } = schema.nodes;
-  const tr = state.tr;
+export function copiedCells(state: EditorState) {
+  const [$from, $to] = selected(state);
   const first = tableAround($from);
   const last = tableAround($to);
-  if (last !== null) {
-    const rows = trimmed($to, true).map((cells) => table_row.create(null, cells));
-    tr.replaceWith(last, $to.after(-2), rows.length ? table.create(null, rows) : []);
+  const slice = state.doc.slice($from.pos, $to.pos);
+  if ($from.sameParent($to) || (first === null && last === null)) return slice;
+  const from = edgeOf($from);
+  const to = edgeOf($to);
+  if (first === last) {
+    const rows = split($from.node(-2), from, to, true).slice(from.row, to.row + 1);
+    if (!rows[1]) rows[0] = rows[0]!.filter((cell) => !cell.attrs.uncopied);
+    return new Slice(Fragment.from(tableFrom(rows)), 0, 0);
   }
-  if (first === null) {
-    tr.delete($from.pos, last!).setSelection(TextSelection.create(tr.doc, $from.pos));
-    return slice ? tr.replaceSelection(slice) : tr;
-  }
-  tr.delete($from.after(-2), last ?? $to.pos);
-  const only = slice?.content.childCount === 1 && slice.content.firstChild!;
-  const added = only && (only.isInline || only.isTextblock) ? inline(slice!.content) : null;
-  const rows = trimmed($from, false, added ?? undefined);
-  if (rows.length) {
-    const row = rows.length - 1;
-    const column = row === $from.index(-2) ? $from.index(-1) : rows[row]!.length - 1;
-    replaceTable(tr, first, rows, row, column, rows[row]![column]!.content.size);
-    if (added || (!slice && row === $from.index(-2))) return tr;
-    return insertBelow(tr, slice);
-  }
-  tr.replaceWith(first, $from.after(-2), paragraph.create());
-  tr.setSelection(TextSelection.create(tr.doc, first + 1));
-  return slice ? tr.replaceSelection(slice) : tr;
-}
-
-export function replaceCells(state: EditorState, slice?: Slice) {
-  const { $from, $to } = state.selection;
-  const { table_cell } = schema.nodes;
-  const start = tableAround($from);
-  if (start !== tableAround($to)) return replaceAcross(state, slice);
-  if (start === null) return null;
-  const single = $from.sameParent($to);
-  const pasted = singleTable(slice);
-  if (single && !slice) return null;
-  const mixed =
-    slice && !pasted && slice.content.childCount > 1
-      ? slice.content.content.some((node) => node.type === schema.nodes.table)
-      : false;
-  if (single && mixed) return insertBelow(state.tr.deleteSelection(), slice);
-  const added = slice && !pasted && !mixed ? inline(slice.content) : Fragment.empty;
-  if (single && !pasted) return state.tr.replaceWith($from.pos, $to.pos, added);
-  const rows = $from.node(-2).children.map((row) => row.children.slice());
-  let row = $from.index(-2);
-  let column = $from.index(-1);
-  let offset = $from.parentOffset + added.size;
-  const last = $to.index(-2);
-  if (!single)
-    rows.forEach((cells, y) =>
-      cells.forEach((cell, x) => {
-        const order = (y - row || x - column) * (y - last || x - $to.index(-1));
-        if (y === row && x === column)
-          cells[x] = cell.copy(cell.content.cut(0, $from.parentOffset).append(added));
-        else if (y === last && x === $to.index(-1))
-          cells[x] = cell.copy(cell.content.cut($to.parentOffset));
-        else if (order < 0) cells[x] = cell.copy(Fragment.empty);
-      }),
+  let { content } = slice;
+  if (first !== null)
+    content = withTable(
+      content,
+      false,
+      tableFrom(split($from.node(-2), from, null, true).slice(from.row)),
     );
-  if (pasted) {
-    const lead = pasted.child(0).children.findIndex((cell) => !cell.attrs.uncopied);
-    column = Math.max(0, column - Math.max(0, lead));
-    const occupied = () =>
-      pasted.children.some((line, y) =>
-        line.children.some(
-          (cell, x) => !cell.attrs.uncopied && rows[row + y]?.[column + x]?.content.size,
-        ),
-      );
-    const insertRows = (count: number) =>
-      rows.splice(last + 1, 0, ...Array.from({ length: count }, () => [table_cell.create()]));
-    if (!single && occupied()) insertRows(Math.max(0, pasted.childCount - (last - row + 1)));
-    if (occupied()) {
-      insertRows(pasted.childCount);
-      row = last + 1;
-      column = 0;
-    }
-    pasted.forEach((line, _, y) => {
-      const cells = (rows[row + y] ??= []);
-      line.forEach((cell, _, x) => {
-        while (cells.length <= column + x) cells.push((cells[0]?.type ?? table_cell).create());
-        if (!cell.attrs.uncopied) cells[column + x] = cells[column + x]!.copy(cell.content);
-      });
-    });
-    const width = Math.max(...rows.map((cells) => cells.length));
-    for (const cells of rows) while (cells.length < width) cells.push(cells[0]!.type.create());
-    row += pasted.childCount - 1;
-    column += pasted.lastChild!.childCount - 1;
-    offset = rows[row]![column]!.content.size;
-  }
-  const tr = replaceTable(state.tr, start, rows, row, column, offset);
-  return mixed ? insertBelow(tr, slice) : tr;
+  if (last !== null)
+    content = withTable(
+      content,
+      true,
+      tableFrom(split($to.node(-2), null, to, true).slice(0, to.row + 1)),
+    );
+  return closeTables(new Slice(content, slice.openStart, slice.openEnd));
 }
 
-export const tableEditing = new Plugin({
-  appendTransaction: (_transactions, _before, { doc, tr }) =>
-    doc.lastChild?.type === schema.nodes.table
-      ? tr.insert(doc.content.size, schema.nodes.paragraph.create())
-      : null,
+function clear(state: EditorState, $from: ResolvedPos, $to: ResolvedPos) {
+  const { tr } = state;
+  const first = tableAround($from);
+  const last = tableAround($to);
+  if ($from.sameParent($to) || (first === null && last === null))
+    return tr
+      .delete($from.pos, $to.pos)
+      .setSelection(TextSelection.near(tr.doc.resolve($from.pos)));
+  const from = edgeOf($from);
+  const to = edgeOf($to);
+  if (first !== null && first === last)
+    return replaceTable(
+      tr,
+      first,
+      split($from.node(-2), from, to, false),
+      from.row,
+      from.column,
+      from.offset,
+    );
+  if (last !== null) {
+    const end = $to.after(-2);
+    tr.replaceWith(
+      last,
+      end,
+      $to.pos + 3 === end ? [] : tableFrom(split($to.node(-2), null, to, false)),
+    );
+  }
+  tr.delete(first === null ? $from.pos : $from.after(-2), last ?? $to.pos);
+  if (first === null) return tr.setSelection(TextSelection.create(tr.doc, $from.pos));
+  if ($from.pos > first + 3)
+    return replaceTable(
+      tr,
+      first,
+      split($from.node(-2), from, null, false),
+      from.row,
+      from.column,
+      from.offset,
+    );
+  tr.replaceWith(first, $from.after(-2), schema.nodes.paragraph.create());
+  return tr.setSelection(TextSelection.create(tr.doc, first + 1));
+}
+
+const skipped = (cell: Node) => cell.attrs.uncopied && !cell.content.size;
+
+function fits(rows: Node[][], part: Node, row: number, column: number) {
+  return part.children.every((line, y) =>
+    line.children.every((cell, x) => skipped(cell) || !rows[row + y]?.[column + x]?.content.size),
+  );
+}
+
+function fill(rows: Node[][], part: Node, row: number, column: number) {
+  const { table_cell } = schema.nodes;
+  part.forEach((line, _, y) => {
+    const cells = (rows[row + y] ??= []);
+    line.forEach((cell, _, x) => {
+      while (cells.length <= column + x) cells.push((cells[0]?.type ?? table_cell).create());
+      if (!skipped(cell)) cells[column + x] = cells[column + x]!.copy(cell.content);
+    });
+  });
+  const width = Math.max(...rows.map((cells) => cells.length));
+  for (const cells of rows) while (cells.length < width) cells.push(cells[0]!.type.create());
+  return rows;
+}
+
+function insertBelow(tr: Transaction, slice: Slice) {
+  const end = tr.selection.$from.after(-2);
+  tr.insert(end, schema.nodes.paragraph.create());
+  return tr.setSelection(TextSelection.create(tr.doc, end + 1)).replaceSelection(slice);
+}
+
+export function replaceCells(state: EditorState, pasted?: Slice) {
+  const { selection } = state;
+  const inside = tableAround(selection.$from) !== null || tableAround(selection.$to) !== null;
+  const single = selection.$from.sameParent(selection.$to);
+  const found = pasted && textblocks(pasted.content);
+  if (inside ? single && !pasted : !found?.tables) return null;
+  const [$from, $to] = selected(state);
+  const tr = inside ? clear(state, $from, $to) : state.tr;
+  if (!pasted) return tr;
+  const $at = tr.selection.$to;
+  const start = tableAround($at);
+  if (start !== null && (!found!.tables || found!.blocks.length < 2))
+    return tr.replaceWith($at.pos, $at.pos, inline(pasted.content));
+  const slice = closeTables(pasted);
+  if (start === null) return tr.replaceSelection(slice);
+  const filled = slice.content.content.filter(
+    (node) => !node.isTextblock || inline(Fragment.from(node)).size,
+  );
+  const head = filled[0]!;
+  if (filled.length > 1 || !isTable(head))
+    return insertBelow(tr, new Slice(Fragment.from(filled), 0, slice.openEnd));
+  const rows = rowsOf($at.node(-2));
+  let { row, column } = edgeOf($at);
+  const last = tableAround($to) === tableAround($from) ? $to.index(-2) : rows.length - 1;
+  const lead = head.child(0).children.findIndex((cell) => !skipped(cell));
+  column = Math.max(0, column - Math.max(0, lead));
+  const insertRows = (count: number) =>
+    rows.splice(
+      last + 1,
+      0,
+      ...Array.from({ length: count }, () => [schema.nodes.table_cell.create()]),
+    );
+  if (!single && !fits(rows, head, row, column))
+    insertRows(Math.max(0, head.childCount - (last - row + 1)));
+  if (!fits(rows, head, row, column)) {
+    insertRows(head.childCount);
+    row = last + 1;
+    column = 0;
+  }
+  fill(rows, head, row, column);
+  row += head.childCount - 1;
+  column += head.lastChild!.childCount - 1;
+  return replaceTable(tr, start, rows, row, column, rows[row]![column]!.content.size);
+}
+
+function textOf(content: Fragment) {
+  let text = "";
+  content.descendants((node) => {
+    text += node.text ?? node.attrs.src ?? "";
+  });
+  return text.replace(/\s/g, "");
+}
+
+interface Cut {
+  before: EditorState;
+  after: EditorState;
+}
+
+function pasteBack(state: EditorState, slice: Slice) {
+  const cut = tableEditing.getState(state);
+  if (!cut?.after.doc.eq(state.doc) || !cut.after.selection.eq(state.selection)) return null;
+  const { doc, selection } = cut.before;
+  const text = textOf(selection.content().content);
+  if (!text || text !== textOf(slice.content)) return null;
+  const tr = state.tr.replaceWith(0, state.doc.content.size, doc.content);
+  return tr.setSelection(TextSelection.create(tr.doc, selection.to));
+}
+
+export const tableEditing: Plugin<Cut | null> = new Plugin<Cut | null>({
+  state: {
+    init: () => null,
+    apply(tr, cut, before, after) {
+      if (tr.getMeta("cut"))
+        return textblocks(before.selection.content().content).tables ? { before, after } : null;
+      return cut && tr.getMeta("appendedTransaction") ? { before: cut.before, after } : cut;
+    },
+  },
+  appendTransaction(_transactions, _before, { doc, tr }) {
+    const ends: number[] = [];
+    doc.descendants((node, position, parent) => {
+      if (isTable(node) && parent!.lastChild === node) ends.unshift(position + node.nodeSize);
+      return !node.isTextblock && !isTable(node);
+    });
+    for (const end of ends) tr.insert(end, schema.nodes.paragraph.create());
+    return ends.length ? tr : null;
+  },
   props: {
     clipboardParser: pasteParser,
-    transformCopied: (slice, view) => copiedCells(view.state) ?? slice,
+    transformPasted: closeTables,
+    transformCopied: (slice, view) =>
+      view.state.selection instanceof TextSelection ? copiedCells(view.state) : slice,
     handleTextInput(view, _from, _to, text) {
       const { $from, $to } = view.state.selection;
       if ($from.sameParent($to)) return false;
@@ -300,13 +415,15 @@ export const tableEditing = new Plugin({
       if (moved && replaceCells(state)) return true;
       const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
       if (!at || tableAround(state.doc.resolve(at.pos)) === null) return false;
+      const { blocks, tables } = textblocks(slice.content);
+      if (tables && blocks.length > 1) return true;
       const tr = moved ? state.tr.deleteSelection() : state.tr;
       view.dispatch(tr.insert(tr.mapping.map(at.pos), inline(slice.content)));
       return true;
     },
     handlePaste(view, _event, slice) {
-      const tr = replaceCells(view.state, slice);
-      if (tr) view.dispatch(tr.scrollIntoView());
+      const tr = pasteBack(view.state, slice) ?? replaceCells(view.state, slice);
+      if (tr) view.dispatch(closeHistory(tr).scrollIntoView());
       return Boolean(tr);
     },
   },

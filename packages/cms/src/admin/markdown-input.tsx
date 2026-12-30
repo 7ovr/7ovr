@@ -285,7 +285,8 @@ export function MarkdownInput(props: Props) {
         return DecorationSet.create(state.doc, players);
       },
       dispatchTransaction(this: EditorView, tr) {
-        if (tr.getMeta("uiEvent") === "cut") tr = replaceCells(this.state) ?? tr;
+        if (tr.getMeta("uiEvent") === "cut")
+          tr = closeHistory((replaceCells(this.state) ?? tr).setMeta("cut", true));
         this.updateState(this.state.apply(tr));
         track(this.state);
         if (tr.docChanged) {

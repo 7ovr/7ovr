@@ -9,6 +9,7 @@ import {
 } from "../../dist/admin/markdown-table.js";
 import { Fragment, Slice } from "prosemirror-model";
 import {
+  copiedCells,
   replaceCells,
   squareRows,
   tableEditing,
@@ -273,14 +274,18 @@ test("a selection reaching outside a table never moves a value to another column
   const rest = ["C|9", "D|8"];
   assert.deepEqual(result(find("A1"), find("After") + 5, slice), [
     "Before",
-    ["M|P"],
-    ["X|555", "Y|888"],
+    ["M|P", "X|555", "Y|888"],
     rest,
   ]);
-  assert.deepEqual(result(find("120"), find("After")), ["Before", ["M|P", "A1|"], "After", rest]);
+  assert.deepEqual(result(find("120"), find("After")), [
+    "Before",
+    ["M|P", "A1|", "|"],
+    "After",
+    rest,
+  ]);
   assert.deepEqual(result(find("Before") + 3, find("A1") + 2), [
     "Bef",
-    ["|120", "B2|225"],
+    ["|", "|120", "B2|225"],
     "After",
     rest,
   ]);
@@ -303,4 +308,53 @@ test("a table at the end of the text keeps an unsaved line below it", () => {
   );
   state = state.apply(state.tr.insertText("After", state.doc.content.size - 1));
   assert.equal(state.apply(state.tr).doc.childCount, 2);
+});
+
+test("copying part of a table keeps every value in its column", () => {
+  const doc = markdownParser.parse(
+    "| M | P |\n| --- | --- |\n| A1 | 120 |\n| B2 | 225 |\n\nAfter\n\n| C | 9 |\n| --- | --- |\n| D | 8 |",
+  );
+  const find = (text) => {
+    let position;
+    doc.descendants((node, pos) => {
+      if (node.isText && node.text === text) position = pos;
+    });
+    return position;
+  };
+  const copy = (from, to) =>
+    copiedCells(
+      EditorState.create({ doc, selection: TextSelection.create(doc, from, to) }),
+    ).content.content.map((node) =>
+      node.type === schema.nodes.table
+        ? node.children.map((row) => row.children.map((cell) => cell.textContent).join("|"))
+        : node.textContent,
+    );
+  assert.deepEqual(copy(find("120"), find("After")), [["|120", "B2|225"]]);
+  assert.deepEqual(copy(find("A1"), find("120")), ["A1"]);
+  assert.deepEqual(copy(find("A1") + 2, find("B2") + 2), [["|120", "B2|"]]);
+  assert.deepEqual(copy(find("225"), find("C") + 1), [["|225"], "After", ["C|"]]);
+});
+
+test("cells pasted straight back after a cut return exactly where they were", () => {
+  const source =
+    "Before\n\n| M | P |\n| --- | --- |\n| Model A | 120 |\n| Model B | 225 |\n\nAfter";
+  const start = EditorState.create({ doc: markdownParser.parse(source), plugins: [tableEditing] });
+  const size = start.doc.content.size;
+  const positions = Array.from({ length: size + 1 }, (_, at) => at).filter(
+    (at) => start.doc.resolve(at).parent.isTextblock,
+  );
+  const paste = tableEditing.props.handlePaste;
+  for (const from of positions)
+    for (const to of positions.filter((at) => at > from)) {
+      const selection = TextSelection.create(start.doc, from, to);
+      let state = start.apply(start.tr.setSelection(selection));
+      const cells = replaceCells(state);
+      if (!cells) continue;
+      const slice = copiedCells(state);
+      state = state.apply(cells.setMeta("cut", true));
+      if (state.doc.eq(start.doc)) continue;
+      const view = { state, dispatch: (tr) => (state = state.apply(tr)) };
+      assert.equal(paste.call(tableEditing, view, null, slice), true);
+      assert.ok(state.doc.eq(start.doc), `${from}-${to}: ${state.doc}`);
+    }
 });
