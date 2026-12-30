@@ -217,7 +217,7 @@ export function copiedCells(state: EditorState) {
   const [$from, $to] = selected(state);
   const first = tableAround($from);
   const last = tableAround($to);
-  const slice = state.doc.slice($from.pos, $to.pos);
+  const slice = state.doc.slice($from.pos, $to.pos, true);
   if ($from.sameParent($to) || (first === null && last === null)) return slice;
   const from = edgeOf($from);
   const to = edgeOf($to);
@@ -332,7 +332,7 @@ export function replaceCells(state: EditorState, pasted?: Slice) {
   );
   const head = filled[0]!;
   if (filled.length > 1 || !isTable(head))
-    return insertBelow(tr, new Slice(Fragment.from(filled), 0, slice.openEnd));
+    return insertBelow(tr, closeTables(new Slice(Fragment.from(filled), 0, slice.openEnd)));
   const rows = rowsOf($at.node(-2));
   let { row, column } = edgeOf($at);
   const last = tableAround($to) === tableAround($from) ? $to.index(-2) : rows.length - 1;

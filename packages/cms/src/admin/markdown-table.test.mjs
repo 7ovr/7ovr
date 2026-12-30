@@ -330,7 +330,7 @@ test("copying part of a table keeps every value in its column", () => {
         : node.textContent,
     );
   assert.deepEqual(copy(find("120"), find("After")), [["|120", "B2|225"]]);
-  assert.deepEqual(copy(find("A1"), find("120")), ["A1"]);
+  assert.deepEqual(copy(find("A1"), find("120")), [["A1"]]);
   assert.deepEqual(copy(find("A1") + 2, find("B2") + 2), [["|120", "B2|"]]);
   assert.deepEqual(copy(find("225"), find("C") + 1), [["|225"], "After", ["C|"]]);
 });
@@ -356,5 +356,22 @@ test("cells pasted straight back after a cut return exactly where they were", ()
       const view = { state, dispatch: (tr) => (state = state.apply(tr)) };
       assert.equal(paste.call(tableEditing, view, null, slice), true);
       assert.ok(state.doc.eq(start.doc), `${from}-${to}: ${state.doc}`);
+    }
+});
+
+test("copied text outside a table keeps its heading and list", () => {
+  const doc = markdownParser.parse(
+    "## Title\n\n- one\n- two\n\nText\n\n| A | B |\n| --- | --- |\n| 1 | 2 |",
+  );
+  for (let from = 0; from < doc.content.size; from++)
+    for (let to = from + 1; to <= doc.content.size; to++) {
+      const [start, end] = [doc.resolve(from), doc.resolve(to)];
+      if (!start.parent.isTextblock || !end.parent.isTextblock) continue;
+      const selection = TextSelection.create(doc, from, to);
+      const slice = copiedCells(EditorState.create({ doc, selection }));
+      const inTable = [start, end].some(
+        (at) => at.depth > 2 && at.node(1).type === schema.nodes.table,
+      );
+      if (!inTable) assert.ok(slice.eq(selection.content()), `${from}-${to}: ${slice}`);
     }
 });
