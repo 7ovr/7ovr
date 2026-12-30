@@ -285,9 +285,15 @@ export function MarkdownInput(props: Props) {
         return DecorationSet.create(state.doc, players);
       },
       dispatchTransaction(this: EditorView, tr) {
-        if (tr.getMeta("uiEvent") === "cut")
-          tr = closeHistory((replaceCells(this.state) ?? tr).setMeta("cut", true));
-        this.updateState(this.state.apply(tr));
+        const action = tr.getMeta("uiEvent");
+        if (action === "cut") {
+          const { dom } = this.serializeForClipboard(this.state.selection.content());
+          tr = (replaceCells(this.state) ?? tr).setMeta("cut", dom.innerHTML);
+        }
+        const alone = action === "cut" || action === "paste";
+        let state = this.state.apply(alone ? closeHistory(tr) : tr);
+        if (alone) state = state.apply(closeHistory(state.tr));
+        this.updateState(state);
         track(this.state);
         if (tr.docChanged) {
           source.current = markdownSerializer.serialize(this.state.doc);

@@ -1,4 +1,3 @@
-import { closeHistory } from "prosemirror-history";
 import {
   DOMParser,
   Fragment,
@@ -358,24 +357,25 @@ export function replaceCells(state: EditorState, pasted?: Slice) {
   return replaceTable(tr, start, rows, row, column, rows[row]![column]!.content.size);
 }
 
-function textOf(content: Fragment) {
-  let text = "";
-  content.descendants((node) => {
-    text += node.text ?? node.attrs.src ?? "";
-  });
-  return text.replace(/\s/g, "");
-}
-
 interface Cut {
   before: EditorState;
   after: EditorState;
+  html: string;
 }
 
-function pasteBack(state: EditorState, slice: Slice) {
+function pasteBack(state: EditorState, event: ClipboardEvent) {
   const cut = tableEditing.getState(state);
-  if (!cut?.after.doc.eq(state.doc) || !cut.after.selection.eq(state.selection)) return null;
+  const html = event.clipboardData
+    ?.getData("text/html")
+    .replace(/^[^]*<!--StartFragment-->|<!--EndFragment-->[^]*$|^<meta[^>]*>/g, "");
+  if (
+    !cut?.html ||
+    cut.html !== html ||
+    !cut.after.doc.eq(state.doc) ||
+    !cut.after.selection.eq(state.selection)
+  )
+    return null;
   const { doc, selection } = cut.before;
-  if (textOf(selection.content().content) !== textOf(slice.content)) return null;
   const tr = state.tr.replaceWith(0, state.doc.content.size, doc.content);
   return tr.setSelection(TextSelection.create(tr.doc, selection.to));
 }
@@ -384,9 +384,11 @@ export const tableEditing: Plugin<Cut | null> = new Plugin<Cut | null>({
   state: {
     init: () => null,
     apply(tr, cut, before, after) {
-      if (tr.getMeta("cut"))
-        return textblocks(before.selection.content().content).tables ? { before, after } : null;
-      return cut && tr.getMeta("appendedTransaction") ? { before: cut.before, after } : cut;
+      const html: string | undefined = tr.getMeta("cut");
+      if (html && textblocks(before.selection.content().content).tables)
+        return { before, after, html };
+      if (cut && tr.getMeta("appendedTransaction")?.getMeta("cut")) return { ...cut, after };
+      return html === undefined ? cut : null;
     },
   },
   appendTransaction(_transactions, _before, { doc, tr }) {
@@ -421,9 +423,9 @@ export const tableEditing: Plugin<Cut | null> = new Plugin<Cut | null>({
       view.dispatch(tr.insert(tr.mapping.map(at.pos), inline(slice.content)));
       return true;
     },
-    handlePaste(view, _event, slice) {
-      const tr = pasteBack(view.state, slice) ?? replaceCells(view.state, slice);
-      if (tr) view.dispatch(closeHistory(tr).scrollIntoView());
+    handlePaste(view, event, slice) {
+      const tr = pasteBack(view.state, event) ?? replaceCells(view.state, slice);
+      if (tr) view.dispatch(tr.setMeta("uiEvent", "paste").scrollIntoView());
       return Boolean(tr);
     },
   },

@@ -342,6 +342,8 @@ test("copying part of a table keeps every value in its column", () => {
   assert.deepEqual(copy(find("225"), find("C") + 1), [["|225"], "After", ["C|"]]);
 });
 
+const clipboard = (html) => ({ clipboardData: { getData: () => html } });
+
 test("cells pasted straight back after a cut return exactly where they were", () => {
   const source =
     "Before\n\n| M | P |\n| --- | --- |\n| Model A | 120 |\n| Model B | 225 |\n\nAfter";
@@ -358,10 +360,10 @@ test("cells pasted straight back after a cut return exactly where they were", ()
       const cells = replaceCells(state);
       if (!cells) continue;
       const slice = copiedCells(state);
-      state = state.apply(cells.setMeta("cut", true));
+      state = state.apply(cells.setMeta("cut", "<table>"));
       if (state.doc.eq(start.doc)) continue;
       const view = { state, dispatch: (tr) => (state = state.apply(tr)) };
-      assert.equal(paste.call(tableEditing, view, null, slice), true);
+      assert.equal(paste.call(tableEditing, view, clipboard("<table>"), slice), true);
       assert.ok(state.doc.eq(start.doc), `${from}-${to}: ${state.doc}`);
     }
 });
@@ -381,4 +383,34 @@ test("copied text outside a table keeps its heading and list", () => {
       );
       if (!inTable) assert.ok(slice.eq(selection.content()), `${from}-${to}: ${slice}`);
     }
+});
+
+test("a paste after a cut never brings back older content", () => {
+  const find = (doc, text) => {
+    let position;
+    doc.descendants((node, pos) => {
+      if (node.isText && node.text === text) position = pos;
+    });
+    return position;
+  };
+  const doc = markdownParser.parse("| M | P |\n| --- | --- |\n| X | 120 |\n| X1 | 20 |");
+  const start = EditorState.create({ doc, plugins: [tableEditing] });
+  const first = start.apply(start.tr);
+  const pick = (state, from, to) =>
+    state.apply(state.tr.setSelection(TextSelection.create(state.doc, from, to)));
+  const row = pick(first, find(doc, "X"), find(doc, "120") + 3);
+  const cut = row.apply(replaceCells(row).setMeta("cut", "<old>"));
+  const paste = (state, html, slice) => {
+    let next = state;
+    const view = { state, dispatch: (tr) => (next = state.apply(tr)) };
+    tableEditing.props.handlePaste.call(tableEditing, view, clipboard(html), slice);
+    return next.doc.textBetween(0, next.doc.content.size, "|");
+  };
+  const other = copiedCells(pick(first, find(doc, "X1"), find(doc, "20") + 2));
+  assert.equal(paste(cut, "<new>", other), "M|P|X1|20|X1|20|");
+  assert.equal(paste(cut, "<old>", copiedCells(row)), "M|P|X|120|X1|20|");
+  const end = pick(cut, cut.doc.content.size - 1, cut.doc.content.size - 1);
+  const typed = end.apply(end.tr.insertText("Important"));
+  const again = pick(typed, cut.selection.from, cut.selection.from);
+  assert.match(paste(again, "<old>", copiedCells(row)), /Important$/);
 });
