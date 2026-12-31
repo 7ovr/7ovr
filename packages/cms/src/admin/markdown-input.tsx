@@ -219,6 +219,7 @@ export function MarkdownInput(props: Props) {
   const view = useRef<EditorView | null>(null);
   const latest = useRef(props);
   const source = useRef(props.value);
+  const address = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [linked, setLinked] = useState(false);
   const [quoted, setQuoted] = useState(false);
@@ -237,6 +238,7 @@ export function MarkdownInput(props: Props) {
   };
   const openLink = () => {
     setUrl((view.current && linkAround(view.current.state)?.mark.attrs.href) ?? "");
+    address.current?.focus();
   };
 
   useLayoutEffect(() => {
@@ -290,6 +292,7 @@ export function MarkdownInput(props: Props) {
         }
         this.updateState(applyEdit(this.state, tr));
         track(this.state);
+        if (tr.selectionSet || tr.docChanged) setUrl(null);
         if (tr.docChanged) {
           source.current = markdownSerializer.serialize(this.state.doc);
           latest.current.onEdit(source.current);
@@ -396,9 +399,11 @@ export function MarkdownInput(props: Props) {
         </div>
       )}
       {url !== null && (
-        <div className="flex items-center gap-2 border-b p-2">
+        <div className="flex flex-wrap items-center gap-2 border-b p-2">
           <Input
+            ref={address}
             autoFocus
+            className="min-w-0 flex-[1_1_12rem]"
             aria-label={t("Link URL")}
             placeholder="https://"
             value={url}

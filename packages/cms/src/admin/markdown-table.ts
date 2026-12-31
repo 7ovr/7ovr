@@ -5,8 +5,17 @@ import {
   defaultMarkdownParser,
   defaultMarkdownSerializer,
   schema as basic,
+  type MarkdownSerializerState,
 } from "prosemirror-markdown";
-import { Schema, type Node, type NodeSpec } from "prosemirror-model";
+import {
+  Schema,
+  type Fragment,
+  type Mark,
+  type MarkType,
+  type Node,
+  type NodeSpec,
+  type NodeType,
+} from "prosemirror-model";
 import { TextSelection, type Command, type Transaction } from "prosemirror-state";
 
 type Align = "left" | "center" | "right";
@@ -78,72 +87,146 @@ export const markdownParser = new MarkdownParser(schema, createMarkdownParser(),
   },
 });
 
-function emphasised(node: Node | null) {
-  return node?.isText && node.marks.some(({ type: { name } }) => name === "strong" || name === "em")
-    ? node.text!
-    : "";
-}
-
-const encoded = (text: string) => (text ? "&#" + text.codePointAt(0) + ";" : "");
-
 const { marks, nodes } = defaultMarkdownSerializer;
+type Render = (typeof nodes)[string];
 const options = { escapeExtraCharacters: /&(?=#?\w+;)|#(?=#*$)/g };
-const underscored = { ...marks, em: { ...marks.em!, open: "_", close: "_" } };
+const { normalizeLink } = createMarkdownParser();
+const encoded = (text: string) => "&#" + text.codePointAt(0) + ";";
 
-function readsBack({ content }: Node, set: typeof marks) {
-  const { doc, paragraph } = schema.nodes;
-  const source = doc.create(null, paragraph.create(null, content));
-  const { text } = markdownSerializer.nodes;
-  const saved = new MarkdownSerializer({ ...nodes, text: text! }, set, options).serialize(source);
-  return markdownParser.parse(saved).textContent.trim() === source.textContent.trim();
+interface Atom {
+  text: string;
+  node: Node;
+  index: number;
+  link: Mark | undefined;
+  style: number;
+  blank: boolean;
 }
 
-const inline =
-  (render: (typeof nodes)[string]): (typeof nodes)[string] =>
-  (state, node, parent, index) => {
-    const mixed = ["em", "strong"].every((name) =>
-      node.children.some((child) => child.marks.some(({ type }) => type.name === name)),
+function atoms(block: Node) {
+  const found: Atom[] = [];
+  block.forEach((node, _, index) => {
+    const has = (type: MarkType) => type.isInSet(node.marks);
+    const style = (has(schema.marks.em) ? 1 : 0) + (has(schema.marks.strong) ? 2 : 0);
+    const atom = { node, index, link: has(schema.marks.link), style };
+    const whole = !node.isText || has(schema.marks.code);
+    for (const text of whole ? [node.text ?? ""] : node.text!)
+      found.push({
+        ...atom,
+        text,
+        blank: whole ? node.type === schema.nodes.hard_break : !text.trim(),
+      });
+  });
+  return found;
+}
+
+function reading(block: Node) {
+  return atoms(block)
+    .map(({ text, node, link, style, blank }) => {
+      if (blank) return text ? " " : "\n";
+      const { href, title } = link?.attrs ?? {};
+      const code = schema.marks.code.isInSet(node.marks);
+      const target = link && normalizeLink(href) + title;
+      return JSON.stringify([text, !!code, !node.isText && node.attrs, target, style]);
+    })
+    .join("")
+    .replace(/ *\n */g, "\n")
+    .trim();
+}
+
+function writeExactly(state: MarkdownSerializerState, block: Node) {
+  const all = atoms(block);
+  while (all.at(-1)?.blank) all.pop();
+  const joined = (a: Atom | undefined, b: Atom | undefined) =>
+    !!a && !!b && a.style === b.style && (a.link === b.link || !!(b.link && a.link?.eq(b.link)));
+  for (const list of [all, [...all].reverse()])
+    list.forEach((atom, at) => {
+      if (atom.blank && !joined(list[at - 1], atom)) atom.style = 0;
+    });
+  const write = (text: string) => state.text(text, false);
+  let sign = "_";
+  let fresh = true;
+  all.forEach((atom, at) => {
+    const { text, node, link, style, blank, index } = atom;
+    const [before, after] = [all[at - 1], all[at + 1]];
+    const [linked, links] = [before, after].map((next) =>
+      next?.link && link ? next.link.eq(link) : next?.link === link,
     );
-    const set = mixed && !readsBack(node, marks) && readsBack(node, underscored);
-    Object.assign(state, { marks: set ? underscored : marks });
-    render(state, node, parent, index);
-    Object.assign(state, { marks });
+    if (link && !linked) write("[");
+    if (style && !joined(before, atom)) {
+      sign = linked && before?.style && sign === "*" ? "_" : "*";
+      write(sign.repeat(style));
+    }
+    if (!node.isText) state.render(node, block, index);
+    else if (schema.marks.code.isInSet(node.marks)) {
+      const fence = "`".repeat(Math.max(0, ...(text.match(/`+/g) ?? []).map((x) => x.length)) + 1);
+      const space = /^`|`$|^ .*\S.* $/.test(text) ? " " : "";
+      write(fence + space + text + space + fence);
+    } else if (!blank || !fresh || link) {
+      const line = all.slice(at, at + 11).map((next) => next.text);
+      const starts = fresh && /^(?:[-+=>|:]|\d{1,9}[.)])/.test(line.join(""));
+      const beside = !style && ((linked && before?.style) || (links && after?.style));
+      if (starts || (beside && /[^\s!-/:-@[-`{-~]/.test(text))) write(encoded(text));
+      else write(text.replace(/[\\`*_~[\]<>&!#]/, "\\$&"));
+    }
+    if (style && !joined(atom, after)) write(sign.repeat(style));
+    if (link && !links) {
+      const { href, title } = link.attrs;
+      write("](" + href.replace(/[\\()"&<>]/g, "\\$&"));
+      write((title ? ' "' + title.replace(/[\\"&]/g, "\\$&") + '"' : "") + ")");
+    }
+    fresh = blank && (fresh || !text);
+  });
+}
+
+const checked = new WeakMap<Fragment, { type: NodeType; same: boolean }>();
+function readsBack(block: Node) {
+  const { content, type } = block;
+  const known = checked.get(content);
+  if (!content.size || known?.type === type) return known?.same ?? true;
+  const saved = plainSerializer.serialize(schema.nodes.doc.create(null, block));
+  const { childCount, firstChild } = markdownParser.parse(saved);
+  const same =
+    childCount === 1 &&
+    firstChild!.type === type &&
+    (firstChild!.eq(block) || reading(firstChild!) === reading(block));
+  checked.set(content, { type, same });
+  return same;
+}
+
+const exactly =
+  (render: Render): Render =>
+  (state, node, parent, index) => {
+    if (readsBack(node)) return render(state, node, parent, index);
+    if (node.type === schema.nodes.heading) state.write("#".repeat(node.attrs.level) + " ");
+    writeExactly(state, node);
+    state.closeBlock(node);
   };
+
+const text: Render = (state, node, parent, index) => {
+  let text = node.text!;
+  const previous = index ? parent.child(index - 1) : null;
+  if (
+    !node.marks.length &&
+    (previous ? previous.type === schema.nodes.hard_break : parent.type !== schema.nodes.heading)
+  ) {
+    text = text.trimStart();
+    const start = /^(\d{1,9}(?=[.)](?:\s|$))|(?=[-+=#>|:]))(.)/.exec(text);
+    if (start && (previous || start[2] !== "|")) {
+      state.text(start[1] + "\\" + start[2], false);
+      text = text.slice(start[0].length);
+    }
+  }
+  state.text(text, !("inAutolink" in state && state.inAutolink));
+};
+
+const plainSerializer = new MarkdownSerializer({ ...nodes, text }, marks, options);
 
 export const markdownSerializer: MarkdownSerializer = new MarkdownSerializer(
   {
     ...nodes,
-    paragraph: inline(nodes.paragraph!),
-    heading: inline(nodes.heading!),
-    text(state, node, parent, index) {
-      const plain = !node.marks.length;
-      const previous = index ? parent.child(index - 1) : null;
-      const before = plain ? emphasised(previous) : "";
-      const after = plain ? emphasised(parent.maybeChild(index + 1)) : "";
-      let text = node.text!;
-      if (
-        plain &&
-        (previous
-          ? previous.type === schema.nodes.hard_break
-          : parent.type !== schema.nodes.heading)
-      ) {
-        text = text.trimStart();
-        const start = /^(\d{1,9}(?=[.)](?:\s|$))|(?=[-+=#>|:]))(.)/.exec(text);
-        if (start && (previous || start[2] !== "|")) {
-          state.text(start[1] + "\\" + start[2], false);
-          text = text.slice(start[0].length);
-        }
-      }
-      const first = /[\p{P}\p{S}]$/u.test(before) ? (/^[\p{L}\p{N}]/u.exec(text)?.[0] ?? "") : "";
-      text = text.slice(first.length);
-      const last = /^[\p{P}\p{S}]/u.test(after) ? (/[\p{L}\p{N}]$/u.exec(text)?.[0] ?? "") : "";
-      state.text(encoded(first), false);
-      state.text(
-        text.slice(0, text.length - last.length),
-        !("inAutolink" in state && state.inAutolink),
-      );
-      state.text(encoded(last), false);
-    },
+    text,
+    paragraph: exactly(nodes.paragraph!),
+    heading: exactly(nodes.heading!),
     table(state, table) {
       const delimiters: Record<Align, string> = { left: ":---", center: ":---:", right: "---:" };
       let width = 0;

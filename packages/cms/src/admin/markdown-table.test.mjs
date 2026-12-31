@@ -473,18 +473,21 @@ test("a link keeps its text when its address changes or goes away", () => {
   assert.equal(saved("See news", 5, 9, "/a"), "See [news](/a)");
 });
 
+const letters = (node) => {
+  const found = [node.textContent];
+  node.descendants(({ text, marks }) => {
+    for (const letter of text?.replace(/\s/g, "") ?? "")
+      found.push(
+        [letter, ...marks.map(({ type, attrs }) => type.name + (attrs.href ?? ""))].join(),
+      );
+  });
+  return found;
+};
+
 test("bold over part of an italic text never shows asterisks", () => {
   const { doc, paragraph, heading, table, table_row, table_header } = schema.nodes;
   const { strong, em } = schema.marks;
   const plain = paragraph.create(null, schema.text("one three four five"));
-  const letters = (node) => {
-    const found = [];
-    node.descendants(({ text, marks }) => {
-      for (const letter of text?.replace(/\s/g, "") ?? "")
-        found.push([letter, ...marks.map(({ type }) => type.name).sort()].join());
-    });
-    return found;
-  };
   for (let from = 1; from <= 20; from++)
     for (let to = from + 1; to <= 20; to++) {
       if (/^\s|\s$/.test(plain.textBetween(from - 1, to - 1))) continue;
@@ -499,4 +502,37 @@ test("bold over part of an italic text never shows asterisks", () => {
       const markdown = markdownSerializer.serialize(source);
       assert.deepEqual(letters(markdownParser.parse(markdown)), letters(source), markdown);
     }
+});
+
+test("formatted text inside a word, a number or a link reads back exactly", () => {
+  const { doc, paragraph, heading, table, table_row, table_header, blockquote } = schema.nodes;
+  const { strong, em, link } = schema.marks;
+  const to = (href) => link.create({ href });
+  const [bold, italic] = [strong.create(), em.create()];
+  for (const [text, ...ranges] of [
+    ["Learn more today", [6, 10, italic], [0, 8, bold], [12, 14, italic]],
+    ["pogrubione i pochylone", [15, 19, italic], [18, 21, bold]],
+    ["Webovr", [0, 3, bold], [0, 3, to("/web")]],
+    ["BrandNext now", [0, 5, bold], [5, 9, to("/next")]],
+    ["Model 1.5", [6, 9, italic], [6, 8, bold]],
+    ["order_id 4*5", [0, 8, italic], [5, 6, bold]],
+    ["__init__ and **kwargs", [2, 6, italic]],
+    ["<info@example.com>", [0, 18, to("/contact")]],
+    ["Call us now!", [0, 4, to("/new?x=3&copy;foo")]],
+    ["Sale!Shop", [5, 9, to("/shop")]],
+    ["1. first", [1, 2, bold]],
+  ]) {
+    const start = doc.create(null, paragraph.create(null, schema.text(text)));
+    const { tr } = EditorState.create({ doc: start });
+    for (const [from, end, mark] of ranges) tr.addMark(from + 1, end + 1, mark);
+    const { content } = tr.doc.firstChild;
+    const source = doc.create(null, [
+      paragraph.create(null, content),
+      heading.create({ level: 2 }, content),
+      blockquote.create(null, paragraph.create(null, content)),
+      table.create(null, table_row.create(null, table_header.create(null, content))),
+    ]);
+    const markdown = markdownSerializer.serialize(source);
+    assert.deepEqual(letters(markdownParser.parse(markdown)), letters(source), markdown);
+  }
 });
