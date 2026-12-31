@@ -20,7 +20,7 @@ const flags = {
 
 export type FlagCode = keyof typeof flags;
 
-export const flagClass = "h-3.5 w-[21px] shrink-0 object-cover ring-1 ring-foreground/20";
+export const flagClass = "size-3.5 w-[21px] shrink-0 object-cover ring-1 ring-foreground/20";
 
 export function Flag({ code, className }: { code: FlagCode; className?: string }) {
   return (

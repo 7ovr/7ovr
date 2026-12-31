@@ -52,6 +52,18 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       true,
     );
     await page.getByRole("combobox", { name: "Interface language" }).click();
+    const flags = page.getByRole("option").locator("svg[viewBox='0 0 60 40']");
+    await flags.first().waitFor();
+    assert.deepEqual(
+      await flags.evaluateAll((items) =>
+        items.map((item) => [getComputedStyle(item).width, getComputedStyle(item).height]),
+      ),
+      [
+        ["21px", "14px"],
+        ["21px", "14px"],
+      ],
+      "Language flags keep their shape",
+    );
     await page.getByRole("option", { name: "Polish" }).click();
     await page.getByRole("heading", { name: "Zaloguj się" }).waitFor();
     await page.getByText("Hasło jest wymagane.", { exact: true }).waitFor();
