@@ -89,7 +89,7 @@ test("server details reach editors as translated plain sentences", () => {
     ["Reserved locale prefix: api", /address is taken/],
     ["Image exceeds 3 MiB", /over 3 MB/],
     ["Image exceeds 16 megapixels", /over 16 megapixels/],
-    ["Invalid image file", /still PNG, WebP, or JPEG/],
+    ["Invalid image file", /may be damaged/],
     ["Expected a still JPEG, PNG, or WebP image", /still PNG, WebP, or JPEG/],
     ["Image storage is unavailable. Check the private Blob store.", /site developer/],
     ["Unknown publication", /could not complete/],

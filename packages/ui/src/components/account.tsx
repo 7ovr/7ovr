@@ -25,6 +25,7 @@ import {
 } from "@/components/select";
 import { Avatar, AvatarFallback } from "@/components/avatar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/popover";
+import { Flag, type FlagCode } from "@/components/flag";
 import { Field, FieldGroup, FieldLabel } from "@/components/field";
 import { Input } from "@/components/input";
 
@@ -241,8 +242,8 @@ function Preferences({ onChange }: { onChange: (value: AdminLanguage) => void })
         icon={LanguagesIcon}
         value={uiLanguage}
         items={[
-          { value: "en", label: t("English") },
-          { value: "pl", label: t("Polish") },
+          { value: "en", label: t("English"), flag: "en" },
+          { value: "pl", label: t("Polish"), flag: "pl" },
         ]}
         onChange={(value) => {
           if (value === "en" || value === "pl") onChange(value);
@@ -274,9 +275,10 @@ function PreferenceSelect({
   label: string;
   icon: LucideIcon;
   value: string;
-  items: { value: string; label: string }[];
+  items: { value: string; label: string; flag?: FlagCode }[];
   onChange: (value: string) => void;
 }) {
+  const flag = items.find((item) => item.value === value)?.flag;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span data-slot="preference-label" className="text-[0.9375rem] font-medium text-foreground">
@@ -294,13 +296,14 @@ function PreferenceSelect({
           aria-label={label}
           className="w-32 max-w-full shrink-0 gap-1 px-2 text-xs"
         >
-          <Icon aria-hidden="true" className="size-3.5" />
+          {flag ? <Flag code={flag} /> : <Icon aria-hidden="true" className="size-3.5" />}
           <SelectValue />
         </SelectTrigger>
         <SelectContent align="end" alignItemWithTrigger={false}>
           <SelectGroup>
             {items.map((item) => (
               <SelectItem key={item.value} value={item.value}>
+                {item.flag && <Flag code={item.flag} />}
                 {item.label}
               </SelectItem>
             ))}

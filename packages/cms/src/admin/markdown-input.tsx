@@ -319,7 +319,7 @@ export function MarkdownInput(props: Props) {
       id: props.id,
       role: "textbox",
       "aria-multiline": "true",
-      "aria-labelledby": props.id + "-label",
+      "aria-labelledby": props.id + ":label",
       class: "cms-markdown-body",
       "aria-readonly": String(Boolean(props.disabled)),
     };

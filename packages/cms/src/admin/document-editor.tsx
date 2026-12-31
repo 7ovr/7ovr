@@ -438,7 +438,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       const input = document.getElementById(id);
       if (!input) return;
       const target = input.hidden
-        ? (document.querySelector<HTMLElement>("#" + CSS.escape(id + "-alt") + ":enabled") ??
+        ? (document.querySelector<HTMLElement>("#" + CSS.escape(id + ":alt") + ":enabled") ??
           input.closest('[data-slot="field"]')?.querySelector("button"))
         : input;
       for (let node = target?.parentElement; node; node = node.parentElement)
@@ -1031,7 +1031,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         </InputGroupAddon>
         <InputGroupInput
           id={fieldId("path")}
-          aria-describedby={fieldId("path") + "-help"}
+          aria-describedby={fieldId("path") + ":help"}
           aria-required
           aria-invalid={errors.path ? true : undefined}
           disabled={editLocked || row.kind === "pages"}

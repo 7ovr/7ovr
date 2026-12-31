@@ -35,6 +35,7 @@ import { ImagesIcon, Trash2Icon, RotateCcwIcon, SearchIcon, NewspaperIcon } from
 type Props = { disabled?: boolean } & (
   | {
       view: "images";
+      returnFocus: () => boolean;
       guide?: ImageGuide | undefined;
       size: "sm" | "default";
       choose: (id: string) => void;
@@ -332,7 +333,10 @@ export function LibraryDialog(props: Props) {
         )}
         {images ? title : <span className="max-md:sr-only">{title}</span>}
       </DialogTrigger>
-      <DialogContent className="flex h-[min(36rem,calc(100dvh-2rem))] flex-col sm:max-w-lg">
+      <DialogContent
+        finalFocus={() => props.view === "trash" || props.returnFocus()}
+        className="flex h-[min(36rem,calc(100dvh-2rem))] flex-col sm:max-w-lg"
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg font-semibold">
             {images ? (

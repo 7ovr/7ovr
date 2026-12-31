@@ -38,7 +38,7 @@ export function NumberInput({
         aria-required={required || undefined}
         aria-invalid={invalid || wrong || undefined}
         aria-describedby={describedBy}
-        aria-errormessage={invalid ? id + "-error" : wrong ? id + "-number" : undefined}
+        aria-errormessage={invalid ? id + ":error" : wrong ? id + ":number" : undefined}
         value={text}
         onChange={(event) => change(event.target.value)}
         onPaste={(event) => {
@@ -52,7 +52,7 @@ export function NumberInput({
         }}
       />
       {wrong && !invalid && (
-        <FieldError id={id + "-number"}>{t("Enter a number, such as 12.50.")}</FieldError>
+        <FieldError id={id + ":number"}>{t("Enter a number, such as 12.50.")}</FieldError>
       )}
     </>
   );

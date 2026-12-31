@@ -77,7 +77,7 @@ export function LinkInput({
           aria-required={required}
           aria-invalid={invalid}
           aria-describedby={describedBy}
-          aria-errormessage={invalid ? id + "-error" : undefined}
+          aria-errormessage={invalid ? id + ":error" : undefined}
           value={
             selected
               ? (targets.find((target) => target.id === selected)?.path ??

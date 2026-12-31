@@ -41,6 +41,8 @@ export function fieldId(name: string) {
   return "cms-field-" + name;
 }
 
+let returnTo = "";
+
 const longText = /body|summary|description|intro|content|excerpt|text|bio/i;
 
 interface FieldShellProps {
@@ -68,7 +70,7 @@ export function FieldShell({
   return (
     <Field data-invalid={error ? true : undefined}>
       <div className="flex items-center justify-between gap-3">
-        <FieldLabel id={fieldId(name) + "-label"} htmlFor={fieldId(name)} className="gap-1 text-xs">
+        <FieldLabel id={fieldId(name) + ":label"} htmlFor={fieldId(name)} className="gap-1 text-xs">
           {title ?? t(fieldLabel(name))}
           {required && (
             <span aria-hidden="true" className="text-destructive">
@@ -82,7 +84,7 @@ export function FieldShell({
       {(description || descriptionEnd) && (
         <div className="flex items-start justify-between gap-3">
           {description && (
-            <FieldDescription id={fieldId(name) + "-help"}>
+            <FieldDescription id={fieldId(name) + ":help"}>
               {typeof description === "string" ? (
                 <InlineCopy>{description}</InlineCopy>
               ) : (
@@ -93,7 +95,7 @@ export function FieldShell({
           {descriptionEnd}
         </div>
       )}
-      {error && <FieldError id={fieldId(name) + "-error"}>{t(error)}</FieldError>}
+      {error && <FieldError id={fieldId(name) + ":error"}>{t(error)}</FieldError>}
     </Field>
   );
 }
@@ -170,8 +172,8 @@ export function TextInput({
     placeholder,
     "aria-required": required || undefined,
     "aria-invalid": invalid || undefined,
-    "aria-describedby": described ? fieldId(name) + "-help" : undefined,
-    "aria-errormessage": invalid ? fieldId(name) + "-error" : undefined,
+    "aria-describedby": described ? fieldId(name) + ":help" : undefined,
+    "aria-errormessage": invalid ? fieldId(name) + ":error" : undefined,
   };
   if (format === "markdown")
     return (
@@ -273,25 +275,38 @@ function ImageField({
   const { t } = useAdminLanguage();
   const picker = useRef<HTMLInputElement>(null);
   const uploadButton = useRef<HTMLButtonElement>(null);
-  const filled = useRef(Boolean(image));
+  const leaving = useRef(false);
   useEffect(() => {
-    if (!image && uploadLocked) return;
-    if (filled.current && !image && document.activeElement === document.body)
-      uploadButton.current?.focus();
-    filled.current = Boolean(image);
+    leaving.current = false;
+    if (uploadLocked || returnTo !== name) return;
+    returnTo = "";
+    if (document.activeElement === document.body)
+      uploadButton.current?.focus({ preventScroll: true });
   }, [image, uploadLocked]);
-  const altId = fieldId(name) + "-alt";
+  const altId = fieldId(name) + ":alt";
+  function remove() {
+    returnTo = name;
+    onChange(undefined);
+  }
   const library = (
     <LibraryDialog
+      returnFocus={() => !leaving.current}
       view="images"
       guide={guide}
       size={image || loading ? "sm" : "default"}
       disabled={uploading || loading}
       choose={(id) => {
-        if (id !== image?.id) onChange({ id, alt: "", decorative: false });
+        if (id === image?.id) return;
+        if (!image) {
+          returnTo = name;
+          leaving.current = true;
+        }
+        onChange({ id, alt: "", decorative: false });
       }}
       deleted={(id) => {
-        if (id === image?.id) onChange(undefined);
+        if (id !== image?.id) return;
+        leaving.current = true;
+        remove();
       }}
     />
   );
@@ -301,14 +316,16 @@ function ImageField({
         ref={picker}
         id={fieldId(name)}
         disabled={uploadLocked || loading}
-        aria-describedby={fieldId(name) + "-help"}
+        aria-describedby={fieldId(name) + ":help"}
         type="file"
         hidden
         accept="image/png,image/webp,image/jpeg"
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
-          if (file) onUpload(file);
+          if (!file) return;
+          returnTo = name;
+          onUpload(file);
         }}
       />
       {image || loading ? (
@@ -338,7 +355,7 @@ function ImageField({
             </Field>
             <div className="flex items-center gap-2">
               <Checkbox
-                id={altId + "-decorative"}
+                id={altId + ":decorative"}
                 checked={image?.decorative ?? false}
                 disabled={!image}
                 onCheckedChange={(checked) =>
@@ -346,7 +363,7 @@ function ImageField({
                 }
               />
               <Label
-                htmlFor={altId + "-decorative"}
+                htmlFor={altId + ":decorative"}
                 className="font-normal max-md:-my-3 max-md:min-h-11 max-md:flex-1"
               >
                 {t("Decorative image")}
@@ -354,6 +371,7 @@ function ImageField({
             </div>
             <div className="mt-auto flex flex-wrap gap-2 max-md:grid max-md:grid-cols-2 max-md:[&>button:last-child]:col-span-full">
               <Button
+                ref={uploadButton}
                 size="sm"
                 disabled={uploadLocked || !image}
                 onClick={() => picker.current?.click()}
@@ -361,12 +379,7 @@ function ImageField({
                 {uploading ? <Spinner /> : <ImageUpIcon />}
                 {t("Replace")}
               </Button>
-              <Button
-                variant="destructive"
-                size="sm"
-                disabled={!image}
-                onClick={() => onChange(undefined)}
-              >
+              <Button variant="destructive" size="sm" disabled={!image} onClick={remove}>
                 <Trash2Icon />
                 {t("Remove")}
               </Button>
@@ -465,7 +478,7 @@ export function ContentField({
               id={fieldId(name)}
               checked={value === true}
               aria-invalid={error ? true : undefined}
-              aria-describedby={field.help ? fieldId(name) + "-help" : undefined}
+              aria-describedby={field.help ? fieldId(name) + ":help" : undefined}
               onCheckedChange={(checked) => onChange(checked === true)}
             />
           )}
@@ -484,8 +497,8 @@ export function ContentField({
               className="w-full"
               aria-required={field.required}
               aria-invalid={Boolean(error)}
-              aria-describedby={field.help ? fieldId(name) + "-help" : undefined}
-              aria-errormessage={error ? fieldId(name) + "-error" : undefined}
+              aria-describedby={field.help ? fieldId(name) + ":help" : undefined}
+              aria-errormessage={error ? fieldId(name) + ":error" : undefined}
             >
               <SelectValue className={canClear ? "min-w-0 pr-12 pointer-fine:md:pr-7" : "min-w-0"}>
                 {(current: string | null) => (
@@ -526,7 +539,7 @@ export function ContentField({
           disabled={disabled || loading}
           required={required}
           invalid={Boolean(error)}
-          describedBy={field.help ? fieldId(name) + "-help" : undefined}
+          describedBy={field.help ? fieldId(name) + ":help" : undefined}
           onChange={onChange}
         />
       ) : field.type === "url" ? (
@@ -542,8 +555,8 @@ export function ContentField({
             disabled={disabled || loading}
             aria-required={field.required || undefined}
             aria-invalid={error ? true : undefined}
-            aria-describedby={field.help ? fieldId(name) + "-help" : undefined}
-            aria-errormessage={error ? fieldId(name) + "-error" : undefined}
+            aria-describedby={field.help ? fieldId(name) + ":help" : undefined}
+            aria-errormessage={error ? fieldId(name) + ":error" : undefined}
             value={typeof value === "string" ? value : ""}
             onChange={(event) => onChange(event.target.value)}
           />
@@ -556,8 +569,8 @@ export function ContentField({
           disabled={disabled || loading}
           aria-required={field.required}
           aria-invalid={Boolean(error)}
-          aria-describedby={field.help ? fieldId(name) + "-help" : undefined}
-          aria-errormessage={error ? fieldId(name) + "-error" : undefined}
+          aria-describedby={field.help ? fieldId(name) + ":help" : undefined}
+          aria-errormessage={error ? fieldId(name) + ":error" : undefined}
           value={typeof value === "string" ? value : ""}
           onChange={onChange}
         />
@@ -568,7 +581,7 @@ export function ContentField({
           required={required}
           invalid={Boolean(error)}
           describedBy={
-            [field.help && fieldId(name) + "-help", field.min !== undefined && "cms-limit-" + name]
+            [field.help && fieldId(name) + ":help", field.min !== undefined && "cms-limit-" + name]
               .filter(Boolean)
               .join(" ") || undefined
           }

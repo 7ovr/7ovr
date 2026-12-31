@@ -27,10 +27,13 @@ function encode(bitmap: ImageBitmap, scale: number, type: string) {
 }
 
 export async function fitImage(file: File): Promise<Blob> {
-  let bitmap: ImageBitmap | undefined;
+  if (typeof createImageBitmap === "undefined" || (await animated(file))) return file;
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) {
+    if (file.size <= maxBytes) return file;
+    throw new Error("Invalid image file");
+  }
   try {
-    if (await animated(file)) return file;
-    bitmap = await createImageBitmap(file);
     let scale = fittedScale(bitmap.width, bitmap.height, file.size);
     if (scale === 1 && file.size <= maxBytes) return file;
     for (let tries = 0; tries < 8; tries++, scale *= 0.8)
@@ -42,7 +45,7 @@ export async function fitImage(file: File): Promise<Blob> {
   } catch {
     return file;
   } finally {
-    bitmap?.close();
+    bitmap.close();
   }
   return file;
 }

@@ -152,6 +152,10 @@ const plainMessages: [RegExp, string][] = [
     "This image is over 16 megapixels. Save a smaller copy and upload that.",
   ],
   [
+    /^Invalid image file$/,
+    "This image can’t be opened. It may be damaged. Upload another PNG, WebP, or JPEG image.",
+  ],
+  [
     /^(Invalid image file|Expected a still)/,
     "This file can’t be used. Upload a still PNG, WebP, or JPEG image.",
   ],
