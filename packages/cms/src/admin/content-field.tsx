@@ -111,7 +111,7 @@ export function LimitHint({
   if (field.type === "number" && field.min !== undefined)
     return (
       <FieldDescription
-        id={fieldId(name) + "-limit"}
+        id={"cms-limit-" + name}
         className={typeof value === "number" && value < field.min ? "text-destructive" : undefined}
       >
         {t("Minimum: {{limit}}", { limit: numberText(field.min, uiLanguage) })}
@@ -275,10 +275,11 @@ function ImageField({
   const uploadButton = useRef<HTMLButtonElement>(null);
   const filled = useRef(Boolean(image));
   useEffect(() => {
+    if (!image && uploadLocked) return;
     if (filled.current && !image && document.activeElement === document.body)
       uploadButton.current?.focus();
     filled.current = Boolean(image);
-  }, [image]);
+  }, [image, uploadLocked]);
   const altId = fieldId(name) + "-alt";
   const library = (
     <LibraryDialog
@@ -567,9 +568,8 @@ export function ContentField({
           required={required}
           invalid={Boolean(error)}
           describedBy={
-            [field.help && "-help", field.min !== undefined && "-limit"]
+            [field.help && fieldId(name) + "-help", field.min !== undefined && "cms-limit-" + name]
               .filter(Boolean)
-              .map((part) => fieldId(name) + part)
               .join(" ") || undefined
           }
           onChange={onChange}
