@@ -1,6 +1,6 @@
 # Image Uploads
 
-Signed-in editors can upload still JPEG, PNG, or WebP images up to 3 MiB and 16 million pixels. The server decodes each image and stores it as an immutable WebP. Only the editor can see an unpublished upload. Anyone can fetch an image while it is used by a live page or post. Previously downloaded copies cannot be recalled. PostgreSQL records the ID, URL, dimensions, and encoded size. [Local Image Storage](local-development.md)
+Signed-in editors can upload still JPEG, PNG, or WebP images up to 3 MiB and 16 million pixels. The server decodes each image and stores it as an immutable WebP. The editor makes a larger photo smaller in the browser before it uploads, with a longest side of 3000 pixels or less, so editors do not need to resize it first. Only the editor can see an unpublished upload. Anyone can fetch an image while it is used by a live page or post. Previously downloaded copies cannot be recalled. PostgreSQL records the ID, URL, dimensions, and encoded size. [Local Image Storage](local-development.md)
 
 ## Image sizes
 

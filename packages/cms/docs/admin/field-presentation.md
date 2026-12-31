@@ -74,6 +74,8 @@ Use **Find field** in the document header to jump to a field by its label, secti
 
 For text fields set `recommendedLength: 60` for guidance or `maxLength: 80` for a publication limit. Both count Unicode code points in the source, including Markdown syntax. The limit also applies to nested fields. Longer drafts remain editable and existing published pages stay readable.
 
+For number fields set `min: 0` to refuse lower numbers at publication. Editors see the minimum under the field. Drafts and existing published pages with a lower number stay readable.
+
 ## Choose Language Flags
 
 The pages and posts lists show a flag for each site language. English uses the British flag and Polish uses the Polish flag. Any other language shows its code. A faded flag marks a language that is not published. The info button beside the flags lists every language with its status.

@@ -227,8 +227,10 @@ export const polish = {
   Next: "Następna",
   "Image unavailable": "Obraz niedostępny",
   "The image could not be loaded.": "Nie udało się wczytać obrazu.",
-  "You can upload `PNG`, `WebP`, or `JPEG` images up to 3 MB.":
-    "Możesz przesyłać obrazy `PNG`, `WebP` i `JPEG` do 3 MB.",
+  "You can upload `PNG`, `WebP`, or `JPEG` images. Photos over 3 MB are made smaller.":
+    "Możesz przesyłać obrazy `PNG`, `WebP` i `JPEG`. Zdjęcia powyżej 3 MB zostaną zmniejszone.",
+  "This number is too low.": "Ta liczba jest za mała.",
+  "Minimum: {{limit}}": "Minimum: {{limit}}",
   "Enter a number, such as 12.50.": "Wpisz liczbę, na przykład 12,50.",
   "This address is taken or reserved by the site. Choose a different one.":
     "Ten adres jest zajęty lub zarezerwowany przez witrynę. Wybierz inny.",

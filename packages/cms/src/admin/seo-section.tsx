@@ -12,7 +12,7 @@ import { Progress } from "@7ovr/ui/progress";
 import { Button } from "@7ovr/ui/button";
 import { Skeleton } from "@7ovr/ui/skeleton";
 import { FieldGroup } from "@7ovr/ui/field";
-import { fieldId, FieldShell, LengthHint, TextInput } from "@/admin/content-field";
+import { fieldId, FieldShell, LimitHint, TextInput } from "@/admin/content-field";
 import { characterCount, type Fields } from "@/schema";
 import { languageName } from "@/admin/client";
 import {
@@ -216,7 +216,13 @@ export function SeoSection({
                     invalid={Boolean(errors.seoTitle)}
                     onChange={(value) => onChange("seoTitle", value)}
                   />
-                  {!loading && <LengthHint field={fields.seoTitle} value={snippetInput.seoTitle} />}
+                  {!loading && (
+                    <LimitHint
+                      name="seoTitle"
+                      field={fields.seoTitle}
+                      value={snippetInput.seoTitle}
+                    />
+                  )}
                 </FieldShell>
               )}
               {names.includes("seoDescription") && fields.seoDescription && (
@@ -268,7 +274,11 @@ export function SeoSection({
                     onChange={(value) => onChange("seoDescription", value)}
                   />
                   {!loading && (
-                    <LengthHint field={fields.seoDescription} value={snippetInput.seoDescription} />
+                    <LimitHint
+                      name="seoDescription"
+                      field={fields.seoDescription}
+                      value={snippetInput.seoDescription}
+                    />
                   )}
                 </FieldShell>
               )}

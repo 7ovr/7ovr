@@ -59,6 +59,7 @@ import { Spinner } from "@7ovr/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@7ovr/ui/tabs";
 import { FieldShell, fieldId } from "@/admin/content-field";
 import { ConfirmDialog } from "@/admin/confirm-dialog";
+import { fitImage } from "@/admin/fit-image";
 import { languageLabel, LanguageSelect } from "@/admin/language-select";
 import { PublicationDialog, type PublicationCheck } from "@/admin/publication-dialog";
 import {
@@ -177,6 +178,8 @@ function fieldErrorFor(error: unknown): [string, string] | null {
   if (url?.[1]) return [url[1], "Enter a web address, a site path, or a fragment."];
   const value = /^Invalid value: (.+)$/.exec(error.message);
   if (value?.[1]) return [value[1], "Enter a number, such as 12.50."];
+  const number = /^Invalid number: (.+)$/.exec(error.message);
+  if (number?.[1]) return [number[1], "This number is too low."];
   const required = /^Missing required field: (.+)$/.exec(error.message);
   const arrayLength = /^Invalid array length: (.+)$/.exec(error.message);
   if (arrayLength?.[1]) return [arrayLength[1], "Check the number of items."];
@@ -751,10 +754,11 @@ function ScopeEditor(props: ScopeEditorProps) {
     setUploading(name);
     void run("upload", async () => {
       try {
+        const image = await fitImage(file);
         const result = await api(responses.uploaded, endpoint + "?operation=upload", {
           method: "POST",
           headers: { "x-cms-filename": encodeURIComponent(file.name) },
-          body: file,
+          body: image,
         });
         if (result.duplicate)
           setNotice("An identical image exists. This upload is a separate copy.");

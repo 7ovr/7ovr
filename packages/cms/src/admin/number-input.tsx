@@ -9,14 +9,14 @@ export function NumberInput({
   value,
   required,
   invalid,
-  described,
+  describedBy,
   onChange,
 }: {
   id: string;
   value: unknown;
   required: boolean;
   invalid: boolean;
-  described: boolean;
+  describedBy: string | undefined;
   onChange: (value: number | string | undefined) => void;
 }) {
   const { t, uiLanguage } = useAdminLanguage();
@@ -37,7 +37,7 @@ export function NumberInput({
         autoComplete="off"
         aria-required={required || undefined}
         aria-invalid={invalid || wrong || undefined}
-        aria-describedby={described ? id + "-help" : undefined}
+        aria-describedby={describedBy}
         aria-errormessage={invalid ? id + "-error" : wrong ? id + "-number" : undefined}
         value={text}
         onChange={(event) => change(event.target.value)}

@@ -555,3 +555,69 @@ test("an image keeps its address and its whole description", () => {
     }
   }
 });
+
+test("line breaks and unusual spaces in an image keep a table row whole", () => {
+  const { doc, paragraph, table, table_row, table_header, table_cell, image } = schema.nodes;
+  const photo = image.create({
+    src: "/x.jpg",
+    alt: "Front\n\nand  back\u00a0side",
+    title: "A\n\nB",
+  });
+  const row = (type, ...content) =>
+    table_row.create(null, [type.create(null, content), type.create(null, schema.text("10"))]);
+  const grid = table.create(null, [row(table_header, photo), row(table_cell, photo)]);
+  const saved = markdownParser.parse(markdownSerializer.serialize(doc.create(null, grid)));
+  assert.equal(saved.childCount, 1);
+  saved.firstChild.forEach((cells) => {
+    const { alt, title } = cells.firstChild.firstChild.attrs;
+    assert.deepEqual([alt, title], ["Front and  back\u00a0side", "A B"]);
+    assert.equal(cells.lastChild.textContent, "10");
+  });
+  const alone = doc.create(null, paragraph.create(null, photo));
+  const { alt, title } = markdownParser.parse(markdownSerializer.serialize(alone)).firstChild
+    .firstChild.attrs;
+  assert.deepEqual([alt, title], ["Front and  back\u00a0side", "A B"]);
+});
+
+test("an indent made with non-breaking spaces survives a save", () => {
+  const { doc, paragraph, heading, table, table_row, table_header, hard_break } = schema.nodes;
+  const [bold, code] = [schema.marks.strong.create(), schema.marks.code.create()];
+  for (const content of [
+    [schema.text("\u00a0\u00a0 Indented")],
+    [schema.text("\u00a0- not a list")],
+    [schema.text("\u00a0"), schema.text("Bold", [bold]), schema.text(" text")],
+    [schema.text("\u2003Wide")],
+    [schema.text("a"), schema.text(" \u00a0 ", [code]), schema.text("b")],
+  ]) {
+    const source = doc.create(null, [
+      paragraph.create(null, content),
+      heading.create({ level: 2 }, content),
+      paragraph.create(null, [schema.text("Line"), hard_break.create(), ...content]),
+      table.create(null, table_row.create(null, table_header.create(null, content))),
+    ]);
+    const markdown = markdownSerializer.serialize(source);
+    const saved = markdownParser.parse(markdown);
+    assert.ok(saved.eq(source), markdown);
+    assert.equal(markdownSerializer.serialize(saved), markdown);
+  }
+  const empty = table_header.create(null, schema.text("\u00a0"));
+  const blank = doc.create(null, table.create(null, table_row.create(null, empty)));
+  assert.equal(markdownSerializer.serialize(blank), "|  |\n| --- |\n");
+});
+
+test("a long run of spaces does not slow down saving", () => {
+  const { doc, paragraph, table, table_row, table_header } = schema.nodes;
+  for (const space of [" ", "\u00a0"]) {
+    const long = schema.text("a" + space.repeat(50_000) + "b");
+    const cells = table_row.create(null, table_header.create(null, long));
+    const code = schema.text(space.repeat(50_000) + "`", [schema.marks.code.create()]);
+    const source = doc.create(null, [
+      table.create(null, cells),
+      paragraph.create(null, long),
+      paragraph.create(null, [schema.text("x"), code]),
+    ]);
+    const started = performance.now();
+    markdownSerializer.serialize(source);
+    assert.ok(performance.now() - started < 1500);
+  }
+});

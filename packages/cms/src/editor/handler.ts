@@ -107,6 +107,7 @@ function fieldDefinitions(fields: Fields): Fields {
             recommendedLength: field.recommendedLength,
           },
         ];
+      if (type === "number") return [key, { ...common, type, min: field.min }];
       if (type === "select") return [key, { ...common, type, options: field.options }];
       if (type === "computed")
         return [

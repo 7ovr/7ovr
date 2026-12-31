@@ -5,6 +5,7 @@ import { useAdminLanguage } from "@/admin/i18n";
 import { InlineCopy } from "@/admin/inline-copy";
 import { LibraryDialog } from "@/admin/library-dialog";
 import { NumberInput } from "@/admin/number-input";
+import { numberText } from "@/admin/number-value";
 import { LinkInput, type LinkTarget } from "@/admin/link-input";
 import { DateInput } from "@/admin/date-input";
 import { StatePanel } from "@7ovr/ui/state-panel";
@@ -97,10 +98,27 @@ export function FieldShell({
   );
 }
 
-export function LengthHint({ field, value }: { field: FieldDefinition; value: string }) {
-  const { t } = useAdminLanguage();
+export function LimitHint({
+  name,
+  field,
+  value,
+}: {
+  name: string;
+  field: FieldDefinition;
+  value: unknown;
+}) {
+  const { t, uiLanguage } = useAdminLanguage();
+  if (field.type === "number" && field.min !== undefined)
+    return (
+      <FieldDescription
+        id={"cms-limit-" + name}
+        className={typeof value === "number" && value < field.min ? "text-destructive" : undefined}
+      >
+        {t("Minimum: {{limit}}", { limit: numberText(field.min, uiLanguage) })}
+      </FieldDescription>
+    );
   if (field.type !== "text" || (!field.maxLength && !field.recommendedLength)) return null;
-  const count = characterCount(value);
+  const count = characterCount(typeof value === "string" ? value : "");
   return (
     <FieldDescription
       className={
@@ -232,6 +250,7 @@ interface ImageFieldProps {
   required: boolean;
   error: string | undefined;
   uploading: boolean;
+  uploadLocked: boolean;
   loading?: boolean;
   onUpload: (file: File) => void;
   onChange: (value: ImageValue | undefined) => void;
@@ -246,6 +265,7 @@ function ImageField({
   required,
   error,
   uploading,
+  uploadLocked,
   loading = false,
   onUpload,
   onChange,
@@ -255,10 +275,11 @@ function ImageField({
   const uploadButton = useRef<HTMLButtonElement>(null);
   const filled = useRef(Boolean(image));
   useEffect(() => {
+    if (!image && uploadLocked) return;
     if (filled.current && !image && document.activeElement === document.body)
       uploadButton.current?.focus();
     filled.current = Boolean(image);
-  }, [image]);
+  }, [image, uploadLocked]);
   const altId = fieldId(name) + "-alt";
   const library = (
     <LibraryDialog
@@ -279,7 +300,7 @@ function ImageField({
       <Input
         ref={picker}
         id={fieldId(name)}
-        disabled={uploading || loading}
+        disabled={uploadLocked || loading}
         aria-describedby={fieldId(name) + "-help"}
         type="file"
         hidden
@@ -334,7 +355,7 @@ function ImageField({
             <div className="mt-auto flex flex-wrap gap-2 max-md:grid max-md:grid-cols-2 max-md:[&>button:last-child]:col-span-full">
               <Button
                 size="sm"
-                disabled={uploading || !image}
+                disabled={uploadLocked || !image}
                 onClick={() => picker.current?.click()}
               >
                 {uploading ? <Spinner /> : <ImageUpIcon />}
@@ -357,7 +378,7 @@ function ImageField({
         <div className="flex flex-wrap items-center gap-2 max-md:[&>button]:grow">
           <Button
             ref={uploadButton}
-            disabled={uploading}
+            disabled={uploadLocked}
             onClick={() => picker.current?.click()}
             className="w-fit"
           >
@@ -380,6 +401,7 @@ interface ContentFieldProps {
   value: FieldValue;
   error: string | undefined;
   uploading: boolean;
+  uploadLocked: boolean;
   onUpload: (file: File) => void;
   onChange: (value: FieldValue) => void;
 }
@@ -393,6 +415,7 @@ export function ContentField({
   value,
   error,
   uploading,
+  uploadLocked,
   onUpload,
   onChange,
 }: ContentFieldProps) {
@@ -402,7 +425,10 @@ export function ContentField({
   const canClear =
     field.type === "select" && !field.required && typeof value === "string" && value !== "";
   if (field.type === "image") {
-    const help = [field.help, t("You can upload `PNG`, `WebP`, or `JPEG` images up to 3 MB.")]
+    const help = [
+      field.help,
+      t("You can upload `PNG`, `WebP`, or `JPEG` images. Photos over 3 MB are made smaller."),
+    ]
       .filter(Boolean)
       .join(" ");
     return (
@@ -416,6 +442,7 @@ export function ContentField({
         required={required}
         error={error}
         uploading={uploading}
+        uploadLocked={uploadLocked}
         onUpload={onUpload}
         onChange={onChange}
       />
@@ -540,7 +567,11 @@ export function ContentField({
           value={value}
           required={required}
           invalid={Boolean(error)}
-          described={Boolean(field.help)}
+          describedBy={
+            [field.help && fieldId(name) + "-help", field.min !== undefined && "cms-limit-" + name]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
           onChange={onChange}
         />
       ) : (
@@ -556,9 +587,7 @@ export function ContentField({
           onChange={onChange}
         />
       )}
-      {!loading && field.type === "text" && (
-        <LengthHint field={field} value={typeof value === "string" ? value : ""} />
-      )}
+      {!loading && <LimitHint name={name} field={field} value={value} />}
     </FieldShell>
   );
 }
