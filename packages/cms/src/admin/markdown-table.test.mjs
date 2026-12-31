@@ -536,3 +536,22 @@ test("formatted text inside a word, a number or a link reads back exactly", () =
     assert.deepEqual(letters(markdownParser.parse(markdown)), letters(source), markdown);
   }
 });
+
+test("an image keeps its address and its whole description", () => {
+  const read = (source) => markdownParser.parse(source).firstChild.firstChild.attrs;
+  assert.equal(read("![City *Łódź* `today`](/x.jpg)").alt, "City Łódź today");
+  for (const [src, alt] of [
+    ["/x.ico?x=3&copy;foo", null],
+    ["/x_(1).png", "A *star*, [note] & <tag@example.com>"],
+    ["/%C5%82.png", "Łódź &amp; me"],
+  ]) {
+    const image = schema.nodes.image.create({ src, alt, title: '"Q" &copy;' });
+    const link = schema.marks.link.create({ href: "/a" });
+    const { doc, paragraph } = schema.nodes;
+    for (const content of [image, [schema.text("a"), image.mark([link]), schema.text("b")]]) {
+      const source = doc.create(null, paragraph.create(null, content));
+      const markdown = markdownSerializer.serialize(source);
+      assert.ok(markdownParser.parse(markdown).eq(source), markdown);
+    }
+  }
+});

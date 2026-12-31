@@ -67,8 +67,17 @@ function withTables<N extends string, M extends string>(base: Schema<N, M>) {
 
 export const schema = withTables(basic);
 
-export const markdownParser = new MarkdownParser(schema, createMarkdownParser(), {
+const markdown = createMarkdownParser();
+export const markdownParser = new MarkdownParser(schema, markdown, {
   ...defaultMarkdownParser.tokens,
+  image: {
+    node: "image",
+    getAttrs: (token) => ({
+      src: token.attrGet("src"),
+      title: token.attrGet("title") || null,
+      alt: markdown.renderer.renderInlineAsText(token.children ?? [], markdown.options, {}) || null,
+    }),
+  },
   table: { block: "table" },
   thead: { ignore: true },
   tbody: { ignore: true },
@@ -90,7 +99,6 @@ export const markdownParser = new MarkdownParser(schema, createMarkdownParser(),
 const { marks, nodes } = defaultMarkdownSerializer;
 type Render = (typeof nodes)[string];
 const options = { escapeExtraCharacters: /&(?=#?\w+;)|#(?=#*$)/g };
-const { normalizeLink } = createMarkdownParser();
 const encoded = (text: string) => "&#" + text.codePointAt(0) + ";";
 
 interface Atom {
@@ -102,36 +110,48 @@ interface Atom {
   blank: boolean;
 }
 
+function look(node: Node) {
+  const has = (type: MarkType) => type.isInSet(node.marks);
+  const style = (has(schema.marks.em) ? 1 : 0) + (has(schema.marks.strong) ? 2 : 0);
+  return { link: has(schema.marks.link), code: !!has(schema.marks.code), style };
+}
+
 function atoms(block: Node) {
   const found: Atom[] = [];
   block.forEach((node, _, index) => {
-    const has = (type: MarkType) => type.isInSet(node.marks);
-    const style = (has(schema.marks.em) ? 1 : 0) + (has(schema.marks.strong) ? 2 : 0);
-    const atom = { node, index, link: has(schema.marks.link), style };
-    const whole = !node.isText || has(schema.marks.code);
-    for (const text of whole ? [node.text ?? ""] : node.text!)
-      found.push({
-        ...atom,
-        text,
-        blank: whole ? node.type === schema.nodes.hard_break : !text.trim(),
-      });
+    const { link, code, style } = look(node);
+    const whole = !node.isText || code;
+    for (const text of whole ? [node.text ?? ""] : node.text!) {
+      const blank = whole ? node.type === schema.nodes.hard_break : !text.trim();
+      found.push({ text, node, index, link, style, blank });
+    }
   });
   return found;
 }
 
 function reading(block: Node) {
-  return atoms(block)
-    .map(({ text, node, link, style, blank }) => {
-      if (blank) return text ? " " : "\n";
-      const { href, title } = link?.attrs ?? {};
-      const code = schema.marks.code.isInSet(node.marks);
-      const target = link && normalizeLink(href) + title;
-      return JSON.stringify([text, !!code, !node.isText && node.attrs, target, style]);
+  return block.children
+    .map((node) => {
+      if (node.type === schema.nodes.hard_break) return "\n";
+      const { link, code, style } = look(node);
+      const { src = "", alt, title } = node.attrs;
+      const image = [markdown.normalizeLink(src), alt || null, title];
+      const target = link && [markdown.normalizeLink(link.attrs.href), link.attrs.title];
+      const mark = JSON.stringify([code, image, target, style]);
+      if (!node.isText || code) return (node.text ?? "") + mark;
+      return Array.from(node.text!, (letter) => (letter.trim() ? letter + mark : " ")).join("");
     })
     .join("")
     .replace(/ *\n */g, "\n")
     .trim();
 }
+
+const literal = (text: string) => text.replace(/[\\`*_~[\]<>&!#]/g, "\\$&");
+const destination = (address: string, title: string | null) =>
+  "](" +
+  address.replace(/[\\()"&<>]/g, "\\$&") +
+  (title ? ' "' + title.replace(/[\\"&]/g, "\\$&") + '"' : "") +
+  ")";
 
 function writeExactly(state: MarkdownSerializerState, block: Node) {
   const all = atoms(block);
@@ -156,8 +176,11 @@ function writeExactly(state: MarkdownSerializerState, block: Node) {
       sign = linked && before?.style && sign === "*" ? "_" : "*";
       write(sign.repeat(style));
     }
-    if (!node.isText) state.render(node, block, index);
-    else if (schema.marks.code.isInSet(node.marks)) {
+    if (node.type === schema.nodes.image) {
+      const { src, alt, title } = node.attrs;
+      write("![" + literal((alt ?? "").replace(/\s+/g, " ")) + destination(src, title));
+    } else if (!node.isText) state.render(node, block, index);
+    else if (look(node).code) {
       const fence = "`".repeat(Math.max(0, ...(text.match(/`+/g) ?? []).map((x) => x.length)) + 1);
       const space = /^`|`$|^ .*\S.* $/.test(text) ? " " : "";
       write(fence + space + text + space + fence);
@@ -166,39 +189,43 @@ function writeExactly(state: MarkdownSerializerState, block: Node) {
       const starts = fresh && /^(?:[-+=>|:]|\d{1,9}[.)])/.test(line.join(""));
       const beside = !style && ((linked && before?.style) || (links && after?.style));
       if (starts || (beside && /[^\s!-/:-@[-`{-~]/.test(text))) write(encoded(text));
-      else write(text.replace(/[\\`*_~[\]<>&!#]/, "\\$&"));
+      else write(literal(text));
     }
     if (style && !joined(atom, after)) write(sign.repeat(style));
-    if (link && !links) {
-      const { href, title } = link.attrs;
-      write("](" + href.replace(/[\\()"&<>]/g, "\\$&"));
-      write((title ? ' "' + title.replace(/[\\"&]/g, "\\$&") + '"' : "") + ")");
-    }
+    if (link && !links) write(destination(link.attrs.href, link.attrs.title));
     fresh = blank && (fresh || !text);
   });
 }
 
-const checked = new WeakMap<Fragment, { type: NodeType; same: boolean }>();
-function readsBack(block: Node) {
+const exactSerializer = new MarkdownSerializer(
+  { ...nodes, paragraph: writeExactly, heading: writeExactly },
+  marks,
+  options,
+);
+
+const checked = new WeakMap<Fragment, { type: NodeType; exact: string | undefined }>();
+function exactText(block: Node) {
   const { content, type } = block;
   const known = checked.get(content);
-  if (!content.size || known?.type === type) return known?.same ?? true;
-  const saved = plainSerializer.serialize(schema.nodes.doc.create(null, block));
-  const { childCount, firstChild } = markdownParser.parse(saved);
+  if (!content.size || known?.type === type) return known?.exact;
+  const source = schema.nodes.doc.create(null, block);
+  const { childCount, firstChild } = markdownParser.parse(plainSerializer.serialize(source));
   const same =
     childCount === 1 &&
     firstChild!.type === type &&
     (firstChild!.eq(block) || reading(firstChild!) === reading(block));
-  checked.set(content, { type, same });
-  return same;
+  const exact = same ? undefined : exactSerializer.serialize(source);
+  checked.set(content, { type, exact });
+  return exact;
 }
 
 const exactly =
   (render: Render): Render =>
   (state, node, parent, index) => {
-    if (readsBack(node)) return render(state, node, parent, index);
+    const exact = exactText(node);
+    if (exact === undefined) return render(state, node, parent, index);
     if (node.type === schema.nodes.heading) state.write("#".repeat(node.attrs.level) + " ");
-    writeExactly(state, node);
+    state.text(exact, false);
     state.closeBlock(node);
   };
 
