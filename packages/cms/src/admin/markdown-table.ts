@@ -130,7 +130,7 @@ function atoms(block: Node) {
 }
 
 const isSpace = (text: string) => /^[ \t\r\n]$/.test(text);
-const oneLine = (text: string) => text.replace(/\s*[\r\n]\s*/g, " ");
+const oneLine = (text: string) => text.replace(/(?<!\s)\s*[\r\n]\s*/g, " ");
 
 function reading(block: Node) {
   return block.children
@@ -147,8 +147,9 @@ function reading(block: Node) {
       ).join("");
     })
     .join("")
-    .replace(/ *\n */g, "\n")
-    .replace(/^[ \n]+|\s+$/g, "");
+    .replace(/(?<! ) *\n */g, "\n")
+    .replace(/^[ \n]+/, "")
+    .trimEnd();
 }
 
 const literal = (text: string) => text.replace(/[\\`*_~[\]<>&!#]/g, "\\$&");
@@ -187,7 +188,7 @@ function writeExactly(state: MarkdownSerializerState, block: Node) {
     } else if (!node.isText) state.render(node, block, index);
     else if (look(node).code) {
       const fence = "`".repeat(Math.max(0, ...(text.match(/`+/g) ?? []).map((x) => x.length)) + 1);
-      const space = /^`|`$|^ .*[^ ].* $/.test(text) ? " " : "";
+      const space = /^`|`$/.test(text) || (/^ .*[^ ]/.test(text) && text.endsWith(" ")) ? " " : "";
       write(fence + space + text + space + fence);
     } else if (!fresh || link || !isSpace(text)) {
       const line = all.slice(at, at + 11).map((next) => next.text);

@@ -27,10 +27,10 @@ function encode(bitmap: ImageBitmap, scale: number, type: string) {
 }
 
 export async function fitImage(file: File): Promise<Blob> {
-  if (await animated(file)) return file;
-  const bitmap = await createImageBitmap(file).catch(() => null);
-  if (!bitmap) return file;
+  let bitmap: ImageBitmap | undefined;
   try {
+    if (await animated(file)) return file;
+    bitmap = await createImageBitmap(file);
     let scale = fittedScale(bitmap.width, bitmap.height, file.size);
     if (scale === 1 && file.size <= maxBytes) return file;
     for (let tries = 0; tries < 8; tries++, scale *= 0.8)
@@ -39,8 +39,10 @@ export async function fitImage(file: File): Promise<Blob> {
         if (image && image.size <= maxBytes) return image;
         if (image?.type === "image/webp") break;
       }
+  } catch {
     return file;
   } finally {
-    bitmap.close();
+    bitmap?.close();
   }
+  return file;
 }

@@ -216,7 +216,13 @@ export function SeoSection({
                     invalid={Boolean(errors.seoTitle)}
                     onChange={(value) => onChange("seoTitle", value)}
                   />
-                  {!loading && <LimitHint field={fields.seoTitle} value={snippetInput.seoTitle} />}
+                  {!loading && (
+                    <LimitHint
+                      name="seoTitle"
+                      field={fields.seoTitle}
+                      value={snippetInput.seoTitle}
+                    />
+                  )}
                 </FieldShell>
               )}
               {names.includes("seoDescription") && fields.seoDescription && (
@@ -268,7 +274,11 @@ export function SeoSection({
                     onChange={(value) => onChange("seoDescription", value)}
                   />
                   {!loading && (
-                    <LimitHint field={fields.seoDescription} value={snippetInput.seoDescription} />
+                    <LimitHint
+                      name="seoDescription"
+                      field={fields.seoDescription}
+                      value={snippetInput.seoDescription}
+                    />
                   )}
                 </FieldShell>
               )}

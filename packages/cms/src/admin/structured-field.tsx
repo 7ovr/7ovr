@@ -71,6 +71,7 @@ export function StructuredField(props: Props) {
         loading={props.loading}
         disabled={props.disabled}
         uploading={props.uploading === name}
+        uploadLocked={props.uploading !== ""}
         onUpload={(file) => props.onUpload(name, file)}
         onChange={(v) => onChange(name, v)}
       />

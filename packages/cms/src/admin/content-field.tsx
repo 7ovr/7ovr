@@ -98,11 +98,20 @@ export function FieldShell({
   );
 }
 
-export function LimitHint({ field, value }: { field: FieldDefinition; value: unknown }) {
+export function LimitHint({
+  name,
+  field,
+  value,
+}: {
+  name: string;
+  field: FieldDefinition;
+  value: unknown;
+}) {
   const { t, uiLanguage } = useAdminLanguage();
   if (field.type === "number" && field.min !== undefined)
     return (
       <FieldDescription
+        id={fieldId(name) + "-limit"}
         className={typeof value === "number" && value < field.min ? "text-destructive" : undefined}
       >
         {t("Minimum: {{limit}}", { limit: numberText(field.min, uiLanguage) })}
@@ -241,6 +250,7 @@ interface ImageFieldProps {
   required: boolean;
   error: string | undefined;
   uploading: boolean;
+  uploadLocked: boolean;
   loading?: boolean;
   onUpload: (file: File) => void;
   onChange: (value: ImageValue | undefined) => void;
@@ -255,6 +265,7 @@ function ImageField({
   required,
   error,
   uploading,
+  uploadLocked,
   loading = false,
   onUpload,
   onChange,
@@ -288,7 +299,7 @@ function ImageField({
       <Input
         ref={picker}
         id={fieldId(name)}
-        disabled={uploading || loading}
+        disabled={uploadLocked || loading}
         aria-describedby={fieldId(name) + "-help"}
         type="file"
         hidden
@@ -343,7 +354,7 @@ function ImageField({
             <div className="mt-auto flex flex-wrap gap-2 max-md:grid max-md:grid-cols-2 max-md:[&>button:last-child]:col-span-full">
               <Button
                 size="sm"
-                disabled={uploading || !image}
+                disabled={uploadLocked || !image}
                 onClick={() => picker.current?.click()}
               >
                 {uploading ? <Spinner /> : <ImageUpIcon />}
@@ -366,7 +377,7 @@ function ImageField({
         <div className="flex flex-wrap items-center gap-2 max-md:[&>button]:grow">
           <Button
             ref={uploadButton}
-            disabled={uploading}
+            disabled={uploadLocked}
             onClick={() => picker.current?.click()}
             className="w-fit"
           >
@@ -389,6 +400,7 @@ interface ContentFieldProps {
   value: FieldValue;
   error: string | undefined;
   uploading: boolean;
+  uploadLocked: boolean;
   onUpload: (file: File) => void;
   onChange: (value: FieldValue) => void;
 }
@@ -402,6 +414,7 @@ export function ContentField({
   value,
   error,
   uploading,
+  uploadLocked,
   onUpload,
   onChange,
 }: ContentFieldProps) {
@@ -428,6 +441,7 @@ export function ContentField({
         required={required}
         error={error}
         uploading={uploading}
+        uploadLocked={uploadLocked}
         onUpload={onUpload}
         onChange={onChange}
       />
@@ -552,7 +566,12 @@ export function ContentField({
           value={value}
           required={required}
           invalid={Boolean(error)}
-          described={Boolean(field.help)}
+          describedBy={
+            [field.help && "-help", field.min !== undefined && "-limit"]
+              .filter(Boolean)
+              .map((part) => fieldId(name) + part)
+              .join(" ") || undefined
+          }
           onChange={onChange}
         />
       ) : (
@@ -568,7 +587,7 @@ export function ContentField({
           onChange={onChange}
         />
       )}
-      {!loading && <LimitHint field={field} value={value} />}
+      {!loading && <LimitHint name={name} field={field} value={value} />}
     </FieldShell>
   );
 }

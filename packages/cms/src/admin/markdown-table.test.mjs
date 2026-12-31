@@ -604,3 +604,20 @@ test("an indent made with non-breaking spaces survives a save", () => {
   const blank = doc.create(null, table.create(null, table_row.create(null, empty)));
   assert.equal(markdownSerializer.serialize(blank), "|  |\n| --- |\n");
 });
+
+test("a long run of spaces does not slow down saving", () => {
+  const { doc, paragraph, table, table_row, table_header } = schema.nodes;
+  for (const space of [" ", "\u00a0"]) {
+    const long = schema.text("a" + space.repeat(50_000) + "b");
+    const cells = table_row.create(null, table_header.create(null, long));
+    const code = schema.text(space.repeat(50_000) + "`", [schema.marks.code.create()]);
+    const source = doc.create(null, [
+      table.create(null, cells),
+      paragraph.create(null, long),
+      paragraph.create(null, [schema.text("x"), code]),
+    ]);
+    const started = performance.now();
+    markdownSerializer.serialize(source);
+    assert.ok(performance.now() - started < 1500);
+  }
+});
