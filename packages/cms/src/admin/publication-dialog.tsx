@@ -180,7 +180,7 @@ export function PublicationDialog({
             )}
             <div className="grid min-w-0 gap-2 border-y py-3">
               <h3 className="font-medium">
-                {live ? t("Changes since publication") : t("Not currently live")}
+                {live ? t("Changes since publication") : t("Going live now")}
               </h3>
               {!!changes.length && (
                 <ul className="flex flex-wrap gap-1.5">

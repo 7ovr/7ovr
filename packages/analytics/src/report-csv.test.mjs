@@ -52,3 +52,19 @@ test("CSV summarizes current and prior gaps once per period and labels only the 
       .every((line) => line.endsWith(',"storage"')),
   );
 });
+
+test("a semicolon export keeps the same cells", () => {
+  const comma = reportCsv(report).split("\r\n");
+  const semicolon = reportCsv(report, ";").split("\r\n");
+  assert.equal(semicolon.length, comma.length);
+  assert.ok(semicolon[0].startsWith('\uFEFF"scope";"page"'));
+  assert.equal(semicolon[0].split(";").length, comma[0].split(",").length);
+});
+
+test("a panel export uses the panel language for headers and values", () => {
+  const lines = reportCsv(report, ";", "pl").split("\r\n");
+  assert.ok(lines[0].startsWith('\uFEFF"Zakres";"Strona";"Od"'));
+  assert.ok(lines[1].startsWith('"Cała witryna"') && lines[1].includes('"Dziś w toku"'));
+  assert.equal(lines[0].split(";").length, lines[1].split(";").length);
+  assert.ok(reportCsv(report, ",", "en").includes('"Whole site"'));
+});

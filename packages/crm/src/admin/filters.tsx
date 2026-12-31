@@ -14,24 +14,40 @@ export function InboxSearch({
   busy: boolean;
   label: string;
   onSearch: (value: string) => void;
-  onPending: (pending: boolean) => void;
+  onPending: (pending: string | undefined) => void;
 }) {
   const t = useCopy();
   const [draft, setDraft] = useState(query);
   const attempted = useRef(query);
-  useEffect(() => onPending(draft.trim() !== query), [draft, query, onPending]);
+  const newer = useRef(false);
+  useEffect(() => {
+    const next = draft.trim();
+    onPending(next === query ? undefined : next);
+  }, [draft, query, onPending]);
   useEffect(() => {
     if (attempted.current !== query) {
       attempted.current = query;
-      setDraft(query);
+      if (!newer.current) setDraft(query);
+      newer.current = false;
     }
   }, [query]);
   useEffect(() => {
+    function onPop() {
+      attempted.current = query;
+      newer.current = false;
+      setDraft(query);
+    }
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [query]);
+  useEffect(() => {
     const next = draft.trim();
+    if (!busy && next === query) newer.current = false;
     if (busy || next === query || next === attempted.current) return;
     const timer = window.setTimeout(
       () => {
         attempted.current = next;
+        newer.current = false;
         onSearch(next);
       },
       next ? 250 : 0,
@@ -46,7 +62,8 @@ export function InboxSearch({
       value={draft}
       maxLength={120}
       onChange={(value) => {
-        if (!busy) attempted.current = query;
+        if (busy) newer.current = true;
+        else attempted.current = query;
         setDraft(value);
       }}
     />

@@ -203,7 +203,7 @@ function Workspace({
       if (target?.scope) {
         url.searchParams.set("entry", target.id);
         url.searchParams.set("locale", target.scope);
-      } else setError(t("This page is not available in the CMS."));
+      } else setError("This page is not available in the CMS.");
     }
     url.searchParams.delete("editPath");
     const id = url.searchParams.get("entry");
@@ -230,9 +230,12 @@ function Workspace({
       available[0] ??
       "pages";
     setSection(nextKind);
-    setList(
-      readList(url.searchParams, sectionKind(nextKind), data.site.collections?.[nextKind]?.columns),
+    const next = readList(
+      url.searchParams,
+      sectionKind(nextKind),
+      data.site.collections?.[nextKind]?.columns,
     );
+    setList((current) => (searchInUrl || nextKind !== section ? next : { ...next, q: current.q }));
     setEntryId(row?.id ?? null);
     setUnsaved(fresh);
     setLocale(
@@ -338,6 +341,10 @@ function Workspace({
   useEffect(() => {
     if (catalog && !entryId) clearRecovery();
   }, [catalog, entryId]);
+  useEffect(() => {
+    if (catalog && document.activeElement === document.body)
+      content.current?.focus({ preventScroll: true });
+  }, [section, entryId]);
   function report(e: unknown) {
     if (signal?.aborted) return;
     if (e instanceof RequestError && e.status === 401) {
@@ -354,7 +361,7 @@ function Workspace({
       setError("");
       return;
     }
-    setError(t(message(e)));
+    setError(message(e));
   }
   async function refresh(restoreRoute = true) {
     const data = await api(responses.catalog, endpoint, {
@@ -465,7 +472,7 @@ function Workspace({
   ) as NonNullable<ReturnType<typeof collections.get>>;
   const definition = kind === "collections" ? catalog?.site.collections?.[section] : undefined;
   const titleKey = definition ? collectionRowLabel(definition) : undefined;
-  const values = useCollectionValues(
+  const columnValues = useCollectionValues(
     definition && !entryId ? section : null,
     locale,
     catalog?.entries,
@@ -537,7 +544,7 @@ function Workspace({
     const documentRows = visible
       .map(({ row, scopes }) => {
         const shown = display(row);
-        const derived = titleKey ? values?.get(row.id)?.[titleKey] : undefined;
+        const derived = titleKey ? columnValues.values?.get(row.id)?.[titleKey] : undefined;
         const title =
           shown.untitled && typeof derived === "string" && derived
             ? { ...shown, text: derived, untitled: false }
@@ -582,7 +589,7 @@ function Workspace({
     entry,
     kind,
     titleKey,
-    values,
+    columnValues.values,
     locale,
     list.translation,
     pageNames,
@@ -599,7 +606,7 @@ function Workspace({
       maxLength={maxPasswordLength}
       changeInterfaceLanguage={changeInterfaceLanguage}
       brand={brand}
-      error={error}
+      error={t(error)}
       busy={busy}
       onSubmit={(password) =>
         void run(async () => {
@@ -619,7 +626,7 @@ function Workspace({
           }
           if (lostRecovery.current) {
             lostRecovery.current = false;
-            setError(t("Your previous sign-in ended. The recovery copy was discarded."));
+            setError("Your previous sign-in ended. The recovery copy was discarded.");
           }
           setLogin(false);
           setSession((value) => value + 1);
@@ -633,7 +640,7 @@ function Workspace({
       <WorkspaceStatus
         className="cms-root"
         brand={brand}
-        error={error}
+        error={t(error)}
         description={t("Preparing your workspace and loading the pages and posts you can edit.")}
         onRetry={() => void run(async () => void (await refresh()))}
       />
@@ -740,7 +747,11 @@ function Workspace({
             </WarningAlert>
           )}
           {error && (
-            <WorkspaceError message={error} dismiss={t("Dismiss")} onDismiss={() => setError("")} />
+            <WorkspaceError
+              message={t(error)}
+              dismiss={t("Dismiss")}
+              onDismiss={() => setError("")}
+            />
           )}
           {entry ? (
             <DocumentEditor
@@ -784,25 +795,27 @@ function Workspace({
               collection={
                 definition && {
                   ...collectionLabels(site, section, translations, t),
-                  columns: (definition.columns ?? []).map((key) => {
-                    const field = definition.fields[key]!;
-                    const name = field.label ?? t(fieldLabel(key));
-                    return {
-                      key,
-                      field:
-                        field.type === "select"
-                          ? {
-                              ...field,
-                              options: field.options.map((option) => ({
-                                ...option,
-                                label: translations?.[option.label] ?? option.label,
-                              })),
-                            }
-                          : field,
-                      label: translations?.[name] ?? name,
-                    };
-                  }),
-                  values,
+                  columns: (definition.columns ?? [])
+                    .filter((key) => key !== collectionRowLabel(definition))
+                    .map((key) => {
+                      const field = definition.fields[key]!;
+                      const name = field.label ?? t(fieldLabel(key));
+                      return {
+                        key,
+                        field:
+                          field.type === "select"
+                            ? {
+                                ...field,
+                                options: field.options.map((option) => ({
+                                  ...option,
+                                  label: translations?.[option.label] ?? option.label,
+                                })),
+                              }
+                            : field,
+                        label: translations?.[name] ?? name,
+                      };
+                    }),
+                  ...columnValues,
                   order: Array.from(collection.keys()),
                   onReorder: (ids, expected) =>
                     void run(async () => {

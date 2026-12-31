@@ -1,5 +1,6 @@
 import { useAdminLanguage } from "@/admin/i18n";
 import type { ReactNode } from "react";
+import { cn } from "cn";
 import { Button } from "@7ovr/ui/button";
 import type { Fields } from "@/schema";
 import { Field, FieldGroup, FieldLabel } from "@7ovr/ui/field";
@@ -151,7 +152,13 @@ export function FieldSections({
           </Field>
         </>
       )}
-      <div data-field-pane={scope} className="flex min-w-0 flex-col gap-8">
+      <div
+        data-field-pane={scope}
+        className={cn(
+          "flex min-w-0 flex-col gap-8",
+          scope === "shared" && items.length > 1 && "xl:pt-3 xl:pl-6",
+        )}
+      >
         <fieldset disabled={disabled} aria-busy={loading || undefined} className="min-w-0">
           <FieldGroup className="mx-auto w-full min-w-0 max-w-[38rem]">
             {(items.length > 1 || status) && (

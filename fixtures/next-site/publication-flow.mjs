@@ -55,7 +55,7 @@ export async function checkPublication(origin, password) {
     await page.goto(url);
     await page.getByText("Compare translations", { exact: true }).click();
     await page.getByText("Artykuł", { exact: true }).first().waitFor();
-    await page.getByText(/Source fields filled: 1 of 1/).waitFor();
+    await page.getByText(/Filled in this translation: 1 of 1/).waitFor();
     assert.ok(await button("Copy to empty fields").isDisabled());
     const target = page.getByRole("textbox", { name: "Title", exact: true });
     const current = await target.inputValue();
@@ -221,7 +221,7 @@ export async function checkPublication(origin, password) {
     assert.equal(await page.locator("#cms-field-title").inputValue(), "Artykuł");
     assert.equal(await page.locator("#cms-field-path").inputValue(), "/artykul");
     assert.equal(await page.locator("#cms-field-credit").inputValue(), "Editorial team");
-    await page.getByText(/Wypełnione pola: 3 z 3/).waitFor();
+    await page.getByText(/Wypełnione w tym tłumaczeniu: 3 z 3/).waitFor();
     await capture("translation-pl");
     const result = await page.request.get(
       endpoint + "?view=draft&entryId=" + entryId + "&locale=pl",

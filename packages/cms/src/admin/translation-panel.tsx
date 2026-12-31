@@ -9,17 +9,10 @@ import {
   SelectItem,
   SelectGroup,
 } from "@7ovr/ui/select";
-import {
-  api,
-  endpoint,
-  draftReadTimeout,
-  RequestError,
-  message,
-  fieldLabel,
-  languageName,
-} from "@/admin/client";
+import { api, endpoint, draftReadTimeout, RequestError, message, fieldLabel } from "@/admin/client";
 import { ConfirmDialog } from "@/admin/confirm-dialog";
 import { useAdminLanguage } from "@/admin/i18n";
+import { languageLabel } from "@/admin/language-select";
 import { responses } from "@/admin/responses";
 import { Spinner } from "@7ovr/ui/spinner";
 import { HistoryValue } from "@/admin/publication-history";
@@ -43,15 +36,17 @@ export function TranslationPanel(props: Props) {
   const { t, uiLanguage } = useAdminLanguage();
   const [open, setOpen] = useState(false);
   const [selected, select] = useState("");
-  const items = props.sources.map((value) => ({ value, label: languageName(value, uiLanguage) }));
+  const items = props.sources.map((value) => ({ value, label: languageLabel(value, uiLanguage) }));
   const source = props.sources.includes(selected) ? selected : props.sources[0];
   if (!source) return null;
   return (
     <details
-      className="mt-4 border-t px-4 py-2 text-sm lg:px-3"
+      className="mt-4 border-t px-4 py-2 text-sm lg:px-3 [dl+&]:-mt-3 [dl+&]:border-t-0"
       onToggle={(e) => setOpen(e.currentTarget.open)}
     >
-      <summary className="cursor-pointer py-2 font-medium">{t("Compare translations")}</summary>
+      <summary className="cursor-pointer py-2 font-medium max-md:min-h-11">
+        {t("Compare translations")}
+      </summary>
       {open && (
         <div className="grid min-w-0 gap-3 pb-3">
           <Select
@@ -143,7 +138,7 @@ function Source({
   return (
     <>
       <p role="status" className="text-xs text-muted-foreground">
-        {t("Source fields filled: {{filled}} of {{total}}", {
+        {t("Filled in this translation: {{filled}} of {{total}}", {
           filled: rows.filter((row) => row.present).length,
           total: rows.length,
         })}

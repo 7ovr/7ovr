@@ -60,7 +60,7 @@ export function ShortMoment({ date }: { date: string }) {
       {value.toLocaleString(lang, {
         day: "numeric",
         month: "short",
-        hour: "numeric",
+        hour: lang === "pl" ? "2-digit" : "numeric",
         minute: "2-digit",
         ...(value.getFullYear() !== new Date().getFullYear() && { year: "numeric" }),
       })}

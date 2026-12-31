@@ -90,7 +90,7 @@ function ExportForm({ page, forms, status, onExpired, close }: Props & { close: 
   const [form, setForm] = useState(eligible.length === 1 ? eligible[0]!.name : "");
   const [field, setField] = useState("");
   const [email, setEmail] = useState("");
-  const [delimiter, setDelimiter] = useState(",");
+  const [delimiter, setDelimiter] = useState(t(",", ";"));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const lifetime = useSessionSignal();
@@ -99,7 +99,7 @@ function ExportForm({ page, forms, status, onExpired, close }: Props & { close: 
   const selected = eligible.find((f) => f.name === form);
   const consent = kind === "consent";
   const source = selected?.emails?.length === 1 ? selected.emails[0]!.name : email;
-  const title = directory ? t("Contacts", "Kontakty") : t("Enquiries", "Zapytania");
+  const title = directory ? t("Contacts", "Kontakty") : t("Submissions", "Zgłoszenia");
   const filters = [
     (consent ? selected?.label : forms.find((f) => f.name === page.form)?.label) ??
       t("All forms", "Wszystkie formularze"),
@@ -117,6 +117,8 @@ function ExportForm({ page, forms, status, onExpired, close }: Props & { close: 
       const options = exportOptions.parse({
         kind,
         delimiter,
+        language: t("en", "pl"),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         status: page.status,
         sort: page.sort.column,
         direction: page.sort.direction,
@@ -134,7 +136,7 @@ function ExportForm({ page, forms, status, onExpired, close }: Props & { close: 
       const code = reason instanceof RequestError ? reason.status : 0;
       if (code === 401) return onExpired();
       const messages: Record<number, string> = {
-        404: t("No matching records to export.", "Brak pasujących rekordów do eksportu."),
+        404: t("Nothing matches these filters.", "Brak pasujących danych do eksportu."),
         413: t(
           "Too much data. Narrow the filters and try again.",
           "Za dużo danych. Zawęź filtry i spróbuj ponownie.",
@@ -169,8 +171,8 @@ function ExportForm({ page, forms, status, onExpired, close }: Props & { close: 
           {t("All filtered results", "Wszystkie wyniki po filtrowaniu")} · {filters.join(" · ")}
           <span className="block mt-1">
             {t(
-              `Up to ${csvLimits.rows.toLocaleString("en")} rows and ${csvLimits.mebibytes} MiB per file.`,
-              `Maksymalnie ${csvLimits.rows.toLocaleString("pl")} wierszy i ${csvLimits.mebibytes} MiB na plik.`,
+              `Up to ${csvLimits.rows.toLocaleString("en")} rows and ${csvLimits.mebibytes} MB per file.`,
+              `Maksymalnie ${csvLimits.rows.toLocaleString("pl")} wierszy i ${csvLimits.mebibytes} MB na plik.`,
             )}
           </span>
         </DialogDescription>
@@ -253,8 +255,8 @@ function ExportForm({ page, forms, status, onExpired, close }: Props & { close: 
       />
       <p className="text-sm text-muted-foreground">
         {t(
-          "The file contains personal data. Deleting records in CRM won’t delete downloaded copies.",
-          "Plik zawiera dane osobowe. Usunięcie rekordów w CRM nie usuwa pobranych kopii.",
+          "The file contains personal data. Deleting something here won’t delete downloaded copies.",
+          "Plik zawiera dane osobowe. Usunięcie danych w panelu nie usuwa pobranych kopii.",
         )}
       </p>
       {error && (

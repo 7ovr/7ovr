@@ -1,4 +1,4 @@
-import { DeleteImage } from "@/admin/delete-image";
+import { DeleteImageDialog } from "@/admin/delete-image";
 import { ImageInfo, ImageUsage, type ImageGuide } from "@/admin/image-info";
 import {
   Select,
@@ -9,7 +9,7 @@ import {
   SelectGroup,
 } from "@7ovr/ui/select";
 import { responses } from "@/admin/responses";
-import { useState, useEffect, type ReactNode } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import { api, endpoint, message, post } from "@/admin/client";
 import { useAdminLanguage } from "@/admin/i18n";
 import { Button } from "@7ovr/ui/button";
@@ -71,6 +71,8 @@ export function LibraryDialog(props: Props) {
   const [result, setResult] = useState<{ items: LibraryItem[]; more: boolean } | null>(null);
   const [error, setError] = useState("");
   const [restoring, setRestoring] = useState(false);
+  const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
+  const list = useRef<HTMLDivElement>(null);
   const images = props.view === "images";
   const locale = props.view === "trash" ? props.locale : "";
   const collection = props.view === "trash" ? (props.collection ?? "") : "";
@@ -131,6 +133,8 @@ export function LibraryDialog(props: Props) {
       setRestoring(false);
     }
   }
+  const imageName = (item: LibraryItem) =>
+    item.filename || t("Image {{id}}", { id: item.id.slice(0, 8) });
   function gone(id: string) {
     if (props.view !== "images") return;
     if (page && result?.items.length === 1) setPage(page - 1);
@@ -141,7 +145,11 @@ export function LibraryDialog(props: Props) {
   let content: ReactNode;
   if (error)
     content = (
-      <StatePanel role="alert" title={t("Could not load library")} description={error}>
+      <StatePanel
+        role="alert"
+        title={t(images ? "Could not load library" : "Could not open Trash")}
+        description={error}
+      >
         <Button onClick={() => setAttempt((n) => n + 1)}>{t("Retry")}</Button>
       </StatePanel>
     );
@@ -260,7 +268,7 @@ export function LibraryDialog(props: Props) {
                 className="line-clamp-2 w-full text-xs whitespace-normal wrap-anywhere"
                 title={item.filename || undefined}
               >
-                {item.filename || t("Image {{id}}", { id: item.id.slice(0, 8) })}
+                {imageName(item)}
               </span>
               <ImageInfo
                 guide={props.view === "images" ? props.guide : undefined}
@@ -274,7 +282,16 @@ export function LibraryDialog(props: Props) {
             </Button>
             <div className="flex items-start gap-1">
               <ImageUsage filename={item.filename} id={item.id} />
-              <DeleteImage id={item.id} filename={item.filename} onDeleted={() => gone(item.id)} />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="shrink-0 text-destructive"
+                aria-label={t("Delete {{title}}", { title: imageName(item) })}
+                onClick={() => setDeleting({ id: item.id, name: imageName(item) })}
+              >
+                <Trash2Icon aria-hidden="true" />
+              </Button>
             </div>
           </div>
         ))}
@@ -373,8 +390,10 @@ export function LibraryDialog(props: Props) {
         )}
         <div
           key={page}
+          ref={list}
+          tabIndex={-1}
           aria-busy={!result && !error}
-          className="min-h-32 flex-1 scroll-py-1 overflow-y-auto overscroll-contain [&>[data-slot=empty]]:min-h-full"
+          className="min-h-32 flex-1 outline-none scroll-py-1 overflow-y-auto overscroll-contain [&>[data-slot=empty]]:min-h-full"
         >
           {content}
         </div>
@@ -393,6 +412,14 @@ export function LibraryDialog(props: Props) {
               onClick={() => setPage((n) => n + 1)}
             />
           </DialogFooter>
+        )}
+        {images && (
+          <DeleteImageDialog
+            image={deleting}
+            onClose={() => setDeleting(null)}
+            onDeleted={gone}
+            focusAfterDelete={list}
+          />
         )}
       </DialogContent>
     </Dialog>

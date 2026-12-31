@@ -427,3 +427,18 @@ test("a computed field is localized when any operand is", () => {
     ["name", "caption"],
   );
 });
+
+test("a mistyped number leaves every dependent total empty", () => {
+  const number = { type: "number" };
+  const fields = {
+    price: number,
+    delivery: number,
+    total: { type: "computed", operation: "sum", operands: ["price", "delivery"] },
+    after: { type: "computed", operation: "difference", operands: ["total", "delivery"] },
+  };
+  assert.deepEqual(computeFields(fields, { price: "12,,50", delivery: 15 }), {
+    price: "12,,50",
+    delivery: 15,
+  });
+  assert.equal(computeFields(fields, { delivery: 15 }).total, 15);
+});

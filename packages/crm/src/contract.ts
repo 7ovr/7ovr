@@ -81,12 +81,21 @@ export const alertSettings = z.strictObject({
 });
 export type AlertSettings = z.infer<typeof alertSettings>;
 const key = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/);
+function knownTimeZone(timeZone: string) {
+  try {
+    return Boolean(new Intl.DateTimeFormat("en", { timeZone }));
+  } catch {
+    return false;
+  }
+}
 const filters = {
   status: inboxStatus,
   query: search.shape.query.optional(),
   form: key.optional(),
   direction,
   delimiter: z.enum([",", ";"]),
+  language: z.enum(["en", "pl"]).optional(),
+  timeZone: z.string().max(64).refine(knownTimeZone).optional(),
 };
 export const exportOptions = z.discriminatedUnion("kind", [
   z.strictObject({ ...filters, kind: z.literal("enquiries"), sort: submissionSort }),

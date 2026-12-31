@@ -158,7 +158,7 @@ export function TrafficChart({
                       role="status"
                       className="flex h-56 items-center justify-center text-sm text-muted-foreground md:h-64"
                     >
-                      {t("Loading chart…", "Ładowanie wykresu…")}
+                      {t("Loading chart…", "Wczytywanie wykresu…")}
                     </div>
                   }
                 >

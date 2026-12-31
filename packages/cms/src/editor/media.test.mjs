@@ -428,3 +428,35 @@ test(
     assert.equal(rowCount, 0);
   },
 );
+
+test("a delete that meets a locked image can be retried", { skip: !database }, async (t) => {
+  const { pool, storage, add } = await setup(t);
+  const id = await add(0);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT id FROM cms_media WHERE id=$1 FOR SHARE", [id]);
+    await assert.rejects(deleteImage(pool, storage, id), { busy: true });
+    await client.query("ROLLBACK");
+  } finally {
+    client.release();
+  }
+  await deleteImage(pool, storage, id);
+});
+
+test("unreadable and oversized images are refused with a reason and never stored", async () => {
+  const pool = { query: () => assert.fail("stored a refused image") };
+  const send = (body) =>
+    uploadImage(
+      pool,
+      { prefix: "cms/private/", put: () => assert.fail("stored a refused image") },
+      new Request("https://example.test/upload", { method: "POST", body }),
+    );
+  const solid = (width, height) =>
+    sharp({ create: { width, height, channels: 3, background: "red" } });
+  await assert.rejects(send("%PDF-1.7"), /^Error: Invalid image file/);
+  const jpeg = await solid(400, 400).jpeg().toBuffer();
+  await assert.rejects(send(jpeg.subarray(0, 700)), /^Error: Invalid image file/);
+  await assert.rejects(send(await solid(5000, 4000).jpeg().toBuffer()), /exceeds 16 megapixels/);
+  await assert.rejects(send(await solid(4, 4).gif().toBuffer()), /Expected a still/);
+});

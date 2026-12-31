@@ -1,77 +1,79 @@
-import { useState } from "react";
-import { Trash2Icon } from "lucide-react";
-import { Button } from "@7ovr/ui/button";
+import { useRef, useState, type RefObject } from "react";
 import { ConfirmDeleteDialog } from "@7ovr/ui/confirm-delete";
-import { message, post } from "@/admin/client";
+import { message, post, RequestError } from "@/admin/client";
 import { responses } from "@/admin/responses";
 import { useAdminLanguage } from "@/admin/i18n";
 
-export function DeleteImage({
-  id,
-  filename,
+export function DeleteImageDialog({
+  image,
+  onClose,
   onDeleted,
+  focusAfterDelete,
 }: {
-  id: string;
-  filename?: string | null | undefined;
-  onDeleted: () => void;
+  image: { id: string; name: string } | null;
+  onClose: () => void;
+  onDeleted: (id: string) => void;
+  focusAfterDelete: RefObject<HTMLElement | null>;
 }) {
   const { t } = useAdminLanguage();
-  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState(image);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const name = filename || t("Image {{id}}", { id: id.slice(0, 8) });
-  async function remove() {
+  const [failure, setFailure] = useState<{ text: string; refused: boolean } | null>(null);
+  const deleted = useRef(false);
+  if (image && image !== shown) {
+    setShown(image);
+    setFailure(null);
+  }
+  async function remove(id: string) {
     setBusy(true);
-    setError("");
+    setFailure(null);
+    deleted.current = false;
     try {
       await post(responses.done, { operation: "deleteImage", id });
-      setOpen(false);
-      onDeleted();
+      deleted.current = true;
+      onClose();
+      onDeleted(id);
     } catch (reason) {
-      setError(t(message(reason)));
+      setFailure({
+        text: t(message(reason)),
+        refused: reason instanceof RequestError && reason.status === 409,
+      });
     } finally {
       setBusy(false);
     }
   }
   return (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className="shrink-0 text-destructive"
-        aria-label={t("Delete {{title}}", { title: name })}
-        onClick={() => {
-          setError("");
-          setOpen(true);
-        }}
-      >
-        <Trash2Icon aria-hidden="true" />
-      </Button>
-      <ConfirmDeleteDialog
-        open={open}
-        busy={busy}
-        title={t("Delete {{title}}?", { title: name })}
-        description={
-          error
-            ? ""
-            : t(
-                "The image and its resized copies are removed for good. Fields with unsaved edits that use it will need another image.",
-              )
-        }
-        summary={
-          error && (
-            <span role="alert" className="text-destructive">
-              {error}
-            </span>
-          )
-        }
-        confirmLabel={t("Delete")}
-        onCancel={() => {
-          if (!busy) setOpen(false);
-        }}
-        onConfirm={() => void remove()}
-      />
-    </>
+    <ConfirmDeleteDialog
+      open={image !== null}
+      busy={busy}
+      refused={failure?.refused ?? false}
+      title={t("Delete “{{title}}”?", { title: shown?.name ?? "" })}
+      description={
+        failure
+          ? ""
+          : t(
+              "The image and its resized copies are removed for good. Fields with unsaved edits that use it will need another image.",
+            )
+      }
+      summary={
+        failure && (
+          <span role="alert" className="text-destructive">
+            {failure.text}
+          </span>
+        )
+      }
+      confirmLabel={t("Delete")}
+      finalFocus={() => {
+        if (!deleted.current) return true;
+        deleted.current = false;
+        return focusAfterDelete.current ?? true;
+      }}
+      onCancel={() => {
+        if (!busy) onClose();
+      }}
+      onConfirm={() => {
+        if (image) void remove(image.id);
+      }}
+    />
   );
 }

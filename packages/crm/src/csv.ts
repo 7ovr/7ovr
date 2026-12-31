@@ -17,12 +17,44 @@ function cell(value: string) {
   return '"' + prefix + value.replaceAll('"', '""') + '"';
 }
 
+const readable = {
+  en: {
+    contacts: ["Name", "Email", "All submissions", "Last matching submission"],
+    consent: ["Submission ID", "Form", "Field", "Email", "Consent wording", "Received"],
+    enquiries: ["Submission ID", "Form", "Received", "Status"],
+    unread: "Unread",
+    read: "Read",
+    archived: "Archived",
+    true: "Yes",
+    false: "No",
+  },
+  pl: {
+    contacts: ["Imię i nazwisko", "E-mail", "Wszystkie zgłoszenia", "Ostatnie pasujące zgłoszenie"],
+    consent: ["ID zgłoszenia", "Formularz", "Pole", "E-mail", "Treść zgody", "Otrzymano"],
+    enquiries: ["ID zgłoszenia", "Formularz", "Otrzymano", "Status"],
+    unread: "Nieprzeczytane",
+    read: "Przeczytane",
+    archived: "Archiwum",
+    true: "Tak",
+    false: "Nie",
+  },
+};
+
 function csvFile(options: ExportOptions) {
-  const headers = {
-    contacts: ["name", "email", "all_time_submissions", "latest_matching_submission_utc"],
-    consent: ["submission_id", "form", "field", "email", "consent_label", "received_utc"],
-    enquiries: ["submission_id", "form", "form_label", "received_utc", "status"],
-  }[options.kind];
+  const words = options.language && readable[options.language];
+  const clock = new Intl.DateTimeFormat("sv-SE", {
+    dateStyle: "short",
+    timeStyle: "medium",
+    timeZone: options.timeZone ?? "UTC",
+  });
+  const names = new Map<string, string>();
+  const headers =
+    words?.[options.kind] ??
+    {
+      contacts: ["name", "email", "all_time_submissions", "latest_matching_submission_utc"],
+      consent: ["submission_id", "form", "field", "email", "consent_label", "received_utc"],
+      enquiries: ["submission_id", "form", "form_label", "received_utc", "status"],
+    }[options.kind];
   const fields = new Set<string>();
   const rows: { base: string; answers: Map<string, string> }[] = [];
   const join = (values: string[]) => values.map(cell).join(options.delimiter);
@@ -34,7 +66,7 @@ function csvFile(options: ExportOptions) {
 
   function add(row: ExportRow) {
     if (rows.length === maxRows) throw new TooLarge();
-    const date = row.createdAt.toISOString();
+    const date = words ? clock.format(row.createdAt) : row.createdAt.toISOString();
     const answers = new Map<string, string>();
     let base: string;
     if ("submissions" in row) {
@@ -45,24 +77,28 @@ function csvFile(options: ExportOptions) {
       const email = row.answers.find((a) => a.name === options.email)?.value;
       base = join([
         row.id,
-        row.form,
+        words ? row.label : row.form,
         field.name,
         typeof email === "string" ? email : "",
         field.label,
         date,
       ]);
     } else {
-      base = join([
-        row.id,
-        row.form,
-        row.label,
-        date,
-        row.archived ? "archived" : row.read ? "read" : "unread",
-      ]);
+      const status = row.archived ? "archived" : row.read ? "read" : "unread";
+      base = join(
+        words
+          ? [row.id, row.label, date, words[status]]
+          : [row.id, row.form, row.label, date, status],
+      );
       for (const answer of row.answers) {
         const key = row.form + "." + answer.name;
-        const text = cell(String(answer.value));
+        const text = cell(
+          words && typeof answer.value === "boolean"
+            ? words[answer.value ? "true" : "false"]
+            : String(answer.value),
+        );
         fields.add(key);
+        if (!names.has(key)) names.set(key, row.label + ": " + (answer.label ?? answer.name));
         answers.set(key, text);
         bytes += Buffer.byteLength(text) - empty.length;
       }
@@ -75,7 +111,15 @@ function csvFile(options: ExportOptions) {
   function finish() {
     if (!rows.length) return null;
     const columns = [...fields].sort();
-    const header = join([...headers, ...columns]) + newline;
+    const titles = columns.map((key) => names.get(key) ?? key);
+    const shown = words
+      ? titles.map((title, index) =>
+          titles.indexOf(title) === titles.lastIndexOf(title)
+            ? title
+            : title + " (" + columns[index] + ")",
+        )
+      : columns;
+    const header = join([...headers, ...shown]) + newline;
     if (size() + Buffer.byteLength(header) > maxBytes) throw new TooLarge();
     const lines = [bom, header];
     for (const { base, answers } of rows) {

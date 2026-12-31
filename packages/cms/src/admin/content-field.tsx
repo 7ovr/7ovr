@@ -4,6 +4,7 @@ import { responses } from "@/admin/responses";
 import { useAdminLanguage } from "@/admin/i18n";
 import { InlineCopy } from "@/admin/inline-copy";
 import { LibraryDialog } from "@/admin/library-dialog";
+import { NumberInput } from "@/admin/number-input";
 import { LinkInput, type LinkTarget } from "@/admin/link-input";
 import { DateInput } from "@/admin/date-input";
 import { StatePanel } from "@7ovr/ui/state-panel";
@@ -251,6 +252,13 @@ function ImageField({
 }: ImageFieldProps) {
   const { t } = useAdminLanguage();
   const picker = useRef<HTMLInputElement>(null);
+  const uploadButton = useRef<HTMLButtonElement>(null);
+  const filled = useRef(Boolean(image));
+  useEffect(() => {
+    if (filled.current && !image && document.activeElement === document.body)
+      uploadButton.current?.focus();
+    filled.current = Boolean(image);
+  }, [image]);
   const altId = fieldId(name) + "-alt";
   const library = (
     <LibraryDialog
@@ -347,7 +355,12 @@ function ImageField({
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2 max-md:[&>button]:grow">
-          <Button disabled={uploading} onClick={() => picker.current?.click()} className="w-fit">
+          <Button
+            ref={uploadButton}
+            disabled={uploading}
+            onClick={() => picker.current?.click()}
+            className="w-fit"
+          >
             {uploading ? <Spinner /> : <ImageIcon className="size-5" />}
             <span>{uploading ? t("Uploading…") : t("Upload image")}</span>
           </Button>
@@ -389,7 +402,7 @@ export function ContentField({
   const canClear =
     field.type === "select" && !field.required && typeof value === "string" && value !== "";
   if (field.type === "image") {
-    const help = [field.help, t("You can upload `PNG`, `WebP`, or `JPEG` images.")]
+    const help = [field.help, t("You can upload `PNG`, `WebP`, or `JPEG` images up to 3 MB.")]
       .filter(Boolean)
       .join(" ");
     return (
@@ -522,17 +535,13 @@ export function ContentField({
           onChange={onChange}
         />
       ) : field.type === "number" ? (
-        <Input
+        <NumberInput
           id={fieldId(name)}
-          aria-describedby={field.help ? fieldId(name) + "-help" : undefined}
-          type="number"
-          step="any"
-          aria-required={field.required || undefined}
-          aria-invalid={error ? true : undefined}
-          value={typeof value === "number" ? value : ""}
-          onChange={(event) =>
-            onChange(event.target.value === "" ? undefined : event.target.valueAsNumber)
-          }
+          value={value}
+          required={required}
+          invalid={Boolean(error)}
+          described={Boolean(field.help)}
+          onChange={onChange}
         />
       ) : (
         <TextInput

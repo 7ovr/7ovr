@@ -15,7 +15,7 @@ import {
 import { presetRange, rangePresets, type RangePreset } from "@/day";
 import { validCustomRange, type View } from "@/admin/client";
 import type { Report } from "@/contract";
-import { useCopy } from "@/admin/presentation";
+import { formatDay, useCopy } from "@/admin/presentation";
 
 export function RangeFilter({
   view,
@@ -65,7 +65,7 @@ export function RangeFilter({
     </Button>
   );
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
+    <div className="flex min-w-0 flex-wrap items-start gap-2 max-sm:w-full">
       <Select
         items={items}
         value={custom ? "custom" : view.range}
@@ -119,6 +119,8 @@ export function RangeFilter({
               min={data.retainedFrom}
               max={to || data.today}
               required
+              aria-invalid={Boolean(from && to && !valid) || undefined}
+              aria-describedby={from && to && !valid ? "ovr-range-error" : undefined}
               disabled={busy}
               onChange={(event) => setFrom(event.currentTarget.value)}
             />
@@ -132,6 +134,8 @@ export function RangeFilter({
               min={from || data.retainedFrom}
               max={data.today}
               required
+              aria-invalid={Boolean(from && to && !valid) || undefined}
+              aria-describedby={from && to && !valid ? "ovr-range-error" : undefined}
               disabled={busy}
               onChange={(event) => setTo(event.currentTarget.value)}
             />
@@ -147,6 +151,19 @@ export function RangeFilter({
             </Button>
             {refresh}
           </div>
+          {from && to && !valid && (
+            <p id="ovr-range-error" role="alert" className="w-full text-sm text-destructive">
+              {from > to
+                ? t(
+                    "The start date must not be after the end date.",
+                    "Data początkowa nie może być późniejsza niż końcowa.",
+                  )
+                : t(
+                    `Choose dates from ${formatDay(data.retainedFrom, "en", true)} to ${formatDay(data.today, "en", true)}.`,
+                    `Wybierz daty od ${formatDay(data.retainedFrom, "pl", true)} do ${formatDay(data.today, "pl", true)}.`,
+                  )}
+            </p>
+          )}
         </form>
       )}
       {!custom && refresh}

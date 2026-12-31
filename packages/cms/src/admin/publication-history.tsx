@@ -11,6 +11,8 @@ import {
 import type { LinkTarget } from "@/admin/link-input";
 import { fieldLabel } from "@/admin/client";
 import { fieldIndex } from "@/admin/field-tools";
+import { computedText } from "@/admin/computed-field";
+import { isValid, parseISO } from "date-fns";
 import { linkedEntryId } from "@/url";
 import { ImagePreview } from "@/admin/content-field";
 import { useAdminLanguage } from "@/admin/i18n";
@@ -56,9 +58,12 @@ export function HistoryValue({
   linkTargets?: readonly LinkTarget[];
   field?: Field | undefined;
 }) {
-  const { t } = useAdminLanguage();
+  const { t, uiLanguage } = useAdminLanguage();
   if (value == null || value === "")
     return <span className="text-muted-foreground">{t("Not set")}</span>;
+  if (typeof value === "number") return <>{computedText(value, uiLanguage)}</>;
+  if (field?.type === "date" && typeof value === "string" && isValid(parseISO(value)))
+    return <>{parseISO(value).toLocaleDateString(uiLanguage, { dateStyle: "medium" })}</>;
   if (typeof value === "boolean") return <>{t(value ? "Yes" : "No")}</>;
   if (field?.type === "select")
     return <>{field.options.find((o) => o.value === value)?.label ?? String(value)}</>;
@@ -296,7 +301,6 @@ export function PublicationHistory({
                   key={item.revision}
                   variant={item === selected ? "secondary" : "ghost"}
                   aria-pressed={item === selected}
-                  aria-label={versionName(item.revision)}
                   className="h-auto min-w-0 justify-start gap-2 px-3 py-2 text-start"
                   onClick={() => setRevision(item.revision)}
                 >

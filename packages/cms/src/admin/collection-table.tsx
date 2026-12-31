@@ -55,6 +55,7 @@ import {
   ArrowUpIcon,
   ArrowDownIcon,
   CheckIcon,
+  TriangleAlertIcon,
 } from "lucide-react";
 import type { Field } from "@/schema";
 import type { CollectionValues } from "@/admin/collection-values";
@@ -77,6 +78,7 @@ import { SortableTableHead, TableSort } from "@7ovr/ui/table-sort";
 import { EmptyState, EmptyTableRow } from "@7ovr/ui/empty-state";
 import { SearchInput } from "@7ovr/ui/search-input";
 import { Badge } from "@7ovr/ui/badge";
+import { Alert, AlertDescription } from "@7ovr/ui/alert";
 import { LanguageStatus } from "@/admin/language-status";
 import type { LanguageFlags } from "@/admin/language-flag";
 import { StatusBadge } from "@/admin/status-badge";
@@ -106,14 +108,25 @@ export interface CollectionList {
   singular: string;
   columns: CollectionColumn[];
   values: CollectionValues | null;
+  failed: boolean;
+  retry: () => void;
   order: string[];
   onReorder: (ids: string[], expected: string[]) => void;
 }
 function cellText(field: Field, value: unknown, language: string) {
   if (field.type === "select")
     return field.options.find((option) => option.value === value)?.label ?? "";
-  if (field.type === "checkbox") return value === true ? "true" : "";
+  if (field.type === "checkbox") return value === true ? (language === "pl" ? "Tak" : "Yes") : "";
   return computedText(value, language);
+}
+const plain = (text: string, spaces: boolean) =>
+  (spaces ? text : text.replace(/\s/g, "")).toLowerCase();
+function matches(value: unknown, query: string, language: string) {
+  if (typeof value !== "number")
+    return plain(String(value ?? ""), true).includes(plain(query, true));
+  return [String(value), computedText(value, language)].some((text) =>
+    plain(text, false).includes(plain(query, false)),
+  );
 }
 const pageColumns: ColumnDef<DocumentItem>[] = [
   { accessorKey: "title" },
@@ -217,6 +230,10 @@ export function CollectionTable({
   const headings = new Map(collection?.columns.map((column) => [columnId(column.key), column]));
   const heading = (id: string) => headings.get(id)?.label ?? t(label(id));
   const moved = useRef<{ id: string; offset: number; target: number } | null>(null);
+  const removed = useRef<{ id: string; title: string; index: number } | null>(null);
+  const confirmed = useRef(false);
+  const listing = useRef<HTMLDivElement>(null);
+  const incomplete = Boolean(collection && !collection.values);
   const [announcement, setAnnouncement] = useState("");
   const reorderable = Boolean(collection) && !search.trim() && !filtered && !list.sort;
   function move(id: string, offset: number) {
@@ -230,6 +247,18 @@ export function CollectionTable({
     collection.onReorder(ids, collection.order);
   }
   const order = collection?.order.join("/");
+  useEffect(
+    () => setAnnouncement(""),
+    [
+      busy,
+      uiLanguage,
+      locale,
+      search,
+      list.sort,
+      list.translation,
+      data.map(({ id }) => id).join("/"),
+    ],
+  );
   useEffect(() => {
     const last = moved.current;
     if (busy || !last || !collection) return;
@@ -271,7 +300,7 @@ export function CollectionTable({
       const [next] = functionalUpdate(update, sorting);
       onChange({ ...list, sort: next ? (next.desc ? "-" : "") + next.id : "", page: 1 });
     },
-    globalFilterFn: "includesString",
+    globalFilterFn: (row, id, query: string) => matches(row.getValue(id), query, uiLanguage),
     getColumnCanGlobalFilter: () => true,
     enableMultiSort: false,
     initialState: {
@@ -283,6 +312,19 @@ export function CollectionTable({
     getPaginationRowModel: getPaginationRowModel(),
   });
   const pageCount = Math.max(1, table.getPageCount());
+  useEffect(() => {
+    const last = removed.current;
+    if (busy || !last) return;
+    removed.current = null;
+    const titles = Array.from(
+      listing.current?.querySelectorAll<HTMLButtonElement>("[data-document-title]") ?? [],
+    );
+    const kept = titles.find((button) => button.dataset.documentTitle === last.id);
+    (kept ?? titles[last.index] ?? titles.at(-1) ?? listing.current)?.focus();
+    if (!data.some((item) => item.id === last.id)) {
+      setAnnouncement(t("Moved to Trash: {{title}}", { title: last.title }));
+    }
+  }, [busy, data]);
   useEffect(() => {
     if (list.page > pageCount) onChange({ ...list, page: pageCount }, true);
   }, [list, pageCount, onChange]);
@@ -345,7 +387,22 @@ export function CollectionTable({
           />
         }
       />
-      <div className="min-w-0 @min-[47rem]/document-list:border-y">
+      {collection?.failed && (
+        <Alert variant="warning" className="mb-3 items-center *:[svg]:translate-y-0">
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {t("Some values could not be loaded.")}
+            <Button variant="secondary" size="sm" onClick={collection.retry}>
+              {t("Retry")}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      <div
+        ref={listing}
+        tabIndex={-1}
+        className="min-w-0 outline-none @min-[47rem]/document-list:border-y"
+      >
         <ListTable data-collection={kind}>
           <colgroup>
             <col />
@@ -385,6 +442,7 @@ export function CollectionTable({
                   <TableCell mobileLabel={t("Title")} className="whitespace-normal">
                     <Button
                       variant="link"
+                      data-document-title={row.id}
                       className={cn(
                         "h-auto max-w-full justify-start border-x-0 px-0 text-left font-medium wrap-anywhere whitespace-normal max-md:text-pretty text-foreground hover:no-underline",
                         collection && "@min-[47rem]/document-list:min-w-36",
@@ -562,7 +620,13 @@ export function CollectionTable({
                             {t("Unpublish")}
                           </DropdownMenuItem>
                         )}
-                        <DropdownMenuItem variant="destructive" onClick={() => setDeleting(row)}>
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onClick={() => {
+                            confirmed.current = false;
+                            setDeleting(row);
+                          }}
+                        >
                           <Trash2Icon aria-hidden="true" />
                           {t("Delete")}
                         </DropdownMenuItem>
@@ -585,22 +649,28 @@ export function CollectionTable({
                           : NewspaperIcon
                   }
                   title={
-                    search || filtered
-                      ? t("No matching documents")
-                      : collection
-                        ? t("Nothing here yet")
-                        : kind === "pages"
-                          ? t("No pages yet")
-                          : t("No posts yet")
+                    search && incomplete
+                      ? t(collection?.failed ? "Search is incomplete" : "Searching…")
+                      : search || filtered
+                        ? t("No matching documents")
+                        : collection
+                          ? t("Nothing here yet")
+                          : kind === "pages"
+                            ? t("No pages yet")
+                            : t("No posts yet")
                   }
                   description={
-                    filtered
-                      ? t("Try a different status or clear the filters.")
-                      : search
-                        ? t("Try a different search term.")
-                        : kind === "pages"
-                          ? t("Pages added through your site setup appear here.")
-                          : t("Create the first one to start editing.")
+                    search && incomplete
+                      ? collection?.failed
+                        ? t("Some values could not be loaded, so matching items may be missing.")
+                        : undefined
+                      : filtered
+                        ? t("Try a different status or clear the filters.")
+                        : search
+                          ? t("Try a different search term.")
+                          : kind === "pages"
+                            ? t("Pages added through your site setup appear here.")
+                            : t("Create the first one to start editing.")
                   }
                 >
                   {filtered ? (
@@ -626,16 +696,22 @@ export function CollectionTable({
       <ConfirmDeleteDialog
         open={deleting !== null}
         busy={busy}
-        title={t("Delete {{title}}?", { title: deleting?.title ?? "" })}
+        title={t("Delete “{{title}}”?", { title: deleting?.title ?? "" })}
         description={t(
           collection
             ? "This moves every translation to Trash and takes the item offline. You can restore its drafts and history."
             : "This moves every translation to Trash and takes the post offline. You can restore its drafts and history.",
         )}
         confirmLabel={t("Delete")}
+        finalFocus={() => !confirmed.current}
         onCancel={() => setDeleting(null)}
         onConfirm={() => {
-          if (deleting) onDelete(deleting.id);
+          if (deleting) {
+            const index = table.getRowModel().rows.findIndex((row) => row.id === deleting.id);
+            confirmed.current = true;
+            removed.current = { id: deleting.id, title: deleting.title, index };
+            onDelete(deleting.id);
+          }
           setDeleting(null);
         }}
       />
@@ -648,7 +724,7 @@ export function CollectionTable({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {t("Unpublish {{title}}?", { title: unpublishing?.row.title ?? "" })}
+              {t("Unpublish “{{title}}”?", { title: unpublishing?.row.title ?? "" })}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {t("Unpublish the {{language}} translation? Its draft and history will be kept.", {

@@ -87,7 +87,7 @@ function RowActions({
   );
 }
 
-function EmptyInbox({ page, reset }: { page: Page; reset: () => void }) {
+function EmptyInbox({ page, busy, reset }: { page: Page; busy: boolean; reset: () => void }) {
   const t = useCopy();
   const filtered = Boolean(
     page.status === "flagged" ||
@@ -122,7 +122,7 @@ function EmptyInbox({ page, reset }: { page: Page; reset: () => void }) {
             ? t("No read submissions", "Brak przeczytanych zgłoszeń")
             : t("No submissions yet", "Brak zgłoszeń");
   const description = filtered
-    ? t("Try a different search or clear the filters.", "Zmień zapytanie lub wyczyść filtry.")
+    ? t("Try a different search or clear the filters.", "Zmień szukaną frazę lub wyczyść filtry.")
     : unread
       ? t("You have no unread submissions.", "Nie masz nieprzeczytanych zgłoszeń.")
       : archived
@@ -146,7 +146,7 @@ function EmptyInbox({ page, reset }: { page: Page; reset: () => void }) {
       tone={unread && !filtered ? "success" : "neutral"}
     >
       {(filtered || page.status !== defaultStatus(page.folder)) && (
-        <Button variant="secondary" onClick={reset}>
+        <Button variant="secondary" disabled={busy} onClick={reset}>
           {filtered || page.contact ? (
             <FunnelXIcon data-icon="inline-start" />
           ) : (
@@ -208,8 +208,11 @@ export function InboxTable({
     : page.sort.direction === "asc"
       ? ChevronUpIcon
       : ChevronDownIcon;
+  const [resets, setResets] = useState(0);
+  const [pendingSearch, setPendingSearch] = useState<string>();
+  const current = pendingSearch === undefined ? page : { ...page, search: pendingSearch };
   function sortBy(column: Sort["column"], descending: boolean) {
-    go({ ...page, ...firstPage, sort: { column, direction: descending ? "desc" : "asc" } });
+    go({ ...current, ...firstPage, sort: { column, direction: descending ? "desc" : "asc" } });
   }
   const statuses: { value: Page["status"]; label: string }[] = [
     { value: "inbox", label: t("Active", "Aktywne") },
@@ -220,7 +223,6 @@ export function InboxTable({
     { value: "archived", label: t("Archived", "Archiwum") },
     { value: "all", label: t("All", "Wszystkie") },
   ];
-  const [searchPending, setSearchPending] = useState(false);
   const currentPage = page.number;
   return (
     <WorkspaceContent>
@@ -231,14 +233,14 @@ export function InboxTable({
           <>
             {notice}
             <InboxSearch
-              key={page.contact?.id ?? page.folder}
+              key={(page.contact?.id ?? page.folder) + resets}
               label={
                 directory
                   ? t("Search contacts", "Szukaj kontaktów")
                   : t("Search submissions", "Szukaj w zgłoszeniach")
               }
               query={page.search}
-              onPending={setSearchPending}
+              onPending={setPendingSearch}
               busy={busy}
               onSearch={(search) => go({ ...page, search, ...firstPage }, true)}
             />
@@ -255,7 +257,7 @@ export function InboxTable({
                 ...data.forms.map((f) => ({ value: f.name, label: f.label })),
               ]}
               disabled={busy}
-              onChange={(form) => go({ ...page, form, ...firstPage })}
+              onChange={(form) => go({ ...current, form, ...firstPage })}
             />
             <TableFilter<Page["status"]>
               icon={CircleDotIcon}
@@ -263,7 +265,7 @@ export function InboxTable({
               value={page.status}
               items={statuses}
               disabled={busy}
-              onChange={(status) => go({ ...page, status, ...firstPage })}
+              onChange={(status) => go({ ...current, status, ...firstPage })}
             />
           </TableToolbarFilters>
         }
@@ -275,7 +277,7 @@ export function InboxTable({
                 page={page}
                 forms={data.forms}
                 status={statuses.find((s) => s.value === page.status)!.label}
-                disabled={busy || searchPending || !data.items.length}
+                disabled={busy || pendingSearch !== undefined || !data.items.length}
                 onExpired={onExpired}
               />
             )}
@@ -284,7 +286,9 @@ export function InboxTable({
               size="icon"
               aria-label={t("Refresh", "Odśwież")}
               disabled={busy}
-              onClick={onRefresh}
+              onClick={() =>
+                pendingSearch === undefined ? onRefresh() : go({ ...current, ...firstPage }, true)
+              }
             >
               {busy ? <Spinner /> : <RefreshCwIcon />}
             </Button>
@@ -400,7 +404,7 @@ export function InboxTable({
                     <Button
                       variant="link"
                       disabled={busy}
-                      className="h-auto min-w-0 max-w-full shrink justify-start px-0 text-left font-medium whitespace-normal text-foreground hover:no-underline"
+                      className="h-auto min-w-0 max-w-full shrink justify-start px-0 text-left font-medium whitespace-normal text-foreground hover:no-underline @max-[47rem]/document-list:text-right"
                       onClick={(event) => {
                         event.stopPropagation();
                         open(entry);
@@ -468,15 +472,17 @@ export function InboxTable({
               <EmptyTableRow columns={directory ? 4 : 5}>
                 <EmptyInbox
                   page={page}
-                  reset={() =>
+                  busy={busy}
+                  reset={() => {
+                    setResets(resets + 1);
                     go({
                       ...page,
                       status: defaultStatus(page.folder),
                       form: "",
                       search: "",
                       ...firstPage,
-                    })
-                  }
+                    });
+                  }}
                 />
               </EmptyTableRow>
             )}
@@ -488,9 +494,9 @@ export function InboxTable({
           sizes={pageSizes}
           size={page.pageSize}
           page={currentPage}
-          disabled={busy}
+          disabled={busy || pendingSearch !== undefined}
           canNext={!!data.next}
-          onSize={(pageSize) => go({ ...page, pageSize, ...firstPage })}
+          onSize={(pageSize) => go({ ...current, pageSize, ...firstPage })}
           onPrevious={() => go({ ...page, number: currentPage - 1, before: undefined })}
           onNext={() => {
             if (data.next) go({ ...page, number: currentPage + 1, before: data.next });

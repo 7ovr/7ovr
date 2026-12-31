@@ -136,10 +136,15 @@ export function SeoSection({
               ? "Add a title for this page."
               : "Summarize this page in one or two sentences.",
           )
-        : t("{{count}} characters / Suggested {{min}}–{{max}}", {
-            count: characterCount(value),
-            ...guide,
-          });
+        : t(
+            guide.min > 1
+              ? "{{count}} characters / Suggested {{min}}–{{max}}"
+              : "{{count}} characters / Suggested up to {{max}}",
+            {
+              count: characterCount(value),
+              ...guide,
+            },
+          );
     return {
       key: String(name),
       title: t(name === "seoTitle" ? "SEO Title" : "SEO Description"),
@@ -222,9 +227,14 @@ export function SeoSection({
                   error={errors.seoDescription}
                   description={
                     fields.seoDescription.help ??
-                    t("Summarize the page in `{{min}}–{{max}}` characters.", {
-                      ...seoGuide(fields, "seoDescription"),
-                    })
+                    t(
+                      seoGuide(fields, "seoDescription").min > 1
+                        ? "Summarize the page in `{{min}}–{{max}}` characters."
+                        : "Summarize the page in up to `{{max}}` characters.",
+                      {
+                        ...seoGuide(fields, "seoDescription"),
+                      },
+                    )
                   }
                   descriptionEnd={
                     loading ? (

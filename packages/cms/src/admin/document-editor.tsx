@@ -59,7 +59,7 @@ import { Spinner } from "@7ovr/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@7ovr/ui/tabs";
 import { FieldShell, fieldId } from "@/admin/content-field";
 import { ConfirmDialog } from "@/admin/confirm-dialog";
-import { LanguageSelect } from "@/admin/language-select";
+import { languageLabel, LanguageSelect } from "@/admin/language-select";
 import { PublicationDialog, type PublicationCheck } from "@/admin/publication-dialog";
 import {
   checkedPath,
@@ -82,7 +82,6 @@ import {
   api,
   draftReadTimeout,
   endpoint,
-  label,
   languageName,
   modelLabel,
   collectionLabels,
@@ -94,7 +93,8 @@ import {
   type Row,
 } from "@/admin/client";
 import { publicUrl, seoFields } from "@/admin/seo";
-import { fieldLabel } from "@/admin/client";
+import { fieldLabel, plainMessage } from "@/admin/client";
+import { fieldIndex } from "@/admin/field-tools";
 import type { Draft, Publication, Snapshot } from "@/postgres/index";
 import {
   collectionRowLabel,
@@ -175,6 +175,8 @@ function fieldErrorFor(error: unknown): [string, string] | null {
   if (length?.[1]) return [length[1], "Shorten this text before publishing."];
   const url = /^Invalid URL: (.+)$/.exec(error.message);
   if (url?.[1]) return [url[1], "Enter a web address, a site path, or a fragment."];
+  const value = /^Invalid value: (.+)$/.exec(error.message);
+  if (value?.[1]) return [value[1], "Enter a number, such as 12.50."];
   const required = /^Missing required field: (.+)$/.exec(error.message);
   const arrayLength = /^Invalid array length: (.+)$/.exec(error.message);
   if (arrayLength?.[1]) return [arrayLength[1], "Check the number of items."];
@@ -182,10 +184,10 @@ function fieldErrorFor(error: unknown): [string, string] | null {
   const alt = /^Missing image alt text: (.+)$/.exec(error.message);
   if (alt?.[1]) return [alt[1], "Add alt text or mark the image as decorative."];
   if (/^(Expected absolute pathname|Invalid path segment)/.test(error.message))
-    return ["path", "Start the path with / and use valid segments without spaces."];
+    return ["path", "Start with / and leave out spaces, ? and #. Example: /my-page"];
   if (error.message === "Missing publication path") return ["path", "Add a path to publish."];
   if (/URL is already published|Reserved|Path collides|Public path collision/.test(error.message))
-    return ["path", error.message];
+    return ["path", plainMessage(error.message)];
   return null;
 }
 
@@ -331,7 +333,9 @@ function ScopeEditor(props: ScopeEditorProps) {
   const [unpublishing, setUnpublishing] = useState(false);
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [said, setSaid] = useState<[string, Record<string, string | number>?]>([""]);
+  const notice = said[0] && t(said[0], { language, ...said[1] });
+  const setNotice = (...text: typeof said) => setSaid(text);
   const [conflict, setConflict] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
   const running = useRef(false);
@@ -511,7 +515,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       local.errors.set(
         "path",
         drafts?.local?.path?.trim()
-          ? "Start the path with / and use valid segments without spaces."
+          ? "Start with / and leave out spaces, ? and #. Example: /my-page"
           : "Add a path to publish.",
       );
     }
@@ -618,7 +622,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       const fieldError = fieldErrorFor(error);
       if (fieldError) {
         setErrors((current) => ({ ...current, [fieldError[0]]: fieldError[1] }));
-        setNotice(t("Fix the highlighted fields."));
+        setNotice("Fix the highlighted fields.");
         focusField(fieldError[0]);
       } else if (error instanceof RequestError && error.status === 409) setConflict(true);
       else props.report(error);
@@ -681,7 +685,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       ...found,
     }));
     if (first === undefined) return true;
-    setNotice(t("Fill in the highlighted fields to publish."));
+    setNotice("Fill in the highlighted fields to publish.");
     focusField(invalid.find((name) => tabOf(name) === view) ?? first);
     return false;
   }
@@ -691,7 +695,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     void run("save", async () => {
       await persist(drafts);
       setSaved((value) => value + 1);
-      setNotice(t("Draft saved"));
+      setNotice("Draft saved");
     });
   }
 
@@ -711,7 +715,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         value?.local ? { ...value, local: { ...value.local, revision } } : value,
       );
       setSaved((value) => value + 1);
-      setNotice(t("Published in {{language}}", { language }));
+      setNotice("Published in {{language}}");
       await props.refresh();
     });
   }
@@ -734,8 +738,8 @@ function ScopeEditor(props: ScopeEditorProps) {
       setSaved((value) => value + 1);
       setNotice(
         review.locales.length
-          ? t("Shared fields published to all live translations")
-          : t("Shared fields published"),
+          ? "Shared fields published to all live translations"
+          : "Shared fields published",
       );
       await props.refresh();
     });
@@ -753,7 +757,7 @@ function ScopeEditor(props: ScopeEditorProps) {
           body: file,
         });
         if (result.duplicate)
-          setNotice(t("An identical image exists. This upload is a separate copy."));
+          setNotice("An identical image exists. This upload is a separate copy.");
         setDrafts((current) => {
           const draft = current?.[key];
           if (!current || !draft) return current;
@@ -790,7 +794,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       setRemovals(new Map());
       setDrafts(baseline);
       setErrors({});
-      setNotice(t("Changes discarded"));
+      setNotice("Changes discarded");
     });
   }
 
@@ -838,7 +842,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         setDifferences(overlaps);
         setConflict(false);
         setErrors({});
-        setNotice(keep ? t("Latest draft loaded. Review your edits.") : t("Latest draft loaded."));
+        setNotice(keep ? "Latest draft loaded. Review your edits." : "Latest draft loaded.");
         await props.refresh();
       });
     if (keep) action();
@@ -863,7 +867,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       setBaseline((current) => ({ ...current, local: { ...current.local!, revision } }));
       setDrafts((current) => current && { ...current, local: { ...current.local!, revision } });
       setSaved((value) => value + 1);
-      setNotice(t("Unpublished in {{language}}", { language }));
+      setNotice("Unpublished in {{language}}");
       await props.refresh();
     });
   }
@@ -889,7 +893,7 @@ function ScopeEditor(props: ScopeEditorProps) {
           setBaseline((value) => ({ ...value, [historyScope]: restored }));
           setSaved((value) => value + 1);
           setView("content");
-          setNotice(t("Restored version {{revision}} to draft", { revision: item.revision }));
+          setNotice("Restored version {{revision}} to draft", { revision: item.revision });
           await props.refresh();
         }),
     );
@@ -935,7 +939,11 @@ function ScopeEditor(props: ScopeEditorProps) {
                 : t("All changes saved")
               : t("Not saved yet"));
   const statusTone =
-    Object.keys(errors).length > 0 ? "bg-destructive" : dirty ? "bg-warning" : "bg-success";
+    Object.keys(errors).length > 0
+      ? "bg-destructive"
+      : dirty || !local?.revision
+        ? "bg-warning"
+        : "bg-success";
   const blocked = loading || recovery.pending || conflict || differences.length > 0;
   const documentActions = [
     ...(dirty ? [{ label: t("Discard changes"), icon: Undo2Icon, run: discard }] : []),
@@ -996,13 +1004,13 @@ function ScopeEditor(props: ScopeEditorProps) {
       required
       error={value === (local.path ?? "") ? errors.path : undefined}
       description={
-        checkedPath(value) ? (
+        value === (local.path ?? "") && errors.path ? undefined : checkedPath(value) ? (
           <>
             {t("After publishing, open this page at")}{" "}
-            <InlineCode>{publicUrl(site, locale, checkedPath(value), origin)}</InlineCode>.
+            <InlineCode>{publicUrl(site, locale, checkedPath(value), origin)}</InlineCode>
           </>
         ) : value.trim() ? (
-          t("Start the path with / and use valid segments without spaces.")
+          t("Start with / and leave out spaces, ? and #. Example: /my-page")
         ) : (
           t("Enter a path to see the public address.")
         )
@@ -1239,7 +1247,11 @@ function ScopeEditor(props: ScopeEditorProps) {
             key={JSON.stringify([d.scope, d.field])}
             title={t("Resolve {{scope}} {{field}}", {
               scope: d.scope === "shared" ? t("Shared fields") : language,
-              field: d.field ? (fields[d.field]?.label ?? label(d.field)) : t("Path"),
+              field: d.field
+                ? (fieldIndex(fields, { ...local.content, ...drafts?.shared?.content }, t).get(
+                    d.field,
+                  )?.title ?? t(fieldLabel(d.field.split(".")[0]!)))
+                : t("Path"),
             })}
             description={t("Both editors changed this value.")}
           >
@@ -1307,11 +1319,11 @@ function ScopeEditor(props: ScopeEditorProps) {
               </div>
               <dl className="mb-3 divide-y border-b text-sm">
                 <div className="flex items-baseline justify-between gap-3 px-4 py-2 lg:px-3">
-                  <dt className="text-xs text-muted-foreground">{t("Model")}</dt>
+                  <dt className="text-xs text-muted-foreground">{t("Type")}</dt>
                   <dd className="min-w-0 text-right wrap-anywhere">{model}</dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-3 px-4 py-2 lg:px-3">
-                  <dt className="text-xs text-muted-foreground">{t("Revision")}</dt>
+                  <dt className="text-xs text-muted-foreground">{t("Version")}</dt>
                   <dd className="tabular-nums">{local.revision}</dd>
                 </div>
               </dl>
@@ -1354,12 +1366,12 @@ function ScopeEditor(props: ScopeEditorProps) {
                           ),
                         ),
                     );
-                    setNotice(t("Copied to draft. Review before saving."));
+                    setNotice("Copied to draft. Review before saving.");
                   }}
                 />
               )}
               {!loading && readiness.length > 0 && (
-                <section className="mt-4 grid min-w-0 gap-1 border-t px-4 py-3 lg:px-3">
+                <section className="mt-4 grid min-w-0 gap-1 border-t px-4 py-3 lg:px-3 [dl+&]:-mt-3 [dl+&]:border-t-0">
                   <h3 className="mb-1 text-sm font-medium">{t("Before publishing")}</h3>
                   {readiness.map(({ key, name, reason }) => (
                     <Button
@@ -1459,7 +1471,7 @@ function ScopeEditor(props: ScopeEditorProps) {
                         }
                       }}
                     >
-                      {key === "local" ? language : t("Shared fields")}
+                      {key === "local" ? languageLabel(locale, uiLanguage) : t("Shared fields")}
                     </Button>
                   ))}
                 </div>
@@ -1569,7 +1581,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       )}
       <ConfirmDialog
         open={unpublishing}
-        title={t("Unpublish {{title}}?", { title })}
+        title={t("Unpublish “{{title}}”?", { title })}
         description={t(
           "Unpublish the {{language}} translation? Its draft and history will be kept.",
           { language },

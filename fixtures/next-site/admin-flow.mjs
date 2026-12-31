@@ -20,12 +20,15 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     const page = await context.newPage();
     await page.goto(origin + "/contact");
     const csvDialog = page.getByRole("dialog", { name: /Export CSV|Eksport CSV/ });
-    async function download(kind) {
+    async function download(name) {
       const [file] = await Promise.all([
         page.waitForEvent("download"),
         csvDialog.getByRole("button", { name: /Download CSV|Pobierz CSV/ }).click(),
       ]);
-      assert.equal(file.suggestedFilename(), "7ovr-" + kind + ".csv");
+      assert.match(
+        file.suggestedFilename(),
+        new RegExp("^" + name + "-\\d{4}-\\d\\d-\\d\\d\\.csv$"),
+      );
       const text = await readFile(await file.path(), "utf8");
       await csvDialog.waitFor({ state: "hidden" });
       return text;
@@ -303,13 +306,13 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await polishExport.click();
     await csvDialog.waitFor();
     assert.ok(await csvDialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
-    await csvDialog.getByText(/wierszy i 10 MiB/).waitFor();
+    await csvDialog.getByText(/wierszy i 10 MB/).waitFor();
     await csvDialog.getByRole("combobox", { name: "Separator" }).click();
     await page.getByRole("option", { name: /Średnik/ }).click();
     if (process.env.CRM_SCREENSHOTS)
       await page.screenshot({ path: process.env.CRM_SCREENSHOTS + "/polish-export.png" });
-    const enquiries = await download("enquiries");
-    assert.ok(enquiries.startsWith('\uFEFF"submission_id";"form"'));
+    const enquiries = await download("zgloszenia");
+    assert.ok(enquiries.startsWith('\uFEFF"ID zgłoszenia";"Formularz"'));
     assert.ok(enquiries.includes(message));
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("button", { name: "Ustawienia konta" }).click();
@@ -539,13 +542,19 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByRole("option", { name: "Story", exact: true }).click();
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByLabel("Body", { exact: true }).fill("A field in another section");
+    const notes = page.getByRole("textbox", { name: "Notes", exact: true });
+    await notes.click();
+    await page.keyboard.type("Typed by hand");
+    assert.equal(await notes.innerText(), "Typed by hand");
     const sources = page.getByRole("group", { name: "Sources", exact: true });
     const addSource = sources.getByRole("button", { name: "Add item" });
     for (const [index, name] of ["Interview", "Survey"].entries()) {
       await addSource.click();
       const row = sources.locator("details").nth(index);
-      await row.locator("summary").click();
-      await row.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+      const input = row.getByRole("textbox", { name: "Name", exact: true });
+      await input.waitFor();
+      assert.ok(await input.evaluate((element) => element === document.activeElement));
+      await input.fill(name);
     }
     assert.ok(await addSource.isDisabled());
     await sources.locator("details").last().getByRole("button", { name: "Move up" }).click();
@@ -657,12 +666,17 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await library.getByRole("combobox", { name: "Filter images" }).click();
     await page.getByRole("option", { name: "All images" }).click();
     await library.getByRole("button", { name: "Delete cover.png", exact: true }).click();
-    const deletion = page.getByRole("alertdialog", { name: "Delete cover.png?" });
+    const deletion = page.getByRole("alertdialog", { name: "Delete “cover.png”?" });
     await deletion.getByRole("button", { name: "Delete", exact: true }).click();
     await deletion.waitFor({ state: "hidden" });
     await library.getByText("replacement.png", { exact: true }).waitFor();
     assert.equal(await library.getByText("cover.png", { exact: true }).count(), 0);
     assert.equal((await context.request.get(firstUpload)).status(), 404);
+    assert.equal(
+      await library.evaluate((dialog) => dialog.contains(document.activeElement)),
+      true,
+      "Focus leaves the image library after a delete",
+    );
     if (process.env.CMS_SCREENSHOTS)
       await page.screenshot({ path: process.env.CMS_SCREENSHOTS + "/library.png" });
     await page.keyboard.press("Escape");
@@ -795,7 +809,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByText("Published in Polish", { exact: true }).waitFor();
     await tabs.getByRole("tab", { name: "History", exact: true }).click();
     await page.getByRole("button", { name: "Shared fields", exact: true }).click();
-    await page.getByRole("button", { name: "Version 2", exact: true }).waitFor();
+    await page.getByRole("button", { name: /^Version 2\b/ }).waitFor();
     await page.getByText("This version matches your current draft.", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Polish", exact: true }).click();
     const comparison = page.getByRole("region", { name: "Restore preview" });
@@ -805,7 +819,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       .waitFor();
     assert.ok(await restore.isDisabled());
     const versions = page.getByRole("navigation", { name: "Publication history" });
-    const earlier = versions.getByRole("button", { name: "Version 2", exact: true });
+    const earlier = versions.getByRole("button", { name: /^Version 2\b/ });
     await earlier.click();
     assert.equal(await earlier.getAttribute("aria-pressed"), "true");
     assert.equal(await comparison.locator("del").innerText(), "123");
@@ -970,7 +984,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await csvDialog.getByRole("combobox", { name: "Records" }).click();
     await page.getByRole("option", { name: "Newsletter consent records" }).click();
     assert.ok(await csvDialog.getByRole("button", { name: "Download CSV" }).isDisabled());
-    await csvDialog.getByText(/5,000 rows and 10 MiB/).waitFor();
+    await csvDialog.getByText(/5,000 rows and 10 MB/).waitFor();
     const newsletterForm = csvDialog.getByRole("combobox", { name: "Newsletter form" });
     assert.match(await newsletterForm.innerText(), /Newsletter \(newsletter\)/);
     assert.ok(await newsletterForm.isDisabled());
@@ -978,7 +992,11 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByRole("option", { name: /Send me news/ }).click();
     if (process.env.CRM_SCREENSHOTS)
       await page.screenshot({ path: process.env.CRM_SCREENSHOTS + "/consent-export.png" });
-    assert.ok((await download("consent")).includes('"optIn","reader@example.test","Send me news"'));
+    assert.ok(
+      (await download("newsletter-consent")).includes(
+        '"optIn","reader@example.test","Send me news"',
+      ),
+    );
     assert.equal((await context.request.get(origin + "/api/cms/edit")).status(), 200);
     await page.getByRole("button", { name: "Account settings" }).click();
     await page.getByRole("button", { name: "Sign out" }).click();
@@ -1246,7 +1264,7 @@ async function checkMissedPublication(page, origin) {
   assert.equal(live.status(), 200);
   await page.reload();
   const unpublish = page.getByRole("button", { name: "Unpublish English", exact: true });
-  const dialog = page.getByRole("alertdialog", { name: "Unpublish Private news?" });
+  const dialog = page.getByRole("alertdialog", { name: "Unpublish “Private news”?" });
   await unpublish.click();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await dialog.waitFor({ state: "hidden" });
