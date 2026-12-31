@@ -5,6 +5,7 @@ import { useAdminLanguage } from "@/admin/i18n";
 import { InlineCopy } from "@/admin/inline-copy";
 import { LibraryDialog } from "@/admin/library-dialog";
 import { NumberInput } from "@/admin/number-input";
+import { numberText } from "@/admin/number-value";
 import { LinkInput, type LinkTarget } from "@/admin/link-input";
 import { DateInput } from "@/admin/date-input";
 import { StatePanel } from "@7ovr/ui/state-panel";
@@ -97,10 +98,18 @@ export function FieldShell({
   );
 }
 
-export function LengthHint({ field, value }: { field: FieldDefinition; value: string }) {
-  const { t } = useAdminLanguage();
+export function LimitHint({ field, value }: { field: FieldDefinition; value: unknown }) {
+  const { t, uiLanguage } = useAdminLanguage();
+  if (field.type === "number" && field.min !== undefined)
+    return (
+      <FieldDescription
+        className={typeof value === "number" && value < field.min ? "text-destructive" : undefined}
+      >
+        {t("Minimum: {{limit}}", { limit: numberText(field.min, uiLanguage) })}
+      </FieldDescription>
+    );
   if (field.type !== "text" || (!field.maxLength && !field.recommendedLength)) return null;
-  const count = characterCount(value);
+  const count = characterCount(typeof value === "string" ? value : "");
   return (
     <FieldDescription
       className={
@@ -402,7 +411,10 @@ export function ContentField({
   const canClear =
     field.type === "select" && !field.required && typeof value === "string" && value !== "";
   if (field.type === "image") {
-    const help = [field.help, t("You can upload `PNG`, `WebP`, or `JPEG` images up to 3 MB.")]
+    const help = [
+      field.help,
+      t("You can upload `PNG`, `WebP`, or `JPEG` images. Photos over 3 MB are made smaller."),
+    ]
       .filter(Boolean)
       .join(" ");
     return (
@@ -556,9 +568,7 @@ export function ContentField({
           onChange={onChange}
         />
       )}
-      {!loading && field.type === "text" && (
-        <LengthHint field={field} value={typeof value === "string" ? value : ""} />
-      )}
+      {!loading && <LimitHint field={field} value={value} />}
     </FieldShell>
   );
 }

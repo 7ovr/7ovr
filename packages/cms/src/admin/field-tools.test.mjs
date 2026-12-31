@@ -58,6 +58,30 @@ test("character limits count code points, allow long drafts and leave existing l
       defineConfig({ locales: ["en"], defaultLocale: "en", pages: { home: { field } } }),
     );
 });
+test("a minimum blocks publishing a lower number but keeps drafts and live content", () => {
+  const fields = { price: { type: "number", min: 0 }, plain: { type: "number" } };
+  validateContent(fields, "shared", { price: 0, plain: -5 }, "publish");
+  validateContent(fields, "shared", { price: -1 }, "draft");
+  validatePublishedFields(fields, { price: -1 });
+  assert.throws(
+    () => validateContent(fields, "shared", { price: -0.5 }, "publish"),
+    /^Error: Invalid number: price$/,
+  );
+  const check = (price, live) =>
+    publicationFields(fields, { content: { price } }, true, (x) => x, live).errors.get("price");
+  assert.equal(check(-1), "This number is too low.");
+  assert.equal(check(-1, true), undefined);
+  assert.equal(check(0), undefined);
+  for (const field of [
+    { type: "number", min: "0" },
+    { type: "number", min: Infinity },
+    { type: "text", min: 1 },
+  ])
+    assert.throws(
+      () => defineConfig({ locales: ["en"], defaultLocale: "en", pages: { home: { field } } }),
+      /Invalid min on field/,
+    );
+});
 test("history resolves internal links and the shared limit applies only when publishing shared fields", async () => {
   const { validateLiveShared } = await import("../../dist/schema.js");
   const { seoGuide } = await import("../../dist/admin/seo.js");

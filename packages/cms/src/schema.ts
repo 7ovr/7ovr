@@ -17,7 +17,7 @@ export type Field = FieldOptions &
         readonly maxLength?: number;
         readonly recommendedLength?: number;
       }
-    | { readonly type: "number" }
+    | { readonly type: "number"; readonly min?: number }
     | { readonly type: "date" }
     | { readonly type: "url" }
     | { readonly type: "link" }
@@ -458,6 +458,8 @@ function validateDefinitions(
       )
         throw new TypeError("Invalid " + bound + " on " + name);
     }
+    if (field.min !== undefined && (field.type !== "number" || !Number.isFinite(field.min)))
+      throw new TypeError("Invalid min on " + name);
     if (
       typeof field.maxLength === "number" &&
       typeof field.recommendedLength === "number" &&
@@ -645,6 +647,14 @@ function validateFields(
       if (typeof value !== "boolean") throw new TypeError("Invalid value: " + path);
     } else if (field.type === "number" ? !Number.isFinite(value) : typeof value !== "string")
       throw new TypeError("Invalid value: " + path);
+    else if (
+      field.type === "number" &&
+      mode === "publish" &&
+      scope !== "combined" &&
+      field.min !== undefined &&
+      Number(value) < field.min
+    )
+      throw new Error("Invalid number: " + path);
   }
   if (mode !== "draft") {
     for (const [key, field] of Object.entries(fields)) {

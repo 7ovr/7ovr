@@ -129,6 +129,9 @@ function atoms(block: Node) {
   return found;
 }
 
+const isSpace = (text: string) => /^[ \t\r\n]$/.test(text);
+const oneLine = (text: string) => text.replace(/\s*[\r\n]\s*/g, " ");
+
 function reading(block: Node) {
   return block.children
     .map((node) => {
@@ -139,18 +142,20 @@ function reading(block: Node) {
       const target = link && [markdown.normalizeLink(link.attrs.href), link.attrs.title];
       const mark = JSON.stringify([code, image, target, style]);
       if (!node.isText || code) return (node.text ?? "") + mark;
-      return Array.from(node.text!, (letter) => (letter.trim() ? letter + mark : " ")).join("");
+      return Array.from(node.text!, (letter) =>
+        letter.trim() ? letter + mark : isSpace(letter) ? " " : letter,
+      ).join("");
     })
     .join("")
     .replace(/ *\n */g, "\n")
-    .trim();
+    .replace(/^[ \n]+|\s+$/g, "");
 }
 
 const literal = (text: string) => text.replace(/[\\`*_~[\]<>&!#]/g, "\\$&");
 const destination = (address: string, title: string | null) =>
   "](" +
   address.replace(/[\\()"&<>]/g, "\\$&") +
-  (title ? ' "' + title.replace(/[\\"&]/g, "\\$&") + '"' : "") +
+  (title ? ' "' + oneLine(title).replace(/[\\"&]/g, "\\$&") + '"' : "") +
   ")";
 
 function writeExactly(state: MarkdownSerializerState, block: Node) {
@@ -178,13 +183,13 @@ function writeExactly(state: MarkdownSerializerState, block: Node) {
     }
     if (node.type === schema.nodes.image) {
       const { src, alt, title } = node.attrs;
-      write("![" + literal((alt ?? "").replace(/\s+/g, " ")) + destination(src, title));
+      write("![" + literal(oneLine(alt ?? "")) + destination(src, title));
     } else if (!node.isText) state.render(node, block, index);
     else if (look(node).code) {
       const fence = "`".repeat(Math.max(0, ...(text.match(/`+/g) ?? []).map((x) => x.length)) + 1);
-      const space = /^`|`$|^ .*\S.* $/.test(text) ? " " : "";
+      const space = /^`|`$|^ .*[^ ].* $/.test(text) ? " " : "";
       write(fence + space + text + space + fence);
-    } else if (!blank || !fresh || link) {
+    } else if (!fresh || link || !isSpace(text)) {
       const line = all.slice(at, at + 11).map((next) => next.text);
       const starts = fresh && /^(?:[-+=>|:]|\d{1,9}[.)])/.test(line.join(""));
       const beside = !style && ((linked && before?.style) || (links && after?.style));
@@ -193,7 +198,7 @@ function writeExactly(state: MarkdownSerializerState, block: Node) {
     }
     if (style && !joined(atom, after)) write(sign.repeat(style));
     if (link && !links) write(destination(link.attrs.href, link.attrs.title));
-    fresh = blank && (fresh || !text);
+    fresh = blank && (!text || (fresh && isSpace(text)));
   });
 }
 
@@ -236,7 +241,7 @@ const text: Render = (state, node, parent, index) => {
     !node.marks.length &&
     (previous ? previous.type === schema.nodes.hard_break : parent.type !== schema.nodes.heading)
   ) {
-    text = text.trimStart();
+    text = text.replace(/^[ \t\r\n]+/, "");
     const start = /^(\d{1,9}(?=[.)](?:\s|$))|(?=[-+=#>|:]))(.)/.exec(text);
     if (start && (previous || start[2] !== "|")) {
       state.text(start[1] + "\\" + start[2], false);
@@ -266,7 +271,7 @@ export const markdownSerializer: MarkdownSerializer = new MarkdownSerializer(
           const inline: string = markdownSerializer.serialize(
             schema.nodes.doc.create(null, paragraph),
           );
-          cells.push(inline.replace(/\|/g, "\\|"));
+          cells.push(oneLine(inline).trimEnd().replace(/\|/g, "\\|").replace(/^\s/, encoded));
           const align = alignment(cell.attrs.align);
           dividers.push(align ? delimiters[align] : "---");
         });
