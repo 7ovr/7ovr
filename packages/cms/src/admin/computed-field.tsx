@@ -39,7 +39,7 @@ export function ComputedField({
         </InputGroupAddon>
         <InputGroupInput
           id={fieldId(name)}
-          aria-describedby={fieldId(name) + "-help"}
+          aria-describedby={fieldId(name) + ":help"}
           readOnly
           className="tabular-nums"
           value={computedText(value, uiLanguage)}

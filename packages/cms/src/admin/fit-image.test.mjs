@@ -19,3 +19,14 @@ test("a photo is sent unchanged when the browser cannot process it", async () =>
   delete globalThis.createImageBitmap;
   delete globalThis.document;
 });
+
+test("a large photo that cannot be opened is reported as damaged, not as too large", async () => {
+  globalThis.createImageBitmap = async () => {
+    throw new DOMException("The source image could not be decoded.", "InvalidStateError");
+  };
+  const large = new File([new Uint8Array(4_000_000)], "photo.jpg", { type: "image/jpeg" });
+  await assert.rejects(fitImage(large), /^Error: Invalid image file$/);
+  const small = new File([new Uint8Array(1000)], "photo.jpg", { type: "image/jpeg" });
+  assert.equal(await fitImage(small), small);
+  delete globalThis.createImageBitmap;
+});

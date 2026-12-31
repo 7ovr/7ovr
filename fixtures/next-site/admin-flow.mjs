@@ -608,7 +608,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     );
     await checkPrivateUpload(firstUpload);
     await page.getByRole("button", { name: /Cover.*Add alt text/ }).click();
-    await page.waitForFunction(() => document.activeElement?.id === "cms-field-cover-alt");
+    await page.waitForFunction(() => document.activeElement?.id === "cms-field-cover:alt");
     await page.getByLabel("Alt text", { exact: true }).fill("First cover");
     await page.getByRole("checkbox", { name: "Decorative image" }).check();
     const replacement = await page.evaluate(() => {

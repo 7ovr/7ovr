@@ -238,6 +238,8 @@ export const polish = {
     "Obraz ma ponad 3 MB. Zapisz mniejszą kopię i prześlij ją.",
   "This image is over 16 megapixels. Save a smaller copy and upload that.":
     "Obraz ma ponad 16 megapikseli. Zapisz mniejszą kopię i prześlij ją.",
+  "This image can’t be opened. It may be damaged. Upload another PNG, WebP, or JPEG image.":
+    "Nie można otworzyć tego obrazu. Plik może być uszkodzony. Prześlij inny obraz PNG, WebP lub JPEG.",
   "This file can’t be used. Upload a still PNG, WebP, or JPEG image.":
     "Nie można użyć tego pliku. Prześlij nieruchomy obraz PNG, WebP lub JPEG.",
   "Image storage is unavailable. Ask your site developer to check it.":

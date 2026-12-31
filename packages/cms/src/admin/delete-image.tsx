@@ -66,7 +66,7 @@ export function DeleteImageDialog({
       finalFocus={() => {
         if (!deleted.current) return true;
         deleted.current = false;
-        return focusAfterDelete.current ?? true;
+        return focusAfterDelete.current ?? false;
       }}
       onCancel={() => {
         if (!busy) onClose();
