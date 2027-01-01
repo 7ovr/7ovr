@@ -161,3 +161,11 @@ test("publication checks normalize paths and drop obsolete errors after nested e
     [{ name: "contact", title: "Contact" }],
   );
 });
+
+test("a mistyped number blocks publication, also inside list rows", () => {
+  const price = { type: "number", label: "Price" };
+  const fields = { price, rows: { type: "array", fields: { price } } };
+  const content = { price: "12,,50", rows: [{ id: "a", price: "x" }] };
+  const { errors } = publicationFields(fields, { revision: 0, path: null, content }, true, String);
+  assert.deepEqual([...errors.keys()], ["price", "rows.a.price"]);
+});

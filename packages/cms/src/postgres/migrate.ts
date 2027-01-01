@@ -63,6 +63,41 @@ export async function migrate(
       ],
       progress,
     );
+    await runMigrations(
+      pool,
+      "cms_collections",
+      [
+        {
+          name: "001-items.sql",
+          sql: `
+      DO $$
+      DECLARE original text; names text[];
+      BEGIN
+        FOREACH original IN ARRAY ARRAY[
+          'CHECKkind=ANYARRAY[''pages''::text,''posts''::text]',
+          'CHECKdeleted_atISNULLORkind=''posts''::text'
+        ] LOOP
+          SELECT array_agg(conname) INTO names FROM pg_constraint
+          WHERE conrelid = 'cms_entries'::regclass AND contype = 'c'
+            AND regexp_replace(pg_get_constraintdef(oid), '[\\s()]', '', 'g') = original;
+          IF coalesce(array_length(names, 1), 0) <> 1 THEN
+            RAISE EXCEPTION 'Unexpected checks on cms_entries. Restore the original kind and trash checks before migrating.';
+          END IF;
+          EXECUTE format('ALTER TABLE cms_entries DROP CONSTRAINT %I', names[1]);
+        END LOOP;
+      END $$;
+      ALTER TABLE cms_entries ADD CONSTRAINT cms_entries_kind_check
+        CHECK (kind IN ('pages', 'posts', 'collections'));
+      ALTER TABLE cms_entries ADD CONSTRAINT cms_entries_trash_check
+        CHECK (deleted_at IS NULL OR kind IN ('posts', 'collections'));
+      ALTER TABLE cms_entries ADD COLUMN position integer;
+      CREATE INDEX cms_entries_collection_order ON cms_entries(model, position)
+        WHERE kind = 'collections';
+    `,
+        },
+      ],
+      progress,
+    );
   } finally {
     await close();
   }

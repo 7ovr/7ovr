@@ -310,12 +310,15 @@ export function createCrm<const F extends Forms>(
         if (!item) return json({ error: "not_found" }, 404);
         const { retentionHold, lastContactAt, ...data } = item;
         const retentionMonths = retention.get(item.form);
-        const phoneFields = Object.entries(forms[item.form]?.fields ?? {})
-          .filter(([, field]) => field.type === "tel")
-          .map(([name]) => name);
+        const fieldsOf = (type: "tel" | "url") =>
+          Object.entries(forms[item.form]?.fields ?? {})
+            .filter(([, field]) => field.type === type)
+            .map(([name]) => name);
         return json({
           ...data,
-          phoneFields,
+          phoneFields: fieldsOf("tel"),
+          linkFields: fieldsOf("url"),
+          messageField: messageFields[item.form] ?? null,
           lastContactAt,
           ...(retentionMonths && { retentionMonths, retentionHold }),
         });
@@ -389,8 +392,18 @@ export function createCrm<const F extends Forms>(
               offset,
               locate,
             );
+      const directory = selectedFolder === "contacts" && !contact;
       return json({
         ...page,
+        items: page.items.map(({ retentionHold, lastContactAt, ...item }) => {
+          if (directory) return item;
+          const retentionMonths = retention.get(item.form);
+          return {
+            ...item,
+            lastContactAt,
+            ...(retentionMonths && { retentionMonths, retentionHold }),
+          };
+        }),
         ...(alerts() && { ownerAlerts: true }),
         auth: mode,
         forms: formList,

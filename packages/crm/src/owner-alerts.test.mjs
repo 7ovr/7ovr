@@ -138,8 +138,8 @@ suite(
   "owner email is localized, self-contained and private in HTML and plain text",
   async ({ create, toggle, send, tasks, calls }) => {
     for (const [locale, heading, action] of [
-      ["en", "New enquiry", "Open enquiry"],
-      ["pl", "Nowe zapytanie", "Otwórz zapytanie"],
+      ["en", "New submission", "Open submission"],
+      ["pl", "Nowe zgłoszenie", "Otwórz zgłoszenie"],
     ]) {
       const siteName = 'A & B <Studio> "North"';
       const instance = create({ locale, siteName, inboxPath: "/private/inbox" });

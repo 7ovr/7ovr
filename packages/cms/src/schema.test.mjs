@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { computedLocalized } from "../dist/schema.js";
 import {
+  computeFields,
   defineConfig,
+  defineFields,
   createRouteIndex,
   urlHref,
   validateContent,
@@ -266,4 +269,176 @@ test("rejects ambiguous nested schemas", () => {
   const loop = { type: "group", fields: {} };
   loop.fields.nested = loop;
   rejects(loop);
+});
+
+const products = {
+  label: { singular: "Product", plural: "Products" },
+  rowLabel: "name",
+  columns: ["price", "promo"],
+  fields: {
+    name: { type: "text", localized: true, required: true },
+    setup: { type: "number" },
+    printing: { type: "number" },
+    delivery: { type: "number" },
+    price: { type: "computed", operation: "sum", operands: ["setup", "printing", "delivery"] },
+    promo: { type: "checkbox" },
+  },
+};
+
+test("collections accept a schema with labels, columns and computed fields", () => {
+  const site = defineConfig({ ...config, collections: { products } });
+  assert.equal(site.collections.products.fields.price.operation, "sum");
+  assert.doesNotThrow(() => defineConfig({ ...config, collections: undefined }));
+  const withFields = (fields) => ({
+    ...config,
+    collections: { products: { ...products, fields } },
+  });
+  const invalid = [
+    { ...config, collections: [] },
+    { ...config, collections: { pages: products } },
+    { ...config, collections: { "my products": products } },
+    { ...config, collections: { products: { ...products, fields: {} } } },
+    { ...config, collections: { products: { ...products, label: { singular: "Product" } } } },
+    { ...config, collections: { products: { ...products, rowLabel: "setup" } } },
+    { ...config, collections: { products: { ...products, columns: ["missing"] } } },
+    { ...config, collections: { products: { ...products, columns: ["price", "price"] } } },
+    withFields({ ...products.fields, id: { type: "text" } }),
+    withFields({
+      ...products.fields,
+      gallery: { type: "array", fields: { a: { type: "image" } } },
+    }),
+  ];
+  invalid[9].collections.products.columns = ["gallery"];
+  for (const site of invalid) assert.throws(() => defineConfig(site));
+});
+
+test("computed fields name sibling operands of a matching type without cycles", () => {
+  const define = (extra) => defineFields({ ...products.fields, ...extra });
+  assert.doesNotThrow(() =>
+    define({
+      total: { type: "computed", operation: "product", operands: ["price", "setup"] },
+      caption: {
+        type: "computed",
+        operation: "concat",
+        operands: ["name", "price"],
+        separator: ": ",
+      },
+    }),
+  );
+  for (const extra of [
+    { total: { type: "computed", operation: "average", operands: ["setup"] } },
+    { total: { type: "computed", operation: "sum", operands: [] } },
+    { total: { type: "computed", operation: "difference", operands: ["setup"] } },
+    { total: { type: "computed", operation: "sum", operands: ["missing"] } },
+    { total: { type: "computed", operation: "sum", operands: ["name"] } },
+    { total: { type: "computed", operation: "sum", operands: ["setup"], separator: "-" } },
+    { total: { type: "computed", operation: "sum", operands: ["setup"], required: true } },
+    { total: { type: "computed", operation: "sum", operands: ["total"] } },
+    {
+      a: { type: "computed", operation: "sum", operands: ["b"] },
+      b: { type: "computed", operation: "sum", operands: ["a"] },
+    },
+    { caption: { type: "computed", operation: "concat", operands: ["promo"] } },
+    { setup: { type: "number", operands: ["printing"] } },
+    {
+      facts: {
+        type: "group",
+        fields: { total: { type: "computed", operation: "sum", operands: ["x"] } },
+      },
+    },
+  ])
+    assert.throws(() => define(extra), TypeError);
+  assert.throws(
+    () => defineConfig({ ...config, pages: { home: products.fields } }),
+    /Computed fields belong to the top level of a collection: price/,
+  );
+});
+
+test("computed values are derived from stored fields and never accepted as input", () => {
+  const fields = defineFields({
+    ...products.fields,
+    seller: { type: "text" },
+    discount: { type: "number" },
+    net: { type: "computed", operation: "difference", operands: ["price", "discount"] },
+    volume: { type: "computed", operation: "product", operands: ["setup", "printing"] },
+    caption: {
+      type: "computed",
+      operation: "concat",
+      operands: ["seller", "name", "net"],
+      separator: " / ",
+    },
+  });
+  assert.deepEqual(
+    computeFields(fields, {
+      name: "Gear",
+      setup: 8,
+      printing: 38,
+      delivery: 15,
+      price: 1,
+      extra: true,
+    }),
+    {
+      name: "Gear",
+      setup: 8,
+      printing: 38,
+      delivery: 15,
+      extra: true,
+      price: 61,
+      net: 61,
+      volume: 304,
+      caption: "Gear / 61",
+    },
+  );
+  const partial = computeFields(fields, {
+    setup: 0.1,
+    printing: 0.2,
+    discount: 1,
+    seller: " Allegro ",
+  });
+  assert.equal(partial.price, 0.3);
+  assert.equal(partial.net, -0.7);
+  assert.equal(partial.volume, 0.02);
+  assert.equal(partial.caption, "Allegro / -0.7");
+  assert.equal(computeFields(fields, { setup: 1e308, printing: 1e308 }).price, Number.MAX_VALUE);
+  assert.equal(computeFields(fields, { discount: 1e308, setup: -1e308 }).net, -Number.MAX_VALUE);
+  const empty = computeFields(fields, {});
+  assert.deepEqual(empty, { price: 0, net: 0, caption: "0" });
+  assert.deepEqual(computeFields({ title: { type: "text" } }, empty), empty);
+  for (const scope of ["shared", "localized"])
+    assert.throws(
+      () => validateContent(fields, scope, { price: 61 }, "draft"),
+      /Invalid value for computed field: price/,
+    );
+  assert.doesNotThrow(() => validatePublishedFields(fields, { name: "Gear", price: 61 }));
+  assert.doesNotThrow(() => validateContent(fields, "shared", { setup: 8 }, "publish"));
+});
+
+test("a computed field is localized when any operand is", () => {
+  const fields = defineFields({
+    name: { type: "text", localized: true },
+    code: { type: "text" },
+    setup: { type: "number" },
+    price: { type: "computed", operation: "sum", operands: ["setup"] },
+    tag: { type: "computed", operation: "concat", operands: ["code", "price"] },
+    caption: { type: "computed", operation: "concat", operands: ["tag", "name"] },
+  });
+  assert.deepEqual(
+    Object.keys(fields).filter((key) => computedLocalized(fields, key)),
+    ["name", "caption"],
+  );
+});
+
+test("a mistyped number leaves every dependent total empty", () => {
+  const number = { type: "number" };
+  const fields = {
+    price: number,
+    delivery: number,
+    total: { type: "computed", operation: "sum", operands: ["price", "delivery"] },
+    after: { type: "computed", operation: "difference", operands: ["total", "delivery"] },
+  };
+  assert.deepEqual(computeFields(fields, { price: "12,,50", delivery: 15 }), {
+    price: "12,,50",
+    delivery: 15,
+  });
+  assert.equal(computeFields(fields, { delivery: 15 }).total, 15);
 });

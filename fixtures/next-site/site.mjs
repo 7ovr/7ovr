@@ -38,6 +38,7 @@ export const site = defineConfig({
       related: { type: "link", localized: true, label: "Related page" },
       credit: { type: "text", localized: false },
       body: { type: "text", localized: true, section: "Story" },
+      notes: { type: "text", format: "markdown", localized: true, section: "Story" },
       sources: {
         type: "array",
         localized: true,
@@ -49,6 +50,12 @@ export const site = defineConfig({
       seoTitle: { type: "text", localized: true },
       seoDescription: { type: "text", localized: true },
       seoImage: { type: "image", localized: true },
+    },
+  },
+  collections: {
+    services: {
+      label: { singular: "Service", plural: "Services" },
+      fields: { title: { type: "text", localized: true, required: true } },
     },
   },
   pages: {

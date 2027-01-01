@@ -8,6 +8,7 @@ import {
   serveMedia,
   uploadImage,
   cleanMedia,
+  deleteImage,
   type MediaCleanup,
   type MediaCleanupResult,
 } from "@/editor/media";
@@ -46,6 +47,7 @@ export function openEditor(config: SiteConfig, options: EditorOptions | PooledEd
       options.onPublished,
       options.draftRecovery === true,
       options.publicOrigin,
+      (id) => deleteImage(pool, media(), id),
     ),
     async listEntries(request: Request) {
       await auth.authorize(request, "GET");
@@ -72,6 +74,10 @@ export function openEditor(config: SiteConfig, options: EditorOptions | PooledEd
       await auth.authorize(request, "POST");
       if (kind === "pages") throw new EditorAccessError(403);
       return store.createEntry(kind, model);
+    },
+    async createCollectionItem(request: Request, collection: string) {
+      await auth.authorize(request, "POST");
+      return store.createCollectionItem(collection);
     },
     async saveDraft(request: Request, scope: Scope, expected: number, snapshot: Snapshot) {
       await auth.authorize(request, "POST");

@@ -337,6 +337,13 @@ test(
     assert.equal((await (await get("?folder=awaiting&form=contact")).json()).items.length, 1);
     assert.equal((await change("contacted", id)).status, 200);
     assert.equal((await (await get("?folder=awaiting&form=contact")).json()).items.length, 0);
+    const listed = async () =>
+      (await (await get("?form=contact")).json()).items.find((row) => row.id === id);
+    assert.ok(Date.parse((await listed()).lastContactAt));
+    assert.equal((await change("uncontacted", id)).status, 200);
+    assert.equal((await listed()).lastContactAt, null);
+    assert.equal((await (await get("?folder=awaiting&form=contact")).json()).items.length, 1);
+    assert.equal((await change("contacted", id)).status, 200);
     for (const action of ["read", "unread", "archive"]) {
       assert.equal((await change(action, id)).status, 200);
       assert.equal(
@@ -816,6 +823,48 @@ test(
         }
       }
     }
+  },
+);
+
+test(
+  "link fields store a full web address and refuse anything else",
+  { skip: !database },
+  async (t) => {
+    const options = await isolated(t, true);
+    const crm = createCrm(
+      defineForms({
+        quote: {
+          label: "Quote",
+          fields: {
+            message: { type: "textarea", label: "Message" },
+            file: { type: "url", label: "Link to a file", maxLength: 60 },
+          },
+        },
+      }),
+      { ...options, authorizeAdmin: async () => {} },
+    );
+    const send = (file) => crm.submit("quote")(post({ message: "Print this", file }));
+    assert.equal((await send("example.com/part.stl")).status, 202);
+    for (const [file, code] of [
+      ["javascript:alert(1)", "invalid"],
+      ["no link", "invalid"],
+      ["https://example.com/" + "a".repeat(60), "too_long"],
+    ]) {
+      const refused = await send(file);
+      assert.equal(refused.status, 422);
+      assert.deepEqual((await refused.json()).fieldErrors, { file: code });
+    }
+    const inbox = await (await crm.adminHandler(new Request(origin + "/api/crm/inbox"))).json();
+    assert.equal(inbox.items.length, 1);
+    const item = await (
+      await crm.adminHandler(new Request(origin + "/api/crm/inbox?id=" + inbox.items[0].id))
+    ).json();
+    assert.deepEqual(item.linkFields, ["file"]);
+    assert.equal(
+      item.answers.find(({ name }) => name === "file").value,
+      "https://example.com/part.stl",
+    );
+    await crm.close();
   },
 );
 

@@ -10,7 +10,15 @@
   font-family: "7Ovr Geist";
   src: url("../../fonts/geist.woff2") format("woff2");
   font-weight: 100 900;
-  font-display: optional;
+  font-display: swap;
+}
+@font-face {
+  font-family: "7Ovr Geist Fallback";
+  src: local("Arial"), local("Liberation Sans"), local("Arimo");
+  size-adjust: 104%;
+  ascent-override: 96.6%;
+  descent-override: 28.4%;
+  line-gap-override: 0%;
 }
 
 @custom-variant hover {
@@ -59,7 +67,7 @@
 }
 
 :where(.ovr-root, .ovr-portal) {
-  --font-sans: "7Ovr Geist", system-ui, sans-serif;
+  --font-sans: "7Ovr Geist", "7Ovr Geist Fallback", system-ui, sans-serif;
   --default-transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
   --ovr-warning: light-dark(#875400, #edbd65);
   --ovr-success: light-dark(#177048, #72d79d);
@@ -93,6 +101,14 @@
   color-scheme: light;
 }
 [data-ovr-theme="dark"] {
+  color-scheme: dark;
+}
+:root:has(> head > meta[name="ovr-theme"][content="light"]),
+:root:has(> head > meta[name="ovr-theme"][content="light"]) :is(.ovr-root, .ovr-portal) {
+  color-scheme: light;
+}
+:root:has(> head > meta[name="ovr-theme"][content="dark"]),
+:root:has(> head > meta[name="ovr-theme"][content="dark"]) :is(.ovr-root, .ovr-portal) {
   color-scheme: dark;
 }
 

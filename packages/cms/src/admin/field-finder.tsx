@@ -25,7 +25,7 @@ export function FieldFinder({
   const { t } = useAdminLanguage();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const selected = useRef(false);
+  const selected = useRef("");
   const seo: readonly string[] = seoFields(fields);
   const label = t("Find field");
   const options = open
@@ -40,13 +40,20 @@ export function FieldFinder({
         (item.title + " " + item.section).toLowerCase().includes(query.trim().toLowerCase()),
       )
     : [];
+  function choose(name: string) {
+    selected.current = name;
+    setOpen(false);
+  }
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (next) selected.current = false;
+        if (next) selected.current = "";
         setOpen(next);
         setQuery("");
+      }}
+      onOpenChangeComplete={(next) => {
+        if (!next && selected.current) onSelect(selected.current);
       }}
     >
       <DialogTrigger
@@ -66,7 +73,14 @@ export function FieldFinder({
         <DialogHeader className="max-md:pb-2">
           <DialogTitle>{label}</DialogTitle>
         </DialogHeader>
-        <SearchInput value={query} label={label} onChange={setQuery} />
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (query.trim() && options[0]) choose(options[0].name);
+          }}
+        >
+          <SearchInput value={query} label={label} onChange={setQuery} />
+        </form>
         <div className="grid max-h-[50dvh] min-w-0 overflow-y-auto">
           {options.length === 0 && (
             <EmptyState
@@ -81,11 +95,7 @@ export function FieldFinder({
               key={item.name}
               variant="ghost"
               className="h-auto min-h-11 min-w-0 justify-start py-2 text-left whitespace-normal wrap-anywhere"
-              onClick={() => {
-                selected.current = true;
-                setOpen(false);
-                onSelect(item.name);
-              }}
+              onClick={() => choose(item.name)}
             >
               <span>
                 {item.title}

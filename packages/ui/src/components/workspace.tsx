@@ -25,6 +25,7 @@ import { Brand, type AdminBrand } from "@/components/brand";
 import { Alert, AlertAction, AlertTitle } from "@/components/alert";
 import { Button } from "@/components/button";
 import { NavigationSheet } from "@/components/sheet";
+import { usePanelRouter } from "@/components/panel-router";
 
 import { MobileNavigation } from "@/components/shell";
 
@@ -68,6 +69,7 @@ export function WorkspaceBrand({ brand }: { brand: AdminBrand | undefined }) {
 export function WorkspacePane({ className, ...props }: ComponentProps<"section">) {
   return (
     <section
+      tabIndex={-1}
       className={cn(
         "flex min-h-0 min-w-0 flex-col overflow-y-auto bg-background focus:outline-none md:mt-2 md:border-t md:border-l",
         className,
@@ -138,9 +140,16 @@ export function WorkspaceNavigation<K extends string>({
   busy?: boolean;
   onSelect?: (key: K) => void;
 }) {
-  function select(event: MouseEvent, key: K) {
+  const router = usePanelRouter();
+  const prefetch = !onSelect && router?.prefetch;
+  const links = groups.map(({ href }) => href).join("\n");
+  useEffect(() => {
+    if (prefetch) for (const href of links.split("\n")) prefetch(href);
+  }, [prefetch, links]);
+  function select(event: MouseEvent, key: K, href: string) {
+    const open = onSelect ? () => onSelect(key) : router && (() => router.open(href));
     if (
-      !onSelect ||
+      !open ||
       busy ||
       event.button !== 0 ||
       event.metaKey ||
@@ -150,7 +159,7 @@ export function WorkspaceNavigation<K extends string>({
     )
       return;
     event.preventDefault();
-    onSelect(key);
+    open();
   }
   return (
     <nav aria-label={label} className="ovr-collections-nav flex min-w-0 flex-col gap-1">
@@ -161,9 +170,9 @@ export function WorkspaceNavigation<K extends string>({
           href={busy ? undefined : href}
           aria-disabled={busy || undefined}
           aria-current={key === current ? "page" : undefined}
-          data-active={key === current || undefined}
+          data-active={(router?.target ? href === router.target : key === current) || undefined}
           className="flex min-h-11 w-full items-center md:min-h-8 gap-2.5 border-l-2 border-transparent px-2.5 text-sm font-medium text-muted-foreground select-none hover:bg-foreground/5 hover:text-foreground focus-visible:-outline-offset-3 focus-visible:outline-2 focus-visible:outline-ring aria-disabled:opacity-50 data-active:border-l-foreground data-active:bg-foreground/10 data-active:font-semibold data-active:text-foreground data-active:hover:bg-foreground/15"
-          onClick={(event) => select(event, key)}
+          onClick={(event) => select(event, key, href)}
         >
           <Icon aria-hidden="true" className="size-4 shrink-0" />
           {label}

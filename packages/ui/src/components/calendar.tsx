@@ -5,7 +5,10 @@ import { cn } from "cn";
 import { DayPicker, getDefaultClassNames, type DayButton, type Locale } from "react-day-picker";
 
 import { Button, buttonVariants } from "@/components/button";
+import { useAdminUI } from "@/components/provider";
 import { ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon } from "lucide-react";
+
+const polishWeekdays = ["nd", "pn", "wt", "śr", "cz", "pt", "so"];
 
 function Calendar({
   className,
@@ -21,12 +24,13 @@ function Calendar({
   buttonVariant?: React.ComponentProps<typeof Button>["variant"];
 }) {
   const defaultClassNames = getDefaultClassNames();
+  const { lang } = useAdminUI();
 
   return (
     <DayPicker
       showOutsideDays={showOutsideDays}
       className={cn(
-        "group/calendar bg-background p-2 [--cell-radius:var(--radius-md)] [--cell-size:--spacing(7)] max-md:[--cell-size:min(--spacing(11),calc((100vw-2.25rem)/7))] in-data-[slot=card-content]:bg-transparent in-data-[slot=popover-content]:bg-transparent",
+        "group/calendar bg-background p-2 [--cell-radius:var(--radius-md)] [--cell-size:--spacing(7)] max-md:[--cell-size:max(--spacing(7),min(--spacing(11),calc((100vw-2.25rem)/7),calc((var(--available-height,100dvh)-6.5rem)/7)))] in-data-[slot=card-content]:bg-transparent in-data-[slot=popover-content]:bg-transparent",
         String.raw`rtl:**:[.rdp-button\_next>svg]:rotate-180`,
         String.raw`rtl:**:[.rdp-button\_previous>svg]:rotate-180`,
         className,
@@ -34,7 +38,11 @@ function Calendar({
       captionLayout={captionLayout}
       locale={locale}
       formatters={{
-        formatMonthDropdown: (date) => date.toLocaleString(locale?.code, { month: "short" }),
+        formatMonthDropdown: (date) =>
+          date.toLocaleString(locale?.code ?? lang, { month: "short" }),
+        ...((locale?.code ?? lang) === "pl" && {
+          formatWeekdayName: (date: Date) => polishWeekdays[date.getDay()]!,
+        }),
         ...formatters,
       }}
       classNames={{

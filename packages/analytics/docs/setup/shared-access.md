@@ -38,13 +38,13 @@ Pass the same verified pool from `connect()` in `@7ovr/core/postgres` to every f
 
 ## Share Admin Preferences
 
-Wrap the admin routes in `<AdminPreferences namespace="cms" defaultLanguage="pl" documentLanguage fallback="Studio">{children}</AdminPreferences>` from `@7ovr/ui/provider`. Use a UI release that exports `AdminPreferences` across all three products. Choose `namespace="crm"` when the inbox owns the preferences. Signing in through another product alone leaves Analytics on its own language and theme keys.
+Wrap the admin routes in `<AdminPreferences namespace="cms" defaultLanguage="pl" documentLanguage fallback="Studio">{children}</AdminPreferences>` from `@7ovr/ui/provider`. Import `@7ovr/cms/admin.css` in the same layout, or a dark panel can flash white on reload. Use a UI release that exports `AdminPreferences` across all three products. Choose `namespace="crm"` when the inbox owns the preferences. Signing in through another product alone leaves Analytics on its own language and theme keys. To move between products without a page reload, see [Switch Panels Without a Reload](https://unpkg.com/@7ovr/ui/dist/docs/preferences/language-and-theme.html#switch-panels-without-a-reload).
 
 ## Share the Sidebar
 
 Mount the dashboard at `/admin/analytics` with the same `basePath` as the other products.
 
-- On the analytics page, render `<Admin basePath="/admin" navigation={<><CollectionLinks /><FolderLinks unread={false} /></>} />` with `CollectionLinks` from `@7ovr/cms/admin` and `FolderLinks` from `@7ovr/crm/admin`. `unread={false}` keeps plain links, so an open dashboard never polls the inbox count. Requires `@7ovr/crm` 0.0.2 or later.
+- On the analytics page, render `<Admin basePath="/admin" navigation={<><CollectionLinks /><FolderLinks unread={false} /></>} />` with `CollectionLinks` from `@7ovr/cms/admin` and `FolderLinks` from `@7ovr/crm/admin`. `unread={false}` keeps plain links, so an open dashboard never polls the inbox count. Collections of your own need an entry in `CollectionLinks`, as in [Link From Other Panels](https://unpkg.com/@7ovr/cms/dist/docs/publishing/collections.html#link-from-other-panels). Requires `@7ovr/crm` 0.0.2 or later.
 - On the CMS page, put `<AnalyticsLink />` after `<FolderLinks />` in `navigation`. Import `AnalyticsLink` from `@7ovr/analytics/admin`. Pass `basePath` for a custom mount.
 - On the CRM page, use `<Admin basePath="/admin" navigation={<CollectionLinks />} afterFolders={<AnalyticsLink />} />` to keep Reports below Folders. On CRM 0.0.2, include both links in `navigation` until you upgrade.
 

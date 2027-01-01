@@ -167,6 +167,7 @@ export interface StoredRoute extends PublishedRoute {
 export function reconciledRoutes(config: SiteConfig, rows: readonly StoredRoute[]) {
   const published: StoredRoute[] = [];
   for (const row of rows) {
+    if (row.kind !== "pages" && row.kind !== "posts") continue;
     const active =
       config.locales.includes(row.locale) &&
       Object.hasOwn(config[row.kind] ?? {}, row.model) &&

@@ -30,7 +30,7 @@ Developers can withdraw a fixed page from a server-side maintenance script with 
 
 ## Refresh the Live Site
 
-Publishing, unpublishing, or moving an entry to Trash refreshes cached pages and the sitemap. If that refresh fails, use the retry action in the editor. You can reopen the editor and retry later without creating another publication.
+Publishing, unpublishing, or moving an entry to Trash refreshes cached pages and the sitemap. If that refresh fails, use the retry action in the editor. You can reopen the editor and retry later without creating another publication. A second refresh runs three seconds later, so a page that a visitor loads while you publish catches up on its own.
 
 For custom refresh handlers, `await store.pendingRefreshToken(scope)` returns `undefined` when no refresh is pending. Check for a token before calling `store.completeRefresh(scope, token)`. Use the token you read before the refresh so a later publication keeps its own pending update.
 

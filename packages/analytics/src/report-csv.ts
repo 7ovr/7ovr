@@ -1,6 +1,84 @@
 import type { Report } from "@/contract";
 export const exportLimit = 5000;
-export function reportCsv(report: Report) {
+const machine = [
+  "scope",
+  "page",
+  "from",
+  "to",
+  "time_zone",
+  "visitors",
+  "views",
+  "incomplete",
+  "previous_from",
+  "previous_to",
+  "previous_visitors",
+  "previous_views",
+  "previous_incomplete",
+];
+const readable = {
+  en: {
+    headers: [
+      "Scope",
+      "Page",
+      "From",
+      "To",
+      "Time zone",
+      "Unique visitors",
+      "Page views",
+      "Incomplete data",
+      "Previous period from",
+      "Previous period to",
+      "Previous unique visitors",
+      "Previous page views",
+      "Previous incomplete data",
+    ],
+    values: {
+      site: "Whole site",
+      day: "Day",
+      page: "Page",
+      storage: "Storage was full",
+      unavailable: "Database unavailable or slow",
+      overloaded: "Some visits skipped during peak load",
+      in_progress: "Today in progress",
+      retention: "Older data already deleted",
+      insufficient_history: "Not enough earlier data",
+    },
+  },
+  pl: {
+    headers: [
+      "Zakres",
+      "Strona",
+      "Od",
+      "Do",
+      "Strefa czasowa",
+      "Unikalni odwiedzający",
+      "Wyświetlenia stron",
+      "Niepełne dane",
+      "Poprzedni okres od",
+      "Poprzedni okres do",
+      "Poprzednio unikalni odwiedzający",
+      "Poprzednio wyświetlenia stron",
+      "Poprzednio niepełne dane",
+    ],
+    values: {
+      site: "Cała witryna",
+      day: "Dzień",
+      page: "Strona",
+      storage: "Brakowało miejsca na dane",
+      unavailable: "Baza danych niedostępna lub zbyt wolna",
+      overloaded: "Pominięto część wizyt w szczycie ruchu",
+      in_progress: "Dziś w toku",
+      retention: "Starsze dane są już usunięte",
+      insufficient_history: "Brakuje wcześniejszych danych",
+    },
+  },
+};
+type Value = keyof typeof readable.en.values;
+
+export function reportCsv(report: Report, delimiter = ",", language?: "en" | "pl") {
+  const words = language && readable[language];
+  const named = (values: Iterable<Value>) =>
+    [...values].map((value) => words?.values[value] ?? value).join(words ? ", " : "|");
   if (!report.paths.complete || report.paths.total > exportLimit)
     throw new RangeError("Incomplete report export");
   const { range, totals, gaps, days, paths, comparison } = report;
@@ -14,40 +92,28 @@ export function reportCsv(report: Report) {
           if (/^[\s]*[=+@-]/.test(text)) text = "'" + text;
           return '"' + text.replaceAll('"', '""') + '"';
         })
-        .join(","),
+        .join(delimiter),
     );
   }
-  const byDay = new Map<string, Set<string>>();
-  const current = new Set<string>();
+  const byDay = new Map<string, Set<Value>>();
+  const current = new Set<Value>();
   for (const { day, reason } of gaps) {
     current.add(reason);
-    const reasons = byDay.get(day) ?? new Set<string>();
+    const reasons = byDay.get(day) ?? new Set<Value>();
     reasons.add(reason);
     byDay.set(day, reasons);
   }
   if (range.clamped) current.add("retention");
   if (range.to === report.today) current.add("in_progress");
-  const coverage = [...current].join("|");
+  const coverage = named(current);
   const previousCoverage = prior
-    ? [...new Set(prior.gaps.map((gap) => gap.reason))].join("|")
-    : comparison?.status;
-  row(
-    "scope",
-    "page",
-    "from",
-    "to",
-    "time_zone",
-    "visitors",
-    "views",
-    "incomplete",
-    "previous_from",
-    "previous_to",
-    "previous_visitors",
-    "previous_views",
-    "previous_incomplete",
-  );
+    ? named(new Set(prior.gaps.map((gap) => gap.reason)))
+    : comparison && comparison.status !== "available"
+      ? named([comparison.status])
+      : undefined;
+  row(...(words?.headers ?? machine));
   function add(
-    scope: string,
+    scope: "site" | "day" | "page",
     page: string,
     from: string,
     to: string,
@@ -56,7 +122,7 @@ export function reportCsv(report: Report) {
     previous?: Report["totals"],
   ) {
     row(
-      scope,
+      named([scope]),
       page,
       from,
       to,
@@ -73,9 +139,9 @@ export function reportCsv(report: Report) {
   }
   add("site", "", range.from, range.to, totals, coverage, prior?.totals);
   for (const day of days) {
-    const reasons = [...(byDay.get(day.day) ?? [])];
+    const reasons: Value[] = [...(byDay.get(day.day) ?? [])];
     if (day.day === report.today) reasons.push("in_progress");
-    add("day", "", day.day, day.day, day, reasons.join("|"));
+    add("day", "", day.day, day.day, day, named(reasons));
   }
   for (const item of paths.items)
     add("page", item.path, range.from, range.to, item, coverage, prior ? item.previous : undefined);

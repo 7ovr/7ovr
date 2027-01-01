@@ -3,6 +3,7 @@ import {
   FlagIcon,
   ArchiveIcon,
   CalendarDaysIcon,
+  CheckCheckIcon,
   ClipboardListIcon,
   MailIcon,
   MailOpenIcon,
@@ -46,15 +47,35 @@ function timestamp(lang: string, date: string) {
     : formatter.format(value);
 }
 
-export const Timestamp = memo(function Timestamp({ date }: { date: string }) {
+export function Moment({ date }: { date: string }) {
   const { lang } = useAdminUI();
+  return <time dateTime={date}>{timestamp(lang, date)}</time>;
+}
+
+export function ShortMoment({ date }: { date: string }) {
+  const { lang } = useAdminUI();
+  const value = new Date(date);
+  return (
+    <time dateTime={date}>
+      {value.toLocaleString(lang, {
+        day: "numeric",
+        month: "short",
+        hour: lang === "pl" ? "2-digit" : "numeric",
+        minute: "2-digit",
+        ...(value.getFullYear() !== new Date().getFullYear() && { year: "numeric" }),
+      })}
+    </time>
+  );
+}
+
+export const Timestamp = memo(function Timestamp({ date }: { date: string }) {
   return (
     <Badge
       variant="secondary"
       className="h-auto min-h-5 max-w-full gap-1.5 font-normal whitespace-normal"
     >
       <CalendarDaysIcon aria-hidden="true" className="text-muted-foreground" />
-      <time dateTime={date}>{timestamp(lang, date)}</time>
+      <Moment date={date} />
     </Badge>
   );
 });
@@ -64,28 +85,28 @@ export function senderLabel(entry: Entry) {
   return entry.contactName || entry.senderEmail || entry.preview || entry.label;
 }
 
+export function FlagMark() {
+  const t = useCopy();
+  return (
+    <FlagIcon
+      role="img"
+      aria-label={t("Flagged", "Z flagą")}
+      className="size-4 shrink-0 text-warning"
+    />
+  );
+}
+
 export function SubmissionStatus({ entry }: { entry: Entry }) {
   const t = useCopy();
-  const Icon = entry.archived ? ArchiveIcon : entry.read ? MailOpenIcon : MailIcon;
-  const label = entry.archived
-    ? t("Archived", "Archiwum")
-    : entry.read
-      ? t("Read", "Przeczytane")
-      : t("Unread", "Nieprzeczytane");
+  const [Icon, label, className] = entry.archived
+    ? [ArchiveIcon, t("Archived", "Archiwum"), "gap-1.5 bg-warning/15 text-warning"]
+    : !entry.read
+      ? [MailIcon, t("Unread", "Nieprzeczytane"), "gap-1.5 bg-info/15 text-info"]
+      : entry.lastContactAt
+        ? [CheckCheckIcon, t("Replied", "Odpowiedziano"), "gap-1.5 bg-success/15 text-success"]
+        : [MailOpenIcon, t("Read", "Przeczytane"), "gap-1.5 font-normal"];
   return (
-    <Badge
-      variant="secondary"
-      className={
-        entry.archived
-          ? "gap-1.5 bg-warning/15 text-warning"
-          : entry.read
-            ? "gap-1.5 font-normal"
-            : "gap-1.5 bg-info/15 text-info"
-      }
-    >
-      {entry.flagged && (
-        <FlagIcon aria-label={t("Follow-up", "Do kontaktu")} className="text-warning" />
-      )}
+    <Badge variant="secondary" className={className}>
       <Icon aria-hidden="true" />
       {label}
     </Badge>

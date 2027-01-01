@@ -28,6 +28,7 @@ The interface language determines the displayed labels. Missing translations fal
 | `date`     | Stores a calendar date such as `2026-11-05` without a time zone.                                                                   |
 | `select`   | Displays each option's `label` and stores its stable `value`.                                                                      |
 | `url`      | Stores the entered domain, path, or fragment. Render with `urlHref(value)` from `@7ovr/cms` to add HTTPS to bare domains.          |
+| `computed` | Shows a value derived from other fields. Collections only. [Computed Fields](../publishing/collections.md#computed-fields)         |
 | `image`    | Stores a media `id`, `alt` text, and an optional `decorative` flag. [Image Alt Text](../media/image-alt-text.md)                   |
 
 ## Render Markdown
@@ -72,3 +73,15 @@ Use `{ type: "link" }` to pick a published page or post by title or path in the 
 Use **Find field** in the document header to jump to a field by its label, section or row caption. The editor opens the corresponding tab, section and nested rows. **Duplicate** creates new row identities while keeping references to images. **Expand all** and **Collapse all** apply to the current list. **Undo removal** restores removed items in reverse order until the draft is saved, discarded or replaced. It cannot exceed the configured row limit.
 
 For text fields set `recommendedLength: 60` for guidance or `maxLength: 80` for a publication limit. Both count Unicode code points in the source, including Markdown syntax. The limit also applies to nested fields. Longer drafts remain editable and existing published pages stay readable.
+
+For number fields set `min: 0` to refuse lower numbers at publication. Editors see the minimum under the field. Drafts and existing published pages with a lower number stay readable.
+
+## Choose Language Flags
+
+The pages and posts lists show a flag for each site language. English uses the British flag and Polish uses the Polish flag. Any other language shows its code. A faded flag marks a language that is not published. The info button beside the flags lists every language with its status.
+
+A language is not a country, so pick the flag your client expects. Pass an image address for each language code with `languageFlags`.
+
+```tsx
+<Admin languageFlags={{ en: "/flags/us.svg", de: "/flags/de.svg" }} />
+```

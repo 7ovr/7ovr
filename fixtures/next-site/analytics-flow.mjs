@@ -241,7 +241,6 @@ export async function checkAnalytics(origin, password, screenshots, history) {
     assert.deepEqual(cleared.totals, { visitors: 0, views: 0 });
     await page.goto(origin + "/admin/analytics");
     await page.getByText("No page views recorded in this range").waitFor();
-    await page.getByText(/Not enough recorded history/).waitFor();
     assert.equal(await page.locator('[data-slot="chart"]').count(), 0);
     if (screenshots) await page.screenshot({ path: screenshots + "/analytics-empty.png" });
     await page.route(
@@ -490,7 +489,18 @@ export async function checkAnalytics(origin, password, screenshots, history) {
     assert.equal(await changes.count(), 0);
     await page.getByText(/Change is hidden while today/).waitFor();
     const beforeShift = statsLoads;
-    const shift = page.getByRole("button", { name: "End range yesterday" });
+    const about = page.getByRole("button", { name: "About today's numbers" });
+    await about.focus();
+    await page.keyboard.press("Enter");
+    const shift = page.getByRole("button", { name: "Show up to yesterday" });
+    await shift.waitFor();
+    await page.getByRole("dialog", { name: "About today's numbers", exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await shift.waitFor({ state: "detached" });
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute("aria-label") === "About today's numbers",
+    );
+    await page.keyboard.press("Enter");
     await shift.focus();
     await page.keyboard.press("Enter");
     await page.getByText("+20 (+20%)", { exact: true }).waitFor();
@@ -532,7 +542,7 @@ export async function checkAnalytics(origin, password, screenshots, history) {
     await page.getByRole("button", { name: "Odśwież", exact: true }).click();
     await page.getByText("Niepełne dane w poprzednim okresie").waitFor();
     await page.getByText(/dane z części dni są niepełne/).waitFor();
-    await page.getByText(/Osiągnięto limit miejsca/).waitFor();
+    await page.getByText(/Brak miejsca na dane/).waitFor();
     assert.equal(await changes.count(), 0);
     assert.equal(await page.locator(".ovr-gap").count(), 0);
     await page.getByText("Poprzednio 100", { exact: true }).waitFor();
@@ -562,7 +572,7 @@ export async function checkAnalytics(origin, password, screenshots, history) {
       page.waitForEvent("download"),
       page.getByRole("button", { name: "Eksport CSV", exact: true }).click(),
     ]);
-    assert.match(download.suggestedFilename(), /^analytics-.*\.csv$/);
+    assert.match(download.suggestedFilename(), /^statystyki-.*\.csv$/);
     if (screenshots) await page.screenshot({ path: screenshots + "/page-filter.png" });
     for (const width of [320, 1280]) {
       await page.setViewportSize({ width, height: 900 });

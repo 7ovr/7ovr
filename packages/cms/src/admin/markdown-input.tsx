@@ -8,7 +8,7 @@ import {
   TableIcon,
 } from "lucide-react";
 import { baseKeymap, chainCommands, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
-import { closeHistory, history, redo, undo } from "prosemirror-history";
+import { history, redo, undo } from "prosemirror-history";
 import {
   InputRule,
   inputRules,
@@ -17,8 +17,8 @@ import {
   undoInputRule,
 } from "prosemirror-inputrules";
 import { keymap } from "prosemirror-keymap";
-import { Slice } from "prosemirror-model";
 import {
+  editTable,
   exitTable,
   insertTable,
   markdownParser,
@@ -26,7 +26,18 @@ import {
   moveCell,
   nextTableRow,
   schema,
+  tableActions,
+  type TableAction,
 } from "@/admin/markdown-table";
+import {
+  applyEdit,
+  changeLink,
+  linkAround,
+  pasteMarkdown,
+  replaceCells,
+  tableEditing,
+  webAddress,
+} from "@/admin/pasted-table";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { EditorState, type Command } from "prosemirror-state";
 import { liftTarget } from "prosemirror-transform";
@@ -47,6 +58,17 @@ function inList(state: EditorState) {
     if (pos.node(depth).type === bullet_list) return true;
   return false;
 }
+
+const step =
+  (command: Command): Command =>
+  (state, dispatch, view) =>
+    command(state, dispatch && ((tr) => dispatch(tr.setMeta("uiEvent", "command"))), view);
+
+const clearCells: Command = (state, dispatch) => {
+  const tr = replaceCells(state);
+  if (tr) dispatch?.(tr.scrollIntoView());
+  return Boolean(tr);
+};
 
 function selectedQuote({ selection: { $from, $to } }: EditorState) {
   return $from.blockRange($to, (node) => node.type === blockquote);
@@ -82,10 +104,30 @@ const commands = [
   },
 ] satisfies { label: string; Icon: typeof BoldIcon; run: Command }[];
 
+const tableLabels: Record<TableAction, string> = {
+  addRow: "Add row",
+  removeRow: "Remove row",
+  addColumn: "Add column",
+  removeColumn: "Remove column",
+  removeTable: "Remove table",
+};
+
+function availableTableActions(state: EditorState) {
+  let found = false;
+  state.doc.descendants((node) => {
+    found ||= node.type === schema.nodes.table;
+    return !found && !node.isTextblock;
+  });
+  return found
+    ? ["table", ...tableActions.filter((action) => editTable(action)(state))].join()
+    : "";
+}
+
 function editorState(value: string, openLink: () => void) {
-  return EditorState.create({
+  const state = EditorState.create({
     doc: markdownParser.parse(value),
     plugins: [
+      tableEditing,
       history(),
       inputRules({
         rules: [
@@ -110,8 +152,8 @@ function editorState(value: string, openLink: () => void) {
       keymap({
         Tab: moveCell(false),
         "Shift-Tab": moveCell(true),
-        "Mod-b": toggleMark(strong),
-        "Mod-i": toggleMark(em),
+        "Mod-b": step(toggleMark(strong)),
+        "Mod-i": step(toggleMark(em)),
         "Mod-k": () => {
           openLink();
           return true;
@@ -121,13 +163,17 @@ function editorState(value: string, openLink: () => void) {
         "Mod-y": redo,
         Enter: chainCommands(nextTableRow, splitListItem(list_item)),
         "Mod-Enter": exitTable,
-        Backspace: undoInputRule,
-        "Mod-[": liftListItem(list_item),
-        "Mod-]": sinkListItem(list_item),
+        Backspace: chainCommands(undoInputRule, clearCells),
+        Delete: clearCells,
+        "Mod-Backspace": clearCells,
+        "Mod-Delete": clearCells,
+        "Mod-[": step(liftListItem(list_item)),
+        "Mod-]": step(sinkListItem(list_item)),
       }),
       keymap(baseKeymap),
     ],
   });
+  return state.apply(state.tr.setMeta("addToHistory", false));
 }
 
 interface Props extends AriaAttributes {
@@ -173,11 +219,26 @@ export function MarkdownInput(props: Props) {
   const view = useRef<EditorView | null>(null);
   const latest = useRef(props);
   const source = useRef(props.value);
+  const address = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState<string | null>(null);
+  const [linked, setLinked] = useState(false);
   const [quoted, setQuoted] = useState(false);
+  const [tableTools, setTableTools] = useState("");
+  const [blocked, setBlocked] = useState("");
+  const track = (state: EditorState) => {
+    setLinked(Boolean(linkAround(state)));
+    setQuoted(Boolean(selectedQuote(state)));
+    setTableTools(availableTableActions(state));
+    setBlocked(
+      commands
+        .filter(({ run }) => !run(state))
+        .map(({ label }) => label)
+        .join(),
+    );
+  };
   const openLink = () => {
-    const pos = view.current?.state.selection.$from;
-    setUrl(pos ? (link.isInSet(pos.marks())?.attrs.href ?? "") : "");
+    setUrl((view.current && linkAround(view.current.state)?.mark.attrs.href) ?? "");
+    address.current?.focus();
   };
 
   useLayoutEffect(() => {
@@ -188,21 +249,7 @@ export function MarkdownInput(props: Props) {
     source.current = initial.value;
     const editor = new EditorView(host.current!, {
       state: editorState(initial.value, openLink),
-      handlePaste(view, event) {
-        const text = event.clipboardData?.getData("text/plain");
-        if (
-          !text?.includes("|") ||
-          !text.includes("\n") ||
-          view.state.selection.$from.parent.type.spec.code
-        )
-          return false;
-        const doc = markdownParser.parse(text);
-        if (!doc.content.content.some((node) => node.type === schema.nodes.table)) return false;
-        view.dispatch(
-          view.state.tr.replaceSelection(new Slice(doc.content, 0, 0)).scrollIntoView(),
-        );
-        return true;
-      },
+      handlePaste: pasteMarkdown,
       decorations(state) {
         const players: Decoration[] = [];
         state.doc.descendants((node, pos) => {
@@ -239,8 +286,13 @@ export function MarkdownInput(props: Props) {
         return DecorationSet.create(state.doc, players);
       },
       dispatchTransaction(this: EditorView, tr) {
-        this.updateState(this.state.apply(tr));
-        setQuoted(Boolean(selectedQuote(this.state)));
+        if (tr.getMeta("uiEvent") === "cut") {
+          const { dom } = this.serializeForClipboard(this.state.selection.content());
+          tr = (replaceCells(this.state) ?? tr).setMeta("cut", dom.innerHTML);
+        }
+        this.updateState(applyEdit(this.state, tr));
+        track(this.state);
+        if (tr.selectionSet || tr.docChanged) setUrl(null);
         if (tr.docChanged) {
           source.current = markdownSerializer.serialize(this.state.doc);
           latest.current.onEdit(source.current);
@@ -248,7 +300,7 @@ export function MarkdownInput(props: Props) {
       },
     });
     view.current = editor;
-    setQuoted(Boolean(selectedQuote(editor.state)));
+    track(editor.state);
     return () => {
       editor.destroy();
       view.current = null;
@@ -260,14 +312,14 @@ export function MarkdownInput(props: Props) {
     if (source.current !== props.value) {
       source.current = props.value;
       editor.updateState(editorState(props.value, openLink));
-      setQuoted(Boolean(selectedQuote(editor.state)));
+      track(editor.state);
       setUrl(null);
     }
     const attributes: Record<string, string> = {
       id: props.id,
       role: "textbox",
       "aria-multiline": "true",
-      "aria-labelledby": props.id + "-label",
+      "aria-labelledby": props.id + ":label",
       class: "cms-markdown-body",
       "aria-readonly": String(Boolean(props.disabled)),
     };
@@ -289,17 +341,16 @@ export function MarkdownInput(props: Props) {
     props["aria-errormessage"],
   ]);
 
-  const safeUrl = url?.trim();
-  const valid = !!safeUrl && /^(?:https?:\/\/|mailto:|tel:|\/|#|\.\.?\/)/i.test(safeUrl);
-  function applyLink() {
-    const editor = view.current;
-    if (!editor || !valid || !safeUrl || props.disabled) return;
-    const { from, to } = editor.state.selection;
-    const tr = closeHistory(editor.state.tr);
-    if (from === to) tr.insertText(safeUrl, from);
-    tr.addMark(from, from === to ? from + safeUrl.length : to, link.create({ href: safeUrl }));
-    editor.dispatch(tr);
+  const safeUrl = webAddress(url);
+  function applyLink(href: string | undefined) {
+    if (!view.current || props.disabled) return;
     setUrl(null);
+    runCommand(changeLink(href));
+  }
+  function runCommand(command: Command) {
+    const editor = view.current;
+    if (!editor) return;
+    step(command)(editor.state, editor.dispatch, editor);
     editor.focus();
   }
   return (
@@ -313,16 +364,10 @@ export function MarkdownInput(props: Props) {
           {commands.map(({ Icon, label, run }) => (
             <FormattingButton
               key={label}
-              disabled={props.disabled}
+              disabled={props.disabled || blocked.split(",").includes(label)}
               label={t(label)}
               pressed={run === toggleQuote ? quoted : undefined}
-              onClick={() => {
-                const editor = view.current;
-                if (!editor) return;
-                editor.dispatch(closeHistory(editor.state.tr));
-                run(editor.state, editor.dispatch, editor);
-                editor.focus();
-              }}
+              onClick={() => runCommand(run)}
             >
               <Icon />
             </FormattingButton>
@@ -332,10 +377,33 @@ export function MarkdownInput(props: Props) {
           </FormattingButton>
         </TooltipProvider>
       </div>
+      {tableTools && (
+        <div
+          role="toolbar"
+          aria-label={t("Table")}
+          className="flex flex-wrap items-center gap-1 border-b p-1"
+        >
+          {tableActions.map((action) => (
+            <Button
+              key={action}
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={props.disabled || !tableTools.split(",").includes(action)}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => runCommand(editTable(action))}
+            >
+              {t(tableLabels[action])}
+            </Button>
+          ))}
+        </div>
+      )}
       {url !== null && (
-        <div className="flex items-center gap-2 border-b p-2">
+        <div className="flex flex-wrap items-center gap-2 border-b p-2">
           <Input
+            ref={address}
             autoFocus
+            className="min-w-0 flex-[1_1_12rem]"
             aria-label={t("Link URL")}
             placeholder="https://"
             value={url}
@@ -343,7 +411,7 @@ export function MarkdownInput(props: Props) {
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                applyLink();
+                if (safeUrl) applyLink(safeUrl);
               }
               if (e.key === "Escape") {
                 e.preventDefault();
@@ -352,9 +420,25 @@ export function MarkdownInput(props: Props) {
               }
             }}
           />
-          <Button type="button" size="sm" disabled={!valid || props.disabled} onClick={applyLink}>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!safeUrl || props.disabled}
+            onClick={() => applyLink(safeUrl)}
+          >
             {t("Apply")}
           </Button>
+          {linked && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={props.disabled}
+              onClick={() => applyLink(undefined)}
+            >
+              {t("Remove link")}
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"

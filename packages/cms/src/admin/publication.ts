@@ -48,6 +48,10 @@ export function publicationFields(
       const value = Object.hasOwn(content, key) ? content[key] : undefined;
       if (value == null || (typeof value === "string" && !value.trim())) {
         if (field.required) errors.set(name, "Required to publish.");
+      } else if (field.type === "number") {
+        if (typeof value !== "number") errors.set(name, "Enter a number, such as 12.50.");
+        else if (!live && field.min !== undefined && value < field.min)
+          errors.set(name, "This number is too low.");
       } else if (
         field.type === "text" &&
         !live &&

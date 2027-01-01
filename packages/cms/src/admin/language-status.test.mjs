@@ -14,17 +14,36 @@ const languages = [
 const render = (shared) =>
   renderToStaticMarkup(h(AdminProvider, { lang: "en" }, h(LanguageStatus, { languages, shared })));
 
-test("the language badge names every status while showing only codes", () => {
+test("the info button names every status beside a flag or code for each language", () => {
   const markup = render("Published");
   assert.match(
     markup,
     /aria-label="Languages: Polish \(PL\) · Published, British English \(EN-GB\) · Published \+ draft"/,
   );
-  assert.match(markup, />PL</);
-  assert.match(markup, />EN-GB</);
+  assert.equal(markup.match(/<svg aria-hidden="true" viewBox="0 0 60 40"/g).length, 2);
+  assert.doesNotMatch(markup, /opacity-35/);
   assert.doesNotMatch(markup, /Shared fields/);
 });
 
-test("pending shared fields join the language badge", () => {
+test("pending shared fields join the info button", () => {
   assert.match(render("Draft"), /Shared fields · Draft"/);
+});
+
+test("a site can choose a flag and an unknown language keeps its code", () => {
+  const markup = renderToStaticMarkup(
+    h(
+      AdminProvider,
+      { lang: "en" },
+      h(LanguageStatus, {
+        languages: [
+          { code: "en", name: "English", status: "Draft" },
+          { code: "ja", name: "Japanese", status: "Published" },
+        ],
+        shared: "Published",
+        flags: { en: "/flags/us.svg" },
+      }),
+    ),
+  );
+  assert.match(markup, /<img alt="" src="\/flags\/us.svg"[^>]*opacity-35/);
+  assert.match(markup, />JA</);
 });

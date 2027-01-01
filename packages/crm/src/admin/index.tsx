@@ -1,13 +1,15 @@
 "use client";
-import { SessionBoundary, useSessionSignal } from "@7ovr/ui/session-boundary";
+import { SessionBoundary, useSessionSignal, useSessionVeil } from "@7ovr/ui/session-boundary";
+import { usePanelPaths, usePanelStart } from "@7ovr/ui/panel-router";
+import { WorkspaceSkeleton } from "@7ovr/ui/workspace-skeleton";
 import { notifySignOut } from "@7ovr/ui/cms-session";
 import type { AdminBrand } from "@7ovr/ui/brand";
 import { maxPasswordLength } from "@7ovr/core/limits";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { UserRoundIcon, Trash2Icon } from "lucide-react";
+import { Trash2Icon, Undo2Icon, XIcon } from "lucide-react";
 import { AdminProvider, useAdminPreferences } from "@7ovr/ui/provider";
 import { WorkspaceRoot } from "@7ovr/ui/shell";
-import { Button, buttonVariants } from "@7ovr/ui/button";
+import { Button } from "@7ovr/ui/button";
 import { SignIn, AccountMenu } from "@7ovr/ui/account";
 import {
   useSearchPrivacy,
@@ -23,8 +25,10 @@ import {
 import { type WorkspaceBase } from "@7ovr/ui/workspace-path";
 import { type Listing, type Detail, type Mutation } from "@/contract";
 import {
+  applyAction,
   entries,
   EnquirySequence,
+  leftFilter,
   restoreListing,
   defaultStatus,
   firstPage,
@@ -66,7 +70,7 @@ export function Admin({ defaultLanguage = "en", ...props }: AdminProps = {}) {
   );
   return (
     <AdminProvider lang={language} storageKey={themeKey}>
-      <SessionBoundary owner={mode}>
+      <SessionBoundary owner={mode} brand={props.brand}>
         <Inbox
           {...props}
           mode={mode ?? "crm"}
@@ -103,10 +107,14 @@ function Inbox({
   const [deleting, setDeleting] = useState<DeleteTarget>();
 
   const sessionSignal = useSessionSignal();
+  const veiled = useSessionVeil();
+  const start = usePanelStart();
+  const here = usePanelPaths(basePath, ["inbox", "contacts"]);
   const [expired, setExpired] = useState(false);
   const [failure, setFailure] = useState<"password" | "session">();
   const [login, setLogin] = useState(false);
-  const [error, setError] = useState("");
+  const [problem, setProblem] = useState<[string, string]>();
+  const error = problem ? t(...problem) : "";
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const restorePending = useRef(false);
@@ -127,7 +135,7 @@ function Inbox({
     if (sessionSignal?.aborted || pending.current) return;
     pending.current = true;
     setBusy(true);
-    setError("");
+    setProblem(undefined);
     try {
       await task();
     } catch (reason) {
@@ -136,26 +144,25 @@ function Inbox({
         if (!login) setMode(reason.auth);
         clear();
       } else if (reason instanceof RequestError && reason.status === 409)
-        setError(
-          t(
-            "This contact has changed. Refresh and review the submissions before deleting.",
-            "Kontakt uległ zmianie. Odśwież listę i sprawdź zgłoszenia przed usunięciem.",
-          ),
-        );
+        setProblem([
+          "This contact has changed. Refresh and review the submissions before deleting.",
+          "Kontakt uległ zmianie. Odśwież listę i sprawdź zgłoszenia przed usunięciem.",
+        ]);
+      else if (reason instanceof RequestError && reason.status === 404)
+        setProblem([
+          "This item no longer exists. Refresh the list.",
+          "Tej pozycji już nie ma. Odśwież listę.",
+        ]);
       else if (reason instanceof RequestError && reason.status === 429)
-        setError(
-          t(
-            "Too many attempts. Try again in a minute.",
-            "Zbyt wiele prób. Spróbuj ponownie za minutę.",
-          ),
-        );
+        setProblem([
+          "Too many attempts. Try again in a minute.",
+          "Zbyt wiele prób. Spróbuj ponownie za minutę.",
+        ]);
       else
-        setError(
-          t(
-            "Could not complete the request. Try again.",
-            "Nie udało się wykonać operacji. Spróbuj ponownie.",
-          ),
-        );
+        setProblem([
+          "Could not complete the request. Try again.",
+          "Nie udało się wykonać operacji. Spróbuj ponownie.",
+        ]);
     } finally {
       pending.current = false;
       setBusy(false);
@@ -204,17 +211,21 @@ function Inbox({
       }
     }
     let opened: Detail | undefined;
+    let newlyRead = false;
     if (submission) {
       try {
         const record = await readSubmission(submission, sessionSignal);
-        if (next.contact ? record.senderEmail === next.contact.email : next.folder === "inbox")
+        if (next.contact ? record.senderEmail === next.contact.email : next.folder === "inbox") {
           opened = await markSubmissionRead(record, sessionSignal);
+          newlyRead = !record.read;
+        }
       } catch (reason) {
         if (!(reason instanceof RequestError && reason.status === 404)) throw reason;
       }
     }
     if (
       opened &&
+      !newlyRead &&
       sequence.get(next.number)?.ids.includes(opened.id) &&
       next.folder === page.folder &&
       next.status === page.status &&
@@ -255,13 +266,14 @@ function Inbox({
     setExpired(false);
     setLogin(false);
   }
-  const latest = useRef({ run, restore });
+  const latest = useRef({ run, restore, here });
   useEffect(() => {
-    latest.current = { run, restore };
+    latest.current = { run, restore, here };
   });
   useEffect(() => {
     void run(restore);
     function onPop() {
+      if (!latest.current.here()) return;
       setDeleting(undefined);
       if (pending.current) restorePending.current = true;
       else void latest.current.run(() => latest.current.restore(true));
@@ -284,11 +296,14 @@ function Inbox({
     !!data?.ownerAlerts,
     page.folder === "inbox" && !item && !page.contact,
   );
-  const folderLabel =
-    folders.find((folder) => folder.key === page.folder)?.label ?? folders[0].label;
+  const folder = !data && start ? readLocation(start, basePath).page.folder : page.folder;
+  const folderLabel = folders.find(({ key }) => key === folder)?.label ?? folders[0].label;
   const directory = page.folder === "contacts" && !page.contact;
   const contactTitle = page.contact?.name || page.contact?.email;
-  useWorkspaceTitle(login ? t("Sign in", "Zaloguj się") : data ? folderLabel : null, brand);
+  useWorkspaceTitle(
+    login ? t("Sign in", "Zaloguj się") : data || start ? folderLabel : null,
+    brand,
+  );
   if (login)
     return (
       <SignIn
@@ -319,7 +334,7 @@ function Inbox({
         }
       />
     );
-  if (!data)
+  if (!data && (error || !start))
     return (
       <WorkspaceStatus
         brand={brand}
@@ -343,6 +358,54 @@ function Inbox({
     folder,
     status: defaultStatus(folder),
   });
+  const sidebar = (
+    <>
+      <WorkspaceBrand brand={brand} />
+      {navigation}
+      <WorkspaceNavigation
+        label={t("Folders", "Foldery")}
+        current={folder}
+        busy={busy && !!data}
+        onSelect={(next) => go(folderPage(next))}
+        groups={folders.map((item) => ({
+          ...item,
+          href: pageUrl(new URL(window.location.href), folderPage(item.key), undefined, basePath)
+            .href,
+          trailing:
+            item.key === "inbox" && data && data.unread > 0 ? (
+              <UnreadBadge count={data.unread} />
+            ) : null,
+        }))}
+      />
+      {afterFolders}
+    </>
+  );
+  const account = (
+    <AccountMenu
+      cmsSession={mode === "cms"}
+      changeInterfaceLanguage={changeInterfaceLanguage}
+      busy={busy}
+      onSignOut={() =>
+        void run(async () => {
+          await signOut(mode);
+          navigate(initial, true);
+          clear();
+          notifySignOut(mode);
+        })
+      }
+    />
+  );
+  if (!data || veiled)
+    return (
+      <WorkspaceRoot loading={!data} className="crm-workspace" sidebar={sidebar}>
+        <WorkspacePane ref={heading} tabIndex={-1} aria-busy aria-label={folderLabel}>
+          <WorkspaceHeader>
+            <div className="ml-auto flex items-center gap-1">{account}</div>
+          </WorkspaceHeader>
+          <WorkspaceSkeleton />
+        </WorkspacePane>
+      </WorkspaceRoot>
+    );
   const openContact = (id: string) =>
     void run(async () =>
       load({ ...folderPage("contacts"), contact: await resolveContact(id, sessionSignal) }, false),
@@ -420,49 +483,52 @@ function Inbox({
       if (!entry) {
         if (direction === 1) current.more = false;
         if (skipped.length) return;
-        setError(
-          t(
-            "The list changed. Return to the inbox to refresh.",
-            "Lista zmieniła się. Wróć do skrzynki, aby ją odświeżyć.",
-          ),
-        );
+        setProblem([
+          "The list changed. Return to the inbox to refresh.",
+          "Lista zmieniła się. Wróć do skrzynki, aby ją odświeżyć.",
+        ]);
         return;
       }
       sequence.remember(next.number, result.items, !!result.next, result.next, skipped);
       await show(entry.id, next, result);
     });
   }
+  async function update(previous: Detail, next: Detail, action: Mutation["action"]) {
+    const { id } = previous;
+    setItem(next);
+    try {
+      await change({ id, action });
+    } catch (reason) {
+      if (!sessionSignal?.aborted) setItem(previous);
+      throw reason;
+    }
+    if (sessionSignal?.aborted || restorePending.current) return;
+    const left = leftFilter(page.status, next);
+    const wasLeft = leftFilter(page.status, previous);
+    if (left && !wasLeft) sequence.leave(id);
+    if (action === "unread") sequence.stay(id);
+    if (!left && wasLeft && !sequence.rejoin(id)) {
+      await load(page, true, next, id);
+      return;
+    }
+    const unread = next.archived || next.read === previous.read ? 0 : next.read ? -1 : 1;
+    const { read, flagged, lastContactAt, retentionHold } = next;
+    setData({
+      ...data!,
+      unread: Math.max(0, data!.unread + unread),
+      items: data!.items.map((row) =>
+        row.id === id ? { ...row, read, flagged, lastContactAt, retentionHold } : row,
+      ),
+    });
+  }
   function mutate(entry: Entry, action: Mutation["action"]) {
     void run(async () => {
+      const next = item && applyAction(item, action);
+      if (item && next) return update(item, next, action);
       await change({ id: entry.id, action });
       if (sessionSignal?.aborted || restorePending.current) return;
-      if (
-        (page.status === "awaiting" && action === "contacted") ||
-        (page.status === "flagged" && action === "unflag")
-      )
-        sequence.leave(entry.id);
-      if (page.status === "flagged" && action === "flag" && item && !sequence.rejoin(entry.id)) {
-        const flagged = { ...item, flagged: true };
-        setItem(flagged);
-        await load(page, true, flagged, entry.id);
-        return;
-      }
       if (action === "archive" && !entry.archived) setArchived(entry.id);
       else if (archived === entry.id) setArchived(undefined);
-      if ((action === "flag" || action === "unflag") && item) {
-        setItem({ ...item, flagged: action === "flag" });
-        setData({
-          ...data!,
-          items: data!.items.map((row) =>
-            row.id === entry.id ? { ...row, flagged: action === "flag" } : row,
-          ),
-        });
-        return;
-      }
-      if (action === "hold" || action === "release" || action === "contacted") {
-        setItem(await readSubmission(entry.id, sessionSignal));
-        return;
-      }
       if (page.contact && action === "delete") {
         await load(
           page.contact.id === entry.id
@@ -496,63 +562,16 @@ function Inbox({
     });
   }
   const contactId = item?.senderEmail ? (page.contact?.id ?? item.id) : undefined;
-  const contactLink = contactId && (
-    <a
-      className={buttonVariants({
-        variant: "secondary",
-        className: "max-md:min-h-11 max-[400px]:size-11 pointer-coarse:min-h-11",
-      })}
-      href={
-        busy
-          ? undefined
-          : pageUrl(
-              new URL(window.location.href),
-              { ...folderPage("contacts"), contact: { id: contactId } },
-              undefined,
-              basePath,
-            ).href
-      }
-      aria-disabled={busy || undefined}
-      onClick={(event) => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
-          return;
-        event.preventDefault();
-        if (!busy) openContact(contactId);
-      }}
-    >
-      <UserRoundIcon data-icon="inline-start" aria-hidden="true" />
-      <span className="max-[400px]:sr-only">{t("View contact", "Zobacz kontakt")}</span>
-    </a>
-  );
+  const contactHref =
+    contactId &&
+    pageUrl(
+      new URL(window.location.href),
+      { ...folderPage("contacts"), contact: { id: contactId } },
+      undefined,
+      basePath,
+    ).href;
   return (
-    <WorkspaceRoot
-      sidebar={
-        <>
-          <WorkspaceBrand brand={brand} />
-          {navigation}
-          <WorkspaceNavigation
-            label={t("Folders", "Foldery")}
-            current={page.folder}
-            busy={busy}
-            onSelect={(folder) => go(folderPage(folder))}
-            groups={folders.map((folder) => ({
-              ...folder,
-              href: pageUrl(
-                new URL(window.location.href),
-                folderPage(folder.key),
-                undefined,
-                basePath,
-              ).href,
-              trailing:
-                folder.key === "inbox" && data.unread > 0 ? (
-                  <UnreadBadge count={data.unread} />
-                ) : null,
-            }))}
-          />
-          {afterFolders}
-        </>
-      }
-    >
+    <WorkspaceRoot className="crm-workspace" sidebar={sidebar}>
       <WorkspacePane ref={heading} tabIndex={-1} aria-busy={busy} aria-label={folderLabel}>
         <WorkspaceHeader>
           {(item || page.contact) && (
@@ -568,19 +587,7 @@ function Inbox({
           )}
           <div className="ml-auto flex items-center gap-1">
             {notifications.bell}
-            <AccountMenu
-              cmsSession={mode === "cms"}
-              changeInterfaceLanguage={changeInterfaceLanguage}
-              busy={busy}
-              onSignOut={() =>
-                void run(async () => {
-                  await signOut(mode);
-                  navigate(initial, true);
-                  clear();
-                  notifySignOut(mode);
-                })
-              }
-            />
+            {account}
           </div>
         </WorkspaceHeader>
         {!item && page.contact && (
@@ -601,7 +608,7 @@ function Inbox({
           <WorkspaceError
             message={error}
             dismiss={t("Dismiss", "Zamknij")}
-            onDismiss={() => setError("")}
+            onDismiss={() => setProblem(undefined)}
           />
         )}
         {archived && !item && (
@@ -609,7 +616,7 @@ function Inbox({
             role="status"
             className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-sm"
           >
-            {t("Message archived", "Wiadomość zarchiwizowana")}
+            {t("Submission archived", "Zgłoszenie zarchiwizowane")}
             <Button
               variant="link"
               disabled={busy}
@@ -621,9 +628,11 @@ function Inbox({
                 })
               }
             >
+              <Undo2Icon data-icon="inline-start" />
               {t("Undo archive", "Cofnij archiwizację")}
             </Button>
             <Button variant="ghost" onClick={() => setArchived(undefined)}>
+              <XIcon data-icon="inline-start" />
               {t("Dismiss", "Zamknij")}
             </Button>
           </div>
@@ -646,7 +655,11 @@ function Inbox({
                 : undefined
             }
             item={item}
-            contactLink={contactLink}
+            contact={
+              contactId && contactHref
+                ? { href: contactHref, open: () => openContact(contactId) }
+                : undefined
+            }
             busy={busy}
             action={(action) => perform(item, action)}
           />

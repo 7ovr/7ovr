@@ -12,7 +12,7 @@ import { Progress } from "@7ovr/ui/progress";
 import { Button } from "@7ovr/ui/button";
 import { Skeleton } from "@7ovr/ui/skeleton";
 import { FieldGroup } from "@7ovr/ui/field";
-import { fieldId, FieldShell, LengthHint, TextInput } from "@/admin/content-field";
+import { fieldId, FieldShell, LimitHint, TextInput } from "@/admin/content-field";
 import { characterCount, type Fields } from "@/schema";
 import { languageName } from "@/admin/client";
 import {
@@ -136,10 +136,15 @@ export function SeoSection({
               ? "Add a title for this page."
               : "Summarize this page in one or two sentences.",
           )
-        : t("{{count}} characters / Suggested {{min}}–{{max}}", {
-            count: characterCount(value),
-            ...guide,
-          });
+        : t(
+            guide.min > 1
+              ? "{{count}} characters / Suggested {{min}}–{{max}}"
+              : "{{count}} characters / Suggested up to {{max}}",
+            {
+              count: characterCount(value),
+              ...guide,
+            },
+          );
     return {
       key: String(name),
       title: t(name === "seoTitle" ? "SEO Title" : "SEO Description"),
@@ -211,7 +216,13 @@ export function SeoSection({
                     invalid={Boolean(errors.seoTitle)}
                     onChange={(value) => onChange("seoTitle", value)}
                   />
-                  {!loading && <LengthHint field={fields.seoTitle} value={snippetInput.seoTitle} />}
+                  {!loading && (
+                    <LimitHint
+                      name="seoTitle"
+                      field={fields.seoTitle}
+                      value={snippetInput.seoTitle}
+                    />
+                  )}
                 </FieldShell>
               )}
               {names.includes("seoDescription") && fields.seoDescription && (
@@ -222,9 +233,14 @@ export function SeoSection({
                   error={errors.seoDescription}
                   description={
                     fields.seoDescription.help ??
-                    t("Summarize the page in `{{min}}–{{max}}` characters.", {
-                      ...seoGuide(fields, "seoDescription"),
-                    })
+                    t(
+                      seoGuide(fields, "seoDescription").min > 1
+                        ? "Summarize the page in `{{min}}–{{max}}` characters."
+                        : "Summarize the page in up to `{{max}}` characters.",
+                      {
+                        ...seoGuide(fields, "seoDescription"),
+                      },
+                    )
                   }
                   descriptionEnd={
                     loading ? (
@@ -258,7 +274,11 @@ export function SeoSection({
                     onChange={(value) => onChange("seoDescription", value)}
                   />
                   {!loading && (
-                    <LengthHint field={fields.seoDescription} value={snippetInput.seoDescription} />
+                    <LimitHint
+                      name="seoDescription"
+                      field={fields.seoDescription}
+                      value={snippetInput.seoDescription}
+                    />
                   )}
                 </FieldShell>
               )}

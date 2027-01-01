@@ -259,6 +259,10 @@ export async function checkSignOut(origin, password, entryId) {
         await fallback.waitForFunction(
           () => document.activeElement?.getAttribute("role") === "alertdialog",
         );
+        await fallback
+          .getByRole("alertdialog", { name: "Checking your session…" })
+          .getByRole("img", { name: "7Ovr" })
+          .waitFor();
         await fallback.keyboard.press("Escape");
       } finally {
         release.resolve();

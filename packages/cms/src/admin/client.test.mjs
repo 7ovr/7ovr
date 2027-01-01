@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { polish } from "../../dist/admin/polish.js";
 import { responses } from "../../dist/admin/responses.js";
-import { api, label, modelLabel, pathLabel } from "../../dist/admin/client.js";
+import { api, label, message, modelLabel, pathLabel } from "../../dist/admin/client.js";
 
 test("labels keep numbered content slots readable", () => {
   assert.equal(label("project12Title"), "Project 12 title");
@@ -79,4 +80,27 @@ test("a timeout while reading the body is a connection error, not invalid JSON",
   await assert.rejects(api(responses.draft, "/api/cms/edit", { signal: controller.signal }), {
     status: 0,
   });
+});
+
+test("server details reach editors as translated plain sentences", () => {
+  for (const [detail, expected] of [
+    ["Path collides with locale prefix: /en", /address is taken/],
+    ["Public path collision: /blog", /address is taken/],
+    ["Reserved locale prefix: api", /address is taken/],
+    ["Image exceeds 3 MiB", /over 3 MB/],
+    ["Image exceeds 16 megapixels", /over 16 megapixels/],
+    ["Invalid image file", /may be damaged/],
+    ["Expected a still JPEG, PNG, or WebP image", /still PNG, WebP, or JPEG/],
+    ["Image storage is unavailable. Check the private Blob store.", /site developer/],
+    ["Unknown publication", /could not complete/],
+    ["Invalid editor request.", /could not complete/],
+    ["Request timed out.", /unreachable/],
+    ["This URL is already published.", /Choose a different one/],
+  ]) {
+    const text = message(new Error(detail));
+    assert.match(text, expected, detail);
+    assert.ok(Object.hasOwn(polish, text), text);
+  }
+  const known = "Collection item limit reached.";
+  assert.equal(message(new Error(known)), known);
 });

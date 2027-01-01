@@ -52,7 +52,7 @@ export function DateInput({
           ref={trigger}
           id={id}
           disabled={disabled}
-          aria-labelledby={id + "-label " + id + "-value"}
+          aria-labelledby={id + ":label " + id + ":value"}
           {...aria}
           render={
             <Button
@@ -66,7 +66,7 @@ export function DateInput({
           }
         >
           <CalendarIcon aria-hidden="true" />
-          <span id={id + "-value"}>
+          <span id={id + ":value"}>
             {selected
               ? selected.toLocaleDateString(uiLanguage, { dateStyle: "medium" })
               : t("Choose a date")}
@@ -84,7 +84,7 @@ export function DateInput({
           />
         )}
       </div>
-      <PopoverContent align="start" aria-labelledby={id + "-label"} className="w-fit gap-0 p-0">
+      <PopoverContent align="start" aria-labelledby={id + ":label"} className="w-fit gap-0 p-0">
         <Calendar
           mode="single"
           captionLayout="dropdown"

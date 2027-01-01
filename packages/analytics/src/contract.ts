@@ -22,6 +22,8 @@ export const reportQuery = z
       .optional(),
     comparePages: z.literal("1").optional(),
     format: z.literal("csv").optional(),
+    delimiter: z.enum([",", ";"]).optional(),
+    language: z.enum(["en", "pl"]).optional(),
     preset: preset.optional(),
     from: day.optional(),
     to: day.optional(),
@@ -46,6 +48,8 @@ export type ReportQuery = CompatibleQuery<
     filter?: string;
     comparePages?: "1";
     format?: "csv";
+    delimiter?: "," | ";";
+    language?: "en" | "pl";
     sort?: SortColumn;
     direction?: Direction;
     page?: number;

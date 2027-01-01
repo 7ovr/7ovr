@@ -2,11 +2,20 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { entries, initial, readLocation, pageUrl } from "../../dist/admin/client.js";
+import {
+  answersOf,
+  applyAction,
+  entries,
+  initial,
+  overdue,
+  readLocation,
+  pageUrl,
+} from "../../dist/admin/client.js";
 import { Admin } from "@7ovr/crm/admin";
 import { AdminProvider } from "@7ovr/ui/provider";
 import { Timestamp } from "../../dist/admin/presentation.js";
 import { InboxTable } from "../../dist/admin/inbox-table.js";
+import { Submission } from "../../dist/admin/details.js";
 
 test("the contact cell follows the inbox sender format without duplicating an address", () => {
   const email = "maya@example.test";
@@ -39,6 +48,85 @@ test("the contact cell follows the inbox sender format without duplicating an ad
         : "Contactmaya@example.test",
     );
   }
+});
+
+test("an enquiry shows its message once and keeps every answer missing from the heading", () => {
+  const answer = (name, value) => ({ name, label: name, value });
+  const item = {
+    senderEmail: "maya@example.test",
+    messageField: "message",
+    answers: [
+      answer("name", "Maya Reed"),
+      answer("company", "Maya Reed"),
+      answer("email", "Maya@example.test"),
+      answer("message", "Hello"),
+      answer("consent", true),
+    ],
+  };
+  const { message, rest } = answersOf(item, "Maya Reed");
+  assert.equal(message, "Hello");
+  assert.deepEqual(
+    rest.map(({ name }) => name),
+    ["company", "consent"],
+  );
+  const blank = answersOf({ ...item, messageField: null }, "maya@example.test");
+  assert.equal(blank.message, undefined);
+  assert.deepEqual(
+    blank.rest.map(({ name }) => name),
+    ["name", "company", "message", "consent"],
+  );
+});
+
+test("status switches map to reversible changes and warn before an overdue cleanup", (t) => {
+  const item = { read: true, flagged: false, retentionHold: false, lastContactAt: null };
+  assert.equal(applyAction(item, "unread").read, false);
+  assert.equal(applyAction(item, "flag").flagged, true);
+  assert.equal(applyAction(item, "hold").retentionHold, true);
+  const replied = applyAction(item, "contacted");
+  assert.ok(replied.lastContactAt);
+  assert.equal(applyAction(replied, "uncontacted").lastContactAt, null);
+  assert.equal(applyAction(item, "archive"), undefined);
+
+  const now = new Date().toISOString();
+  const old = { createdAt: "2020-01-01T00:00:00.000Z", retentionMonths: 12 };
+  assert.equal(overdue(old), true);
+  assert.equal(overdue({ ...old, lastContactAt: now }), false);
+  assert.equal(overdue({ ...old, retentionMonths: undefined }), false);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-02-28T09:00:00.000Z") });
+  const monthEnd = { createdAt: "2026-01-31T09:00:00.000Z", retentionMonths: 1 };
+  assert.equal(overdue(monthEnd), true);
+  assert.equal(overdue({ ...monthEnd, createdAt: "2026-01-31T09:00:00.001Z" }), false);
+});
+
+test("only safe answers of link fields become clickable", () => {
+  const answer = (name, value) => ({ name, label: name, value });
+  const item = {
+    id: "1",
+    form: "quote",
+    label: "Quote",
+    preview: "Hello",
+    read: true,
+    archived: false,
+    createdAt: "2026-03-19T14:37:00.000Z",
+    messageField: "message",
+    linkFields: ["file", "script"],
+    answers: [
+      answer("message", "Hello"),
+      answer("file", "https://example.com/part.stl"),
+      answer("script", "javascript:alert(1)"),
+      answer("note", "https://example.com/plain"),
+    ],
+  };
+  const markup = renderToStaticMarkup(
+    createElement(AdminProvider, { lang: "en" }, createElement(Submission, { item, busy: false })),
+  );
+  const links = markup.match(/<a [^>]*>/g);
+  assert.equal(links.length, 1);
+  assert.match(links[0], /href="https:\/\/example\.com\/part\.stl"/);
+  assert.match(links[0], /target="_blank"/);
+  assert.match(links[0], /rel="noopener noreferrer nofollow"/);
+  assert.match(markup, /javascript:alert\(1\)/);
+  assert.match(markup, /https:\/\/example\.com\/plain/);
 });
 
 test("submission dates use the active admin language across renders", () => {
@@ -183,6 +271,9 @@ test("message navigation remembers previous IDs and corrects paging after replie
   sequence.leave("1");
   sequence.rejoin("1");
   assert.equal(sequence.offset(2, 10), 9);
+  sequence.stay("1");
+  assert.equal(sequence.offset(2, 10), 10);
+  sequence.move("1");
   sequence.remember(2, [{ id: "11" }], true, null, ["1"]);
   assert.equal(sequence.offset(3, 10), 11);
   sequence.leave("1");

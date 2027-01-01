@@ -4,6 +4,8 @@ import { responses } from "@/admin/responses";
 import { useAdminLanguage } from "@/admin/i18n";
 import { InlineCopy } from "@/admin/inline-copy";
 import { LibraryDialog } from "@/admin/library-dialog";
+import { NumberInput } from "@/admin/number-input";
+import { numberText } from "@/admin/number-value";
 import { LinkInput, type LinkTarget } from "@/admin/link-input";
 import { DateInput } from "@/admin/date-input";
 import { StatePanel } from "@7ovr/ui/state-panel";
@@ -39,6 +41,8 @@ export function fieldId(name: string) {
   return "cms-field-" + name;
 }
 
+let returnTo = "";
+
 const longText = /body|summary|description|intro|content|excerpt|text|bio/i;
 
 interface FieldShellProps {
@@ -66,7 +70,7 @@ export function FieldShell({
   return (
     <Field data-invalid={error ? true : undefined}>
       <div className="flex items-center justify-between gap-3">
-        <FieldLabel id={fieldId(name) + "-label"} htmlFor={fieldId(name)} className="gap-1 text-xs">
+        <FieldLabel id={fieldId(name) + ":label"} htmlFor={fieldId(name)} className="gap-1 text-xs">
           {title ?? t(fieldLabel(name))}
           {required && (
             <span aria-hidden="true" className="text-destructive">
@@ -80,7 +84,7 @@ export function FieldShell({
       {(description || descriptionEnd) && (
         <div className="flex items-start justify-between gap-3">
           {description && (
-            <FieldDescription id={fieldId(name) + "-help"}>
+            <FieldDescription id={fieldId(name) + ":help"}>
               {typeof description === "string" ? (
                 <InlineCopy>{description}</InlineCopy>
               ) : (
@@ -91,15 +95,32 @@ export function FieldShell({
           {descriptionEnd}
         </div>
       )}
-      {error && <FieldError id={fieldId(name) + "-error"}>{t(error)}</FieldError>}
+      {error && <FieldError id={fieldId(name) + ":error"}>{t(error)}</FieldError>}
     </Field>
   );
 }
 
-export function LengthHint({ field, value }: { field: FieldDefinition; value: string }) {
-  const { t } = useAdminLanguage();
+export function LimitHint({
+  name,
+  field,
+  value,
+}: {
+  name: string;
+  field: FieldDefinition;
+  value: unknown;
+}) {
+  const { t, uiLanguage } = useAdminLanguage();
+  if (field.type === "number" && field.min !== undefined)
+    return (
+      <FieldDescription
+        id={"cms-limit-" + name}
+        className={typeof value === "number" && value < field.min ? "text-destructive" : undefined}
+      >
+        {t("Minimum: {{limit}}", { limit: numberText(field.min, uiLanguage) })}
+      </FieldDescription>
+    );
   if (field.type !== "text" || (!field.maxLength && !field.recommendedLength)) return null;
-  const count = characterCount(value);
+  const count = characterCount(typeof value === "string" ? value : "");
   return (
     <FieldDescription
       className={
@@ -143,14 +164,16 @@ export function TextInput({
   placeholder,
   described,
 }: TextInputProps) {
+  const [broken, setBroken] = useState(false);
+  if (!broken && value.includes("\n")) setBroken(true);
   const shared = {
     id: fieldId(name),
     value,
     placeholder,
     "aria-required": required || undefined,
     "aria-invalid": invalid || undefined,
-    "aria-describedby": described ? fieldId(name) + "-help" : undefined,
-    "aria-errormessage": invalid ? fieldId(name) + "-error" : undefined,
+    "aria-describedby": described ? fieldId(name) + ":help" : undefined,
+    "aria-errormessage": invalid ? fieldId(name) + ":error" : undefined,
   };
   if (format === "markdown")
     return (
@@ -158,7 +181,7 @@ export function TextInput({
         <MarkdownInput {...shared} disabled={disabled} onEdit={onChange} />
       </Suspense>
     );
-  return multiline ? (
+  return multiline || broken ? (
     <Textarea {...shared} rows={3} onChange={(event) => onChange(event.target.value)} />
   ) : (
     <Input {...shared} onChange={(event) => onChange(event.target.value)} />
@@ -229,6 +252,7 @@ interface ImageFieldProps {
   required: boolean;
   error: string | undefined;
   uploading: boolean;
+  uploadLocked: boolean;
   loading?: boolean;
   onUpload: (file: File) => void;
   onChange: (value: ImageValue | undefined) => void;
@@ -243,21 +267,46 @@ function ImageField({
   required,
   error,
   uploading,
+  uploadLocked,
   loading = false,
   onUpload,
   onChange,
 }: ImageFieldProps) {
   const { t } = useAdminLanguage();
   const picker = useRef<HTMLInputElement>(null);
-  const altId = fieldId(name) + "-alt";
+  const uploadButton = useRef<HTMLButtonElement>(null);
+  const leaving = useRef(false);
+  useEffect(() => {
+    leaving.current = false;
+    if (uploadLocked || returnTo !== name) return;
+    returnTo = "";
+    if (document.activeElement === document.body)
+      uploadButton.current?.focus({ preventScroll: true });
+  }, [image, uploadLocked]);
+  const altId = fieldId(name) + ":alt";
+  function remove() {
+    returnTo = name;
+    onChange(undefined);
+  }
   const library = (
     <LibraryDialog
+      returnFocus={() => !leaving.current}
       view="images"
       guide={guide}
       size={image || loading ? "sm" : "default"}
       disabled={uploading || loading}
       choose={(id) => {
-        if (id !== image?.id) onChange({ id, alt: "", decorative: false });
+        if (id === image?.id) return;
+        if (!image) {
+          returnTo = name;
+          leaving.current = true;
+        }
+        onChange({ id, alt: "", decorative: false });
+      }}
+      deleted={(id) => {
+        if (id !== image?.id) return;
+        leaving.current = true;
+        remove();
       }}
     />
   );
@@ -266,15 +315,17 @@ function ImageField({
       <Input
         ref={picker}
         id={fieldId(name)}
-        disabled={uploading || loading}
-        aria-describedby={fieldId(name) + "-help"}
+        disabled={uploadLocked || loading}
+        aria-describedby={fieldId(name) + ":help"}
         type="file"
         hidden
         accept="image/png,image/webp,image/jpeg"
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
-          if (file) onUpload(file);
+          if (!file) return;
+          returnTo = name;
+          onUpload(file);
         }}
       />
       {image || loading ? (
@@ -304,7 +355,7 @@ function ImageField({
             </Field>
             <div className="flex items-center gap-2">
               <Checkbox
-                id={altId + "-decorative"}
+                id={altId + ":decorative"}
                 checked={image?.decorative ?? false}
                 disabled={!image}
                 onCheckedChange={(checked) =>
@@ -312,7 +363,7 @@ function ImageField({
                 }
               />
               <Label
-                htmlFor={altId + "-decorative"}
+                htmlFor={altId + ":decorative"}
                 className="font-normal max-md:-my-3 max-md:min-h-11 max-md:flex-1"
               >
                 {t("Decorative image")}
@@ -320,19 +371,15 @@ function ImageField({
             </div>
             <div className="mt-auto flex flex-wrap gap-2 max-md:grid max-md:grid-cols-2 max-md:[&>button:last-child]:col-span-full">
               <Button
+                ref={uploadButton}
                 size="sm"
-                disabled={uploading || !image}
+                disabled={uploadLocked || !image}
                 onClick={() => picker.current?.click()}
               >
                 {uploading ? <Spinner /> : <ImageUpIcon />}
                 {t("Replace")}
               </Button>
-              <Button
-                variant="destructive"
-                size="sm"
-                disabled={!image}
-                onClick={() => onChange(undefined)}
-              >
+              <Button variant="destructive" size="sm" disabled={!image} onClick={remove}>
                 <Trash2Icon />
                 {t("Remove")}
               </Button>
@@ -342,7 +389,12 @@ function ImageField({
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2 max-md:[&>button]:grow">
-          <Button disabled={uploading} onClick={() => picker.current?.click()} className="w-fit">
+          <Button
+            ref={uploadButton}
+            disabled={uploadLocked}
+            onClick={() => picker.current?.click()}
+            className="w-fit"
+          >
             {uploading ? <Spinner /> : <ImageIcon className="size-5" />}
             <span>{uploading ? t("Uploading…") : t("Upload image")}</span>
           </Button>
@@ -362,6 +414,7 @@ interface ContentFieldProps {
   value: FieldValue;
   error: string | undefined;
   uploading: boolean;
+  uploadLocked: boolean;
   onUpload: (file: File) => void;
   onChange: (value: FieldValue) => void;
 }
@@ -375,6 +428,7 @@ export function ContentField({
   value,
   error,
   uploading,
+  uploadLocked,
   onUpload,
   onChange,
 }: ContentFieldProps) {
@@ -384,7 +438,10 @@ export function ContentField({
   const canClear =
     field.type === "select" && !field.required && typeof value === "string" && value !== "";
   if (field.type === "image") {
-    const help = [field.help, t("You can upload `PNG`, `WebP`, or `JPEG` images.")]
+    const help = [
+      field.help,
+      t("You can upload `PNG`, `WebP`, or `JPEG` images. Photos over 3 MB are made smaller."),
+    ]
       .filter(Boolean)
       .join(" ");
     return (
@@ -398,6 +455,7 @@ export function ContentField({
         required={required}
         error={error}
         uploading={uploading}
+        uploadLocked={uploadLocked}
         onUpload={onUpload}
         onChange={onChange}
       />
@@ -420,7 +478,7 @@ export function ContentField({
               id={fieldId(name)}
               checked={value === true}
               aria-invalid={error ? true : undefined}
-              aria-describedby={field.help ? fieldId(name) + "-help" : undefined}
+              aria-describedby={field.help ? fieldId(name) + ":help" : undefined}
               onCheckedChange={(checked) => onChange(checked === true)}
             />
           )}
@@ -439,8 +497,8 @@ export function ContentField({
               className="w-full"
               aria-required={field.required}
               aria-invalid={Boolean(error)}
-              aria-describedby={field.help ? fieldId(name) + "-help" : undefined}
-              aria-errormessage={error ? fieldId(name) + "-error" : undefined}
+              aria-describedby={field.help ? fieldId(name) + ":help" : undefined}
+              aria-errormessage={error ? fieldId(name) + ":error" : undefined}
             >
               <SelectValue className={canClear ? "min-w-0 pr-12 pointer-fine:md:pr-7" : "min-w-0"}>
                 {(current: string | null) => (
@@ -481,7 +539,7 @@ export function ContentField({
           disabled={disabled || loading}
           required={required}
           invalid={Boolean(error)}
-          describedBy={field.help ? fieldId(name) + "-help" : undefined}
+          describedBy={field.help ? fieldId(name) + ":help" : undefined}
           onChange={onChange}
         />
       ) : field.type === "url" ? (
@@ -497,8 +555,8 @@ export function ContentField({
             disabled={disabled || loading}
             aria-required={field.required || undefined}
             aria-invalid={error ? true : undefined}
-            aria-describedby={field.help ? fieldId(name) + "-help" : undefined}
-            aria-errormessage={error ? fieldId(name) + "-error" : undefined}
+            aria-describedby={field.help ? fieldId(name) + ":help" : undefined}
+            aria-errormessage={error ? fieldId(name) + ":error" : undefined}
             value={typeof value === "string" ? value : ""}
             onChange={(event) => onChange(event.target.value)}
           />
@@ -511,23 +569,23 @@ export function ContentField({
           disabled={disabled || loading}
           aria-required={field.required}
           aria-invalid={Boolean(error)}
-          aria-describedby={field.help ? fieldId(name) + "-help" : undefined}
-          aria-errormessage={error ? fieldId(name) + "-error" : undefined}
+          aria-describedby={field.help ? fieldId(name) + ":help" : undefined}
+          aria-errormessage={error ? fieldId(name) + ":error" : undefined}
           value={typeof value === "string" ? value : ""}
           onChange={onChange}
         />
       ) : field.type === "number" ? (
-        <Input
+        <NumberInput
           id={fieldId(name)}
-          aria-describedby={field.help ? fieldId(name) + "-help" : undefined}
-          type="number"
-          step="any"
-          aria-required={field.required || undefined}
-          aria-invalid={error ? true : undefined}
-          value={typeof value === "number" ? value : ""}
-          onChange={(event) =>
-            onChange(event.target.value === "" ? undefined : event.target.valueAsNumber)
+          value={value}
+          required={required}
+          invalid={Boolean(error)}
+          describedBy={
+            [field.help && fieldId(name) + ":help", field.min !== undefined && "cms-limit-" + name]
+              .filter(Boolean)
+              .join(" ") || undefined
           }
+          onChange={onChange}
         />
       ) : (
         <TextInput
@@ -542,9 +600,7 @@ export function ContentField({
           onChange={onChange}
         />
       )}
-      {!loading && field.type === "text" && (
-        <LengthHint field={field} value={typeof value === "string" ? value : ""} />
-      )}
+      {!loading && <LimitHint name={name} field={field} value={value} />}
     </FieldShell>
   );
 }

@@ -375,3 +375,228 @@ test(
     assert.equal((await store.readPublished(scope)).path, "/Case");
   },
 );
+
+test(
+  "collection items keep a manual order and publish per language without a path",
+  { skip: !databaseUrl },
+  async (t) => {
+    const schema = "cms_items_" + randomUUID().replaceAll("-", "");
+    const admin = new Client({ connectionString: databaseUrl });
+    await admin.connect();
+    await admin.query("CREATE SCHEMA " + schema);
+    t.after(async () => {
+      try {
+        await admin.query("DROP SCHEMA " + schema + " CASCADE");
+      } finally {
+        await admin.end();
+      }
+    });
+    const isolated = new URL(databaseUrl);
+    isolated.searchParams.set("options", "-c search_path=" + schema);
+    const url = isolated.href;
+    const legacy = {
+      locales: ["pl", "en"],
+      defaultLocale: "pl",
+      pages: { home: { title: { type: "text", localized: true, required: true } } },
+    };
+    await migrate(url);
+    const before = openStore(legacy, url);
+    const home = { entryId: await before.createEntry("pages", "home"), locale: "pl" };
+    await before.saveDraft(home, 0, { content: { title: "Start" }, path: "/" });
+    await before.publish(home, 1);
+    await before.close();
+    await Promise.all([migrate(url), migrate(url)]);
+    const config = {
+      ...legacy,
+      collections: {
+        products: {
+          rowLabel: "name",
+          fields: {
+            name: { type: "text", localized: true, required: true },
+            setup: { type: "number", required: true },
+            printing: { type: "number" },
+            delivery: { type: "number" },
+            price: {
+              type: "computed",
+              operation: "sum",
+              operands: ["setup", "printing", "delivery"],
+            },
+            promo: { type: "checkbox" },
+          },
+        },
+        faq: { fields: { question: { type: "text" } } },
+      },
+    };
+    const store = openStore(config, url);
+    t.after(() => store.close());
+    await assert.rejects(store.createCollectionItem("missing"), /Unknown collection: missing/);
+    await assert.rejects(store.readCollection("missing", "pl"), /Unknown collection: missing/);
+    const seeded = "7b1d4c5e-3f1a-4f0e-8a6b-0c9d2e4f6a10";
+    const gear = await store.createCollectionItem("products", seeded);
+    assert.equal(gear, seeded);
+    assert.equal(await store.createCollectionItem("products", seeded.toUpperCase()), seeded);
+    await assert.rejects(store.createCollectionItem("faq", seeded), /Invalid collection item ID/);
+    await assert.rejects(
+      store.createCollectionItem("products", "11111111-1111-1111-1111-111111111111"),
+      /Invalid collection item ID/,
+    );
+    const first = { entryId: randomUUID(), locale: null };
+    const create = { kind: "collections", model: "products" };
+    const draft = (content) => ({ content, path: null });
+    await assert.rejects(store.saveDraft(first, 0, draft({ other: 1 }), { create }), /other/);
+    await assert.rejects(store.saveDraft(first, 0, draft({ setup: 8 })), /Unknown entry/);
+    await assert.rejects(
+      store.saveDraft(first, 0, draft({}), { create: { ...create, model: "missing" } }),
+      /Unknown/,
+    );
+    assert.equal(await store.saveDraft(first, 0, draft({ setup: 8 }), { create }), 1);
+    await assert.rejects(store.saveDraft(first, 0, draft({}), { create }), RevisionConflict);
+    await assert.rejects(
+      store.saveDraft({ ...first, locale: "pl" }, 0, draft({}), {
+        create: { ...create, model: "faq" },
+      }),
+      /Unknown entry/,
+    );
+    await store.deleteEntry("collections", first.entryId);
+    const planter = await store.createCollectionItem("products");
+    const knob = await store.createCollectionItem("products");
+    const question = await store.createCollectionItem("faq");
+    const items = async () =>
+      (await store.listEntries()).filter((row) => row.kind === "collections").map((row) => row.id);
+    assert.deepEqual([...new Set(await items())], [question, gear, planter, knob]);
+
+    const shared = (entryId) => ({ entryId, locale: null });
+    const pl = (entryId) => ({ entryId, locale: "pl" });
+    const en = (entryId) => ({ entryId, locale: "en" });
+    await assert.rejects(
+      store.saveDraft(shared(gear), 0, { content: { setup: 8, price: 1 }, path: null }),
+      /Invalid value for computed field: price/,
+    );
+    await assert.rejects(
+      store.saveDraft(pl(gear), 0, { content: { name: "Koło" }, path: "/gear" }),
+      /Invalid path for a collection item/,
+    );
+    await store.saveDraft(pl(gear), 0, { content: { name: "Koło zębate" }, path: null });
+    await assert.rejects(store.publish(pl(gear), 1), /Missing required field: setup/);
+    await store.saveDraft(shared(gear), 0, {
+      content: { setup: 8, printing: 38, delivery: 15, promo: true },
+      path: null,
+    });
+    assert.deepEqual(await store.readCollection("products", "pl"), []);
+    await store.publish(shared(gear), 1);
+    await store.publish(pl(gear), 1);
+    const live = {
+      id: gear,
+      name: "Koło zębate",
+      setup: 8,
+      printing: 38,
+      delivery: 15,
+      promo: true,
+      price: 61,
+    };
+    assert.deepEqual(await store.readCollection("products", "pl"), [live]);
+    assert.deepEqual(await store.readCollection("products", "en"), []);
+    assert.deepEqual(await store.readCollection("products", "de"), []);
+    assert.deepEqual(await store.readCollectionItem("products", gear, "pl"), live);
+    assert.equal(await store.readCollectionItem("products", gear, "en"), null);
+    assert.equal(await store.readCollectionItem("products", "not-an-id", "pl"), null);
+    assert.equal(await store.readCollectionItem("faq", gear, "pl"), null);
+
+    await store.saveDraft(shared(gear), 2, { content: { setup: 0.1, printing: 0.2 }, path: null });
+    await store.saveDraft(en(gear), 0, { content: { name: "Herringbone gear" }, path: null });
+    assert.deepEqual(await store.readCollection("products", "pl"), [live]);
+    assert.deepEqual(await store.listCollectionDrafts("products", "en"), [
+      { id: gear, content: { setup: 0.1, printing: 0.2, name: "Herringbone gear", price: 0.3 } },
+      { id: planter, content: { price: 0 } },
+      { id: knob, content: { price: 0 } },
+    ]);
+    await store.restoreDraft(shared(gear), 3, 2);
+    await admin.query(
+      `UPDATE ${schema}.cms_drafts SET content=content||'{"price":5}' WHERE entry_id=$1 AND scope=''`,
+      [gear],
+    );
+    await admin.query(
+      `UPDATE ${schema}.cms_history SET content=content||'{"price":5}' WHERE entry_id=$1 AND scope=''`,
+      [gear],
+    );
+    assert.equal("price" in (await store.readDraft(shared(gear))).content, false);
+    await store.saveDraft(pl(gear), 2, { content: { name: "Koło zębate" }, path: null });
+    await store.publish(pl(gear), 3);
+    await store.publish(shared(gear), 4);
+    assert.equal("price" in (await store.history(shared(gear)))[0].content, false);
+    assert.equal((await store.readCollectionItem("products", gear, "pl")).price, 61);
+    await store.restoreDraft(shared(gear), 5, 2);
+    assert.equal("price" in (await store.readDraft(shared(gear))).content, false);
+    await store.publish(shared(gear), 6);
+
+    for (const [id, name] of [
+      [planter, "Osłonka"],
+      [knob, "Gałka"],
+    ]) {
+      await store.saveDraft(shared(id), 0, { content: { setup: 8 }, path: null });
+      await store.publish(shared(id), 1);
+      await store.saveDraft(pl(id), 0, { content: { name }, path: null });
+      await store.publish(pl(id), 1);
+    }
+    const order = async () => (await store.readCollection("products", "pl")).map((item) => item.id);
+    assert.deepEqual(await order(), [gear, planter, knob]);
+    const token = randomUUID();
+    await assert.rejects(
+      store.reorderCollection("products", [knob, gear], { expected: [planter, gear, knob] }),
+      /Collection order changed/,
+    );
+    assert.deepEqual(await order(), [gear, planter, knob]);
+    await store.reorderCollection("products", [knob, gear], {
+      expected: [gear, planter, knob],
+      refreshToken: token,
+    });
+    assert.deepEqual(await order(), [knob, gear, planter]);
+    assert.deepEqual(
+      (await store.listPendingRefreshes()).map((row) => [row.entryId, row.title]),
+      [[knob, "Gałka"]],
+    );
+    await store.completeRefresh(shared(knob), token);
+    await assert.rejects(
+      store.reorderCollection("products", [question]),
+      /Unknown collection item/,
+    );
+    await assert.rejects(
+      store.reorderCollection("products", [gear, gear]),
+      /Invalid collection order/,
+    );
+    assert.deepEqual([...new Set(await items())], [question, knob, gear, planter]);
+
+    assert.deepEqual((await store.publishedRoutes()).paths, ["/"]);
+    assert.deepEqual(await store.reconcileRoutes(), []);
+    await store.saveDraft(home, 2, { content: { title: "Nowy start" }, path: "/" });
+    await store.publish(home, 3);
+
+    await store.unpublish(pl(gear), 4);
+    assert.deepEqual(await order(), [knob, planter]);
+    await store.publish(pl(gear), 5);
+    await store.trashCollectionItem(knob);
+    assert.deepEqual(await order(), [gear, planter]);
+    assert.deepEqual(await store.listTrashedCollectionItems("products", "pl", 0), [
+      { id: knob, title: "Gałka" },
+    ]);
+    assert.deepEqual(await store.listTrashedPosts("pl", 0), []);
+    assert.equal(await store.createCollectionItem("products", knob), null);
+    await assert.rejects(store.reorderCollection("products", [knob]), /Unknown collection item/);
+    await store.reorderCollection("products", [planter, gear]);
+    await store.recoverPost(knob);
+    assert.equal((await items()).includes(knob), false);
+    await store.recoverCollectionItem(knob);
+    assert.equal(await store.createCollectionItem("products", knob), knob);
+    assert.deepEqual([...new Set(await items())], [question, planter, gear, knob]);
+    assert.deepEqual(await order(), [planter, gear]);
+
+    const older = openStore(legacy, url);
+    t.after(() => older.close());
+    assert.deepEqual(
+      (await older.listEntries()).map((row) => row.kind),
+      ["pages"],
+    );
+    assert.equal((await older.readPublished(home)).content.title, "Nowy start");
+    assert.deepEqual(await older.reconcileRoutes(), []);
+  },
+);

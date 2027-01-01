@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { duplicateRow, restoreRow, type Removal } from "@/admin/field-tools";
 import {
   CopyIcon,
@@ -37,9 +37,29 @@ interface Props {
 export function StructuredField(props: Props) {
   const { t } = useAdminLanguage();
   const container = useRef<HTMLDivElement>(null);
+  const added = useRef<string>(undefined);
+  const removing = useRef(false);
+  const undo = useRef<HTMLButtonElement>(null);
   const { name, field, content, errors, onChange } = props;
   const value = fieldValue(content, name);
   const title = field.label ?? t(fieldLabel(name.split(".").at(-1)!));
+  useEffect(() => {
+    const row =
+      added.current && container.current?.querySelector(`[data-row="${added.current}"] > details`);
+    if (!(row instanceof HTMLDetailsElement)) return;
+    added.current = undefined;
+    row.open = true;
+    row.querySelector<HTMLElement>("input, textarea, [contenteditable], button")?.focus();
+  }, [value]);
+  useEffect(() => {
+    if (!removing.current) return;
+    removing.current = false;
+    undo.current?.focus();
+  }, [value]);
+  function insert(rows: unknown[], id: string) {
+    added.current = id;
+    onChange(name, rows);
+  }
   if (field.type !== "group" && field.type !== "array")
     return (
       <ContentField
@@ -51,6 +71,7 @@ export function StructuredField(props: Props) {
         loading={props.loading}
         disabled={props.disabled}
         uploading={props.uploading === name}
+        uploadLocked={props.uploading !== ""}
         onUpload={(file) => props.onUpload(name, file)}
         onChange={(v) => onChange(name, v)}
       />
@@ -119,7 +140,7 @@ export function StructuredField(props: Props) {
           )}
           <div className="grid min-w-0" ref={container}>
             {rows.map((row, index) => (
-              <div key={row.id} className="border-b">
+              <div key={row.id} data-row={row.id} className="border-b">
                 <details>
                   <summary className="cursor-pointer max-md:min-h-11 py-2 font-medium">
                     {caption(row, title + " " + (index + 1))}
@@ -150,8 +171,9 @@ export function StructuredField(props: Props) {
                       disabled={field.maxRows !== undefined && rows.length >= field.maxRows}
                       onClick={() => {
                         const next = rows.slice();
-                        next.splice(index + 1, 0, duplicateRow(row, field.fields));
-                        onChange(name, next);
+                        const id = crypto.randomUUID();
+                        next.splice(index + 1, 0, { ...duplicateRow(row, field.fields), id });
+                        insert(next, id);
                       }}
                     >
                       <CopyIcon />
@@ -162,6 +184,7 @@ export function StructuredField(props: Props) {
                       variant="destructive"
                       disabled={rows.length <= (field.minRows ?? 0)}
                       onClick={() => {
+                        removing.current = true;
                         props.onRemoval(name, [...removed, { row, index }]);
                         onChange(
                           name,
@@ -183,20 +206,24 @@ export function StructuredField(props: Props) {
               className="w-fit"
               variant="secondary"
               disabled={field.maxRows !== undefined && rows.length >= field.maxRows}
-              onClick={() => onChange(name, [...rows, { id: crypto.randomUUID() }])}
+              onClick={() => {
+                const id = crypto.randomUUID();
+                insert([...rows, { id }], id);
+              }}
             >
               <PlusIcon />
               {t("Add item")}
             </Button>
             {last && (
               <Button
+                ref={undo}
                 type="button"
                 variant="ghost"
                 disabled={field.maxRows !== undefined && rows.length >= field.maxRows}
                 onClick={() => {
                   const next = restoreRow(rows, last, field.maxRows);
                   if (!next) return;
-                  onChange(name, next);
+                  insert(next, String(last.row.id));
                   props.onRemoval(name, removed.slice(0, -1));
                 }}
               >

@@ -3,7 +3,9 @@ import type { AuthorizeAdmin } from "@7ovr/core/auth";
 import { cache } from "react";
 import { connect, type Pool } from "@7ovr/core/postgres";
 import { linkedEntryId, urlHref } from "@/url";
+import { setTimeout as delay } from "node:timers/promises";
 import { revalidatePath, revalidateTag, unstable_cache } from "next/cache.js";
+import { after } from "next/server.js";
 import { createRouteIndex } from "@/routing";
 import { openStore, type Scope } from "@/postgres/index";
 import {
@@ -15,7 +17,10 @@ import {
 } from "@/read";
 import {
   defineConfig,
+  kindFields,
   modelFields,
+  type CollectionItem,
+  type CollectionName,
   type Fields,
   type ContentValues,
   type SiteConfig,
@@ -24,6 +29,7 @@ import { createPublicationProxy } from "@/proxy";
 import type { openEditor, MediaCleanup, MediaCleanupResult } from "@/editor/index";
 
 export type CmsParams = { cmsPath?: string[] };
+const overlappingRenderWindow = 3000;
 type PathInput = string | CmsParams | Promise<CmsParams>;
 type Collection<C extends SiteConfig> = keyof C & ("pages" | "posts");
 type Model<C extends SiteConfig, K extends Collection<C>> = keyof C[K] & string;
@@ -105,6 +111,11 @@ export function createCms<const C extends SiteConfig>(
       ...(blobToken ? { blobToken } : localMediaDirectory ? { localMediaDirectory } : {}),
     };
   }
+  function refreshPublishedContent() {
+    if (tag) revalidateTag(tag, { expire: 0 });
+    revalidatePath("/", "layout");
+    revalidatePath("/sitemap.xml");
+  }
   function editor() {
     return (editing ??= import("@/editor/index")
       .then(({ openEditor }) =>
@@ -118,9 +129,11 @@ export function createCms<const C extends SiteConfig>(
           passwordHash: required("CMS_ADMIN_PASSWORD_HASH"),
           secret: required("BETTER_AUTH_SECRET"),
           onPublished: () => {
-            if (tag) revalidateTag(tag, { expire: 0 });
-            revalidatePath("/", "layout");
-            revalidatePath("/sitemap.xml");
+            refreshPublishedContent();
+            after(async () => {
+              await delay(overlappingRenderWindow);
+              refreshPublishedContent();
+            });
           },
         }),
       )
@@ -169,7 +182,8 @@ export function createCms<const C extends SiteConfig>(
     const { entryId, locale } = match.route;
     const doc = await store().readPublishedDocument(match.route);
     if (!doc || doc.path !== match.route.path) return navigate({ status: 404 });
-    const fields = config[doc.kind]?.[doc.model];
+    if (doc.kind === "collections") return navigate({ status: 404 });
+    const fields = kindFields(config, doc.kind, doc.model);
     if (!fields) return navigate({ status: 404 });
     checkPublication(fields, doc.content, doc.kind + "." + doc.model, entryId, locale);
     return {
@@ -218,6 +232,24 @@ export function createCms<const C extends SiteConfig>(
       return content as PageContent<C, M>;
     },
   );
+  const collectionRows = cache(
+    publicRead("collection", (name: string, locale: string) =>
+      store().publishedItemRows(name, locale),
+    ),
+  );
+  const collectionItems = cache(async (name: string, locale: string) => {
+    if (!Object.hasOwn(config.collections ?? {}, name))
+      throw new Error("Unknown collection: " + name);
+    const rows = config.locales.includes(locale) ? await collectionRows(name, locale) : [];
+    return store().publishedItems(name, locale, rows);
+  });
+  const collectionItem = cache(async (name: string, id: string, locale: string) => {
+    if (!Object.hasOwn(config.collections ?? {}, name))
+      throw new Error("Unknown collection: " + name);
+    const rows = config.locales.includes(locale) ? await collectionRows(name, locale) : [];
+    const row = rows.find((entry) => entry.id === id);
+    return row ? store().publishedItem(name, locale, row) : null;
+  });
   async function staticParams() {
     return (await routes()).paths.map((path) => ({
       cmsPath: path.split("/").filter(Boolean).map(decodeURIComponent),
@@ -241,6 +273,20 @@ export function createCms<const C extends SiteConfig>(
     },
     async pathFor(name: PageName<C>, locale: string) {
       return (await pageFor(name, locale))?.pathname ?? undefined;
+    },
+    async readCollection<N extends CollectionName<C>>(
+      name: N,
+      locale: string,
+    ): Promise<CollectionItem<C, N>[]> {
+      return (await collectionItems(name, locale)) as CollectionItem<C, N>[];
+    },
+    async readCollectionItem<N extends CollectionName<C>>(
+      name: N,
+      id: string,
+      locale: string,
+    ): Promise<CollectionItem<C, N> | null> {
+      if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return null;
+      return (await collectionItem(name, id.toLowerCase(), locale)) as CollectionItem<C, N> | null;
     },
     proxy: createPublicationProxy({ site: config, matchPath: (path) => store().matchPath(path) }),
     resolve: async (input: PathInput) => resolve(await pathnameOf(input)),
@@ -297,7 +343,10 @@ export function createCms<const C extends SiteConfig>(
         const snapshot = await (
           await editor()
         ).readPreviewDocument(request, { entryId, locale }, true);
-        if (snapshot) return { ...snapshot, entryId, locale };
+        if (snapshot) {
+          const { kind, ...document } = snapshot;
+          if (kind !== "collections") return { ...document, kind, entryId, locale };
+        }
       } catch (error) {
         if (!(error instanceof EditorAccessError)) throw error;
       }

@@ -43,6 +43,7 @@ export const mutation = z.strictObject({
     "hold",
     "release",
     "contacted",
+    "uncontacted",
     "flag",
     "unflag",
   ]),
@@ -80,12 +81,21 @@ export const alertSettings = z.strictObject({
 });
 export type AlertSettings = z.infer<typeof alertSettings>;
 const key = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/);
+function knownTimeZone(timeZone: string) {
+  try {
+    return Boolean(new Intl.DateTimeFormat("en", { timeZone }));
+  } catch {
+    return false;
+  }
+}
 const filters = {
   status: inboxStatus,
   query: search.shape.query.optional(),
   form: key.optional(),
   direction,
   delimiter: z.enum([",", ";"]),
+  language: z.enum(["en", "pl"]).optional(),
+  timeZone: z.string().max(64).refine(knownTimeZone).optional(),
 };
 export const exportOptions = z.discriminatedUnion("kind", [
   z.strictObject({ ...filters, kind: z.literal("enquiries"), sort: submissionSort }),
@@ -123,13 +133,15 @@ export const summary = z.object({
   read: z.boolean(),
   archived: z.boolean(),
   flagged: z.boolean().optional(),
+  lastContactAt: z.iso.datetime().nullable().optional(),
+  retentionMonths: z.number().optional(),
+  retentionHold: z.boolean().optional(),
 });
 export const detail = summary.extend({
   answers: z.array(answer),
   phoneFields: z.array(z.string()).optional(),
-  retentionMonths: z.number().optional(),
-  retentionHold: z.boolean().optional(),
-  lastContactAt: z.iso.datetime().nullable().optional(),
+  linkFields: z.array(z.string()).optional(),
+  messageField: z.string().nullable().optional(),
 });
 export type Detail = z.infer<typeof detail>;
 export const listing = z.object({

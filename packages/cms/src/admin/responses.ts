@@ -29,7 +29,7 @@ const catalog = z.object({
   entries: z.array(
     z.object({
       id: z.string(),
-      kind: z.enum(["pages", "posts"]),
+      kind: z.enum(["pages", "posts", "collections"]),
       model: z.string(),
       scope: text,
       title: text,
@@ -79,7 +79,6 @@ export const responses = {
   ),
   published: z.union([revision, z.object({ revision, refreshPending: z.literal(true) })]),
   deleted: z.object({ refreshPending: z.boolean() }),
-  created: z.uuid(),
   uploaded: z.object({ id: z.uuid(), duplicate: z.boolean().optional() }),
   usage: z.object({
     items: z.array(
@@ -95,6 +94,9 @@ export const responses = {
   media,
   images: z.object({ items: z.array(image), more: z.boolean() }),
   trash: z.object({ items: z.array(trashed), more: z.boolean() }),
+  items: z.object({
+    items: z.array(z.object({ id: z.string(), values: z.record(z.string(), z.unknown()) })),
+  }),
   signedIn: z.object({ signedIn: z.literal(true) }),
   signedOut: z.object({ success: z.literal(true) }),
   done: z.null(),

@@ -20,12 +20,15 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     const page = await context.newPage();
     await page.goto(origin + "/contact");
     const csvDialog = page.getByRole("dialog", { name: /Export CSV|Eksport CSV/ });
-    async function download(kind) {
+    async function download(name) {
       const [file] = await Promise.all([
         page.waitForEvent("download"),
         csvDialog.getByRole("button", { name: /Download CSV|Pobierz CSV/ }).click(),
       ]);
-      assert.equal(file.suggestedFilename(), "7ovr-" + kind + ".csv");
+      assert.match(
+        file.suggestedFilename(),
+        new RegExp("^" + name + "-\\d{4}-\\d\\d-\\d\\d\\.csv$"),
+      );
       const text = await readFile(await file.path(), "utf8");
       await csvDialog.waitFor({ state: "hidden" });
       return text;
@@ -49,6 +52,18 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       true,
     );
     await page.getByRole("combobox", { name: "Interface language" }).click();
+    const flags = page.getByRole("option").locator("svg[viewBox='0 0 60 40']");
+    await flags.first().waitFor();
+    assert.deepEqual(
+      await flags.evaluateAll((items) =>
+        items.map((item) => [getComputedStyle(item).width, getComputedStyle(item).height]),
+      ),
+      [
+        ["21px", "14px"],
+        ["21px", "14px"],
+      ],
+      "Language flags keep their shape",
+    );
     await page.getByRole("option", { name: "Polish" }).click();
     await page.getByRole("heading", { name: "Zaloguj się" }).waitFor();
     await page.getByText("Hasło jest wymagane.", { exact: true }).waitFor();
@@ -267,7 +282,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       const unread = selected
         .getByRole("combobox", { name: "Status" })
         .getByText("Nieprzeczytane", { exact: true });
-      const type = selected.getByRole("combobox", { name: "Typ", exact: true });
+      const type = selected.getByRole("combobox", { name: "Formularz", exact: true });
       await unread.waitFor();
       await type.getByText(longLabel, { exact: true }).waitFor();
       await selected.evaluate(() => document.fonts.ready.then(() => undefined));
@@ -303,13 +318,13 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await polishExport.click();
     await csvDialog.waitFor();
     assert.ok(await csvDialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
-    await csvDialog.getByText(/wierszy i 10 MiB/).waitFor();
+    await csvDialog.getByText(/wierszy i 10 MB/).waitFor();
     await csvDialog.getByRole("combobox", { name: "Separator" }).click();
     await page.getByRole("option", { name: /Średnik/ }).click();
     if (process.env.CRM_SCREENSHOTS)
       await page.screenshot({ path: process.env.CRM_SCREENSHOTS + "/polish-export.png" });
-    const enquiries = await download("enquiries");
-    assert.ok(enquiries.startsWith('\uFEFF"submission_id";"form"'));
+    const enquiries = await download("zgloszenia");
+    assert.ok(enquiries.startsWith('\uFEFF"ID zgłoszenia";"Formularz"'));
     assert.ok(enquiries.includes(message));
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("button", { name: "Ustawienia konta" }).click();
@@ -317,6 +332,10 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByRole("option", { name: "Angielski" }).click();
     await page.keyboard.press("Escape");
     const search = page.getByRole("searchbox");
+    async function enquiryMenu(name) {
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name, exact: true }).click();
+    }
     // A bookmarked detail must persist the same read state as a row click.
     const getInbox = async () => (await context.request.get(origin + "/api/crm/inbox")).json();
     const beforeLink = await getInbox();
@@ -329,13 +348,15 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       assert.equal((await getInbox()).unread, 1);
       await bookmark.goto(origin + "/admin/inbox" + link);
       await bookmark.getByRole("heading", { name: "Submission details" }).waitFor();
-      await bookmark.getByText("Read", { exact: true }).waitFor();
+      const read = bookmark.getByRole("switch", { name: "Read", exact: true });
+      await read.and(bookmark.locator("[aria-checked=true]")).waitFor();
       const afterLink = await getInbox();
       assert.equal(afterLink.unread, 0);
       assert.equal(afterLink.items[0].read, true);
-      await bookmark.getByRole("button", { name: "Mark unread", exact: true }).click();
-      await bookmark.getByRole("heading", { name: "Inbox", exact: true }).waitFor();
+      await read.click();
+      await read.and(bookmark.locator("[aria-checked=false][aria-disabled=false]")).waitFor();
       assert.equal((await getInbox()).unread, 1);
+      await bookmark.getByRole("heading", { name: "Submission details" }).waitFor();
     } finally {
       await bookmark.close();
     }
@@ -390,26 +411,40 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     assert.equal(page.url(), origin + "/admin/inbox");
     await page.getByRole("button", { name: "reader@example.test", exact: true }).click();
     await page.getByText(message, { exact: true }).waitFor();
-    await page.getByText("After 12 months without contact").waitFor();
+    const autoDelete = page.getByRole("switch", { name: "Delete automatically" });
+    const on = page.locator("[aria-checked=true][aria-disabled=false]");
+    const off = page.locator("[aria-checked=false][aria-disabled=false]");
+    await autoDelete.and(on).waitFor();
+    await page.getByText("After 12 months without contact with this person.").waitFor();
     assert.equal(
-      await page.getByRole("link", { name: "Reply by email" }).getAttribute("href"),
+      await page.getByRole("link", { name: "Reply", exact: true }).getAttribute("href"),
       "mailto:reader@example.test",
     );
-    await page.getByRole("button", { name: "Follow-up" }).click();
-    await page.getByRole("button", { name: "Follow-up", pressed: true }).waitFor();
+    const flag = page.getByRole("switch", { name: "Flagged" });
+    await flag.click();
+    await flag.and(on).waitFor();
+    await page.getByRole("img", { name: "Flagged" }).waitFor();
     if (process.env.CRM_SCREENSHOTS)
       await page.screenshot({ path: process.env.CRM_SCREENSHOTS + "/follow-up.png" });
-    await page.getByRole("button", { name: "Record reply now" }).click();
-    await page.getByText("Last external reply", { exact: false }).waitFor();
-    await page.getByRole("button", { name: "Protect message" }).click();
-    await page.getByText("This message is protected").waitFor();
-    assert.equal(await page.locator("dd strong").count(), 0);
+    const replied = page.getByRole("switch", { name: "Replied" });
+    await replied.click();
+    await replied.and(on).waitFor();
+    assert.ok((await getInbox()).items[0].lastContactAt);
+    await replied.click();
+    await replied.and(off).waitFor();
+    assert.equal((await getInbox()).items[0].lastContactAt, null);
+    await replied.click();
+    await replied.and(on).waitFor();
+    await autoDelete.click();
+    await autoDelete.and(off).waitFor();
+    await page.getByText("Kept until you delete it.").waitFor();
+    assert.equal(await page.locator("article strong").count(), 0);
     assert.equal((await getInbox()).unread, 0);
-    await page.getByRole("button", { name: "Archive", exact: true }).click();
+    await enquiryMenu("Archive");
     await page.getByText("No matching submissions").waitFor();
     await page.getByRole("button", { name: "Undo archive" }).click();
     await page.getByRole("button", { name: "reader@example.test", exact: true }).click();
-    await page.getByRole("button", { name: "Archive", exact: true }).click();
+    await enquiryMenu("Archive");
     await page.getByText("No matching submissions").waitFor();
     await page.getByRole("button", { name: "Clear filters", exact: true }).click();
     await page.getByText("No submissions yet").waitFor();
@@ -424,10 +459,9 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
       true,
     );
-    await page.getByText("This message is protected").waitFor();
-    await page.getByRole("button", { name: "Resume auto-delete" }).click();
-    await page.getByText("After 12 months without contact").waitFor();
-    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await autoDelete.and(off).click();
+    await autoDelete.and(on).waitFor();
+    await enquiryMenu("Delete");
     await page.getByRole("button", { name: "Delete submission", exact: true }).click();
     await page.getByText("No archived submissions").waitFor();
     await page.setViewportSize({ width: 1280, height: 720 });
@@ -520,13 +554,19 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByRole("option", { name: "Story", exact: true }).click();
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByLabel("Body", { exact: true }).fill("A field in another section");
+    const notes = page.getByRole("textbox", { name: "Notes", exact: true });
+    await notes.click();
+    await page.keyboard.type("Typed by hand");
+    assert.equal(await notes.innerText(), "Typed by hand");
     const sources = page.getByRole("group", { name: "Sources", exact: true });
     const addSource = sources.getByRole("button", { name: "Add item" });
     for (const [index, name] of ["Interview", "Survey"].entries()) {
       await addSource.click();
       const row = sources.locator("details").nth(index);
-      await row.locator("summary").click();
-      await row.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+      const input = row.getByRole("textbox", { name: "Name", exact: true });
+      await input.waitFor();
+      assert.ok(await input.evaluate((element) => element === document.activeElement));
+      await input.fill(name);
     }
     assert.ok(await addSource.isDisabled());
     await sources.locator("details").last().getByRole("button", { name: "Move up" }).click();
@@ -580,7 +620,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     );
     await checkPrivateUpload(firstUpload);
     await page.getByRole("button", { name: /Cover.*Add alt text/ }).click();
-    await page.waitForFunction(() => document.activeElement?.id === "cms-field-cover-alt");
+    await page.waitForFunction(() => document.activeElement?.id === "cms-field-cover:alt");
     await page.getByLabel("Alt text", { exact: true }).fill("First cover");
     await page.getByRole("checkbox", { name: "Decorative image" }).check();
     const replacement = await page.evaluate(() => {
@@ -610,6 +650,18 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       .getByRole("button", { name: "Publish", exact: true })
       .click();
     await page.getByText("Shared fields published", { exact: true }).waitFor();
+    await page.setViewportSize({ width: 1700, height: 720 });
+    const sharedEdges = await page
+      .locator('[data-slot="card"]')
+      .filter({ has: page.getByRole("heading", { name: "Shared fields", exact: true }) })
+      .evaluate((card) =>
+        ['[data-slot="card-header"]', '[data-field-pane="shared"] > fieldset > *'].map((part) => {
+          const { left, right } = card.querySelector(part).getBoundingClientRect();
+          return [Math.round(left), Math.round(right)];
+        }),
+      );
+    assert.deepEqual(sharedEdges[0], sharedEdges[1], "The shared heading leaves its fields");
+    await page.setViewportSize({ width: 1280, height: 720 });
     const tabs = page.getByRole("tablist", { name: "Document views" });
     await tabs.getByRole("tab", { name: /^SEO\b/ }).click();
     const snippet = page.getByRole("region", { name: "Search result preview" });
@@ -623,6 +675,20 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await library.getByText("Duplicate image", { exact: true }).first().waitFor();
     await library.getByText("Where used", { exact: true }).first().click();
     await library.getByText("No saved uses found.", { exact: true }).waitFor();
+    await library.getByRole("combobox", { name: "Filter images" }).click();
+    await page.getByRole("option", { name: "All images" }).click();
+    await library.getByRole("button", { name: "Delete cover.png", exact: true }).click();
+    const deletion = page.getByRole("alertdialog", { name: "Delete “cover.png”?" });
+    await deletion.getByRole("button", { name: "Delete", exact: true }).click();
+    await deletion.waitFor({ state: "hidden" });
+    await library.getByText("replacement.png", { exact: true }).waitFor();
+    assert.equal(await library.getByText("cover.png", { exact: true }).count(), 0);
+    assert.equal((await context.request.get(firstUpload)).status(), 404);
+    assert.equal(
+      await library.evaluate((dialog) => dialog.contains(document.activeElement)),
+      true,
+      "Focus leaves the image library after a delete",
+    );
     if (process.env.CMS_SCREENSHOTS)
       await page.screenshot({ path: process.env.CMS_SCREENSHOTS + "/library.png" });
     await page.keyboard.press("Escape");
@@ -755,7 +821,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByText("Published in Polish", { exact: true }).waitFor();
     await tabs.getByRole("tab", { name: "History", exact: true }).click();
     await page.getByRole("button", { name: "Shared fields", exact: true }).click();
-    await page.getByRole("button", { name: "Version 2", exact: true }).waitFor();
+    await page.getByRole("button", { name: /^Version 2\b/ }).waitFor();
     await page.getByText("This version matches your current draft.", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Polish", exact: true }).click();
     const comparison = page.getByRole("region", { name: "Restore preview" });
@@ -765,7 +831,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
       .waitFor();
     assert.ok(await restore.isDisabled());
     const versions = page.getByRole("navigation", { name: "Publication history" });
-    const earlier = versions.getByRole("button", { name: "Version 2", exact: true });
+    const earlier = versions.getByRole("button", { name: /^Version 2\b/ });
     await earlier.click();
     assert.equal(await earlier.getAttribute("aria-pressed"), "true");
     assert.equal(await comparison.locator("del").innerText(), "123");
@@ -820,6 +886,10 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByText("Draft saved", { exact: true }).waitFor();
     await tabs.getByRole("tab", { name: "Preview", exact: true }).click();
     await preview.getByRole("heading", { name: "English draft" }).waitFor();
+    await page
+      .getByRole("tabpanel", { name: "Preview", exact: true })
+      .getByText("Draft", { exact: true })
+      .waitFor();
     await tabs.getByRole("tab", { name: /^Content\b/ }).click();
     await page.getByRole("textbox", { name: "Title", exact: true }).fill("English draft, revised");
     await tabs.getByRole("tab", { name: "Preview", exact: true }).click();
@@ -926,7 +996,7 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await csvDialog.getByRole("combobox", { name: "Records" }).click();
     await page.getByRole("option", { name: "Newsletter consent records" }).click();
     assert.ok(await csvDialog.getByRole("button", { name: "Download CSV" }).isDisabled());
-    await csvDialog.getByText(/5,000 rows and 10 MiB/).waitFor();
+    await csvDialog.getByText(/5,000 rows and 10 MB/).waitFor();
     const newsletterForm = csvDialog.getByRole("combobox", { name: "Newsletter form" });
     assert.match(await newsletterForm.innerText(), /Newsletter \(newsletter\)/);
     assert.ok(await newsletterForm.isDisabled());
@@ -934,7 +1004,11 @@ export async function checkAdmin(origin, password, publishWithRefreshFailure) {
     await page.getByRole("option", { name: /Send me news/ }).click();
     if (process.env.CRM_SCREENSHOTS)
       await page.screenshot({ path: process.env.CRM_SCREENSHOTS + "/consent-export.png" });
-    assert.ok((await download("consent")).includes('"optIn","reader@example.test","Send me news"'));
+    assert.ok(
+      (await download("newsletter-consent")).includes(
+        '"optIn","reader@example.test","Send me news"',
+      ),
+    );
     assert.equal((await context.request.get(origin + "/api/cms/edit")).status(), 200);
     await page.getByRole("button", { name: "Account settings" }).click();
     await page.getByRole("button", { name: "Sign out" }).click();
@@ -1109,6 +1183,26 @@ async function checkTranslations(page, origin) {
     }),
     "An action with one icon and a label keeps its full width",
   );
+  await create.click();
+  await page.getByRole("menuitem", { name: "Article", exact: true }).click();
+  const title = page.getByRole("textbox", { name: "Title", exact: true });
+  await title.waitFor();
+  const emptyPost = new URL(page.url()).searchParams.get("entry");
+  await page.reload();
+  await title.waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("entry"), emptyPost);
+  await page
+    .getByRole("navigation", { name: "Collections" })
+    .getByRole("link", { name: "Posts", exact: true })
+    .click();
+  await news.waitFor();
+  assert.equal(new URL(page.url()).searchParams.has("create"), false);
+  assert.equal(
+    await page.getByRole("button", { name: "Untitled article", exact: true }).count(),
+    0,
+  );
+  const { entries } = await (await page.request.get(origin + "/api/cms/edit")).json();
+  assert.ok(!entries.some(({ id }) => id === emptyPost), "An empty post was stored");
   await news.getByRole("button", { name: "Actions for News" }).click();
   await page.getByRole("menuitem", { name: "Unpublish", exact: true }).click();
   await page
@@ -1172,6 +1266,25 @@ async function checkMissedPublication(page, origin) {
       .waitFor();
     await page.keyboard.press("Escape");
   }
+  const draft = await (
+    await page.request.get(endpoint + "?view=draft&entryId=" + entryId + "&locale=en")
+  ).json();
+  const live = await page.request.post(endpoint, {
+    headers: { origin },
+    data: { operation: "publish", scope, revision: draft.revision },
+  });
+  assert.equal(live.status(), 200);
+  await page.reload();
+  const unpublish = page.getByRole("button", { name: "Unpublish English", exact: true });
+  const dialog = page.getByRole("alertdialog", { name: "Unpublish “Private news”?" });
+  await unpublish.click();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await unpublish.count(), 1);
+  await unpublish.click();
+  await dialog.getByRole("button", { name: "Unpublish", exact: true }).click();
+  await page.getByText("Unpublished in English", { exact: true }).waitFor();
+  await unpublish.waitFor({ state: "detached" });
 }
 
 async function checkRecovery(page, origin, password) {
@@ -1299,6 +1412,18 @@ async function checkRecovery(page, origin, password) {
     await ready.waitFor();
     await interfaceLanguage(page, true);
     await page.setViewportSize({ width: 320, height: 844 });
+    const unlocked = page.waitForResponse((response) =>
+      response.url().endsWith("/auth/recovery-key"),
+    );
+    await page.route(
+      "**/api/cms/auth/get-session",
+      async (route) => {
+        await unlocked;
+        await page.waitForTimeout(500);
+        await route.continue();
+      },
+      { times: 1 },
+    );
     await page.reload();
     const polish = page.getByRole("alertdialog", { name: "Przywrócić niezapisane zmiany?" });
     await polish.waitFor();

@@ -1,5 +1,7 @@
 "use client";
-import { SessionBoundary, useSessionSignal } from "@7ovr/ui/session-boundary";
+import { SessionBoundary, useSessionSignal, useSessionVeil } from "@7ovr/ui/session-boundary";
+import { usePanelPaths, usePanelStart } from "@7ovr/ui/panel-router";
+import { WorkspaceSkeleton } from "@7ovr/ui/workspace-skeleton";
 import { notifySignOut } from "@7ovr/ui/cms-session";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -19,6 +21,7 @@ import { SignIn, AccountMenu } from "@7ovr/ui/account";
 import { Alert, AlertDescription, AlertTitle } from "@7ovr/ui/alert";
 import { Button } from "@7ovr/ui/button";
 import { Badge } from "@7ovr/ui/badge";
+import { InfoPopover } from "@7ovr/ui/info-popover";
 import {
   HoverPopover,
   PopoverContent,
@@ -57,7 +60,7 @@ import { NoTraffic, TrafficChart } from "@/admin/chart";
 import { PathsTable } from "@/admin/paths-table";
 import { RangeFilter } from "@/admin/range-filter";
 import { AnalyticsLink } from "@/admin/navigation";
-import { formatBytes, formatDay, periodLabel, useCopy } from "@/admin/presentation";
+import { formatBytes, formatDay, periodLabel, timeZoneName, useCopy } from "@/admin/presentation";
 
 export { AnalyticsLink } from "@/admin/navigation";
 
@@ -75,7 +78,7 @@ export function Admin({ defaultLanguage = "en", ...props }: AdminProps = {}) {
   const { language, changeLanguage, themeKey } = useAdminPreferences("analytics", defaultLanguage);
   return (
     <AdminProvider lang={language} storageKey={themeKey}>
-      <SessionBoundary owner={mode}>
+      <SessionBoundary owner={mode} brand={props.brand}>
         <Dashboard
           {...props}
           mode={mode ?? "analytics"}
@@ -107,10 +110,14 @@ function Dashboard({
   const [loaded, setLoaded] = useState<View>();
   const [data, setData] = useState<Report>();
   const sessionSignal = useSessionSignal();
+  const veiled = useSessionVeil();
+  const switching = !!usePanelStart();
+  const here = usePanelPaths(basePath, ["analytics"]);
   const [expired, setExpired] = useState(false);
   const [failure, setFailure] = useState<"password" | "session">();
   const [login, setLogin] = useState(false);
-  const [error, setError] = useState("");
+  const [problem, setProblem] = useState<[string, string]>();
+  const error = problem ? t(...problem) : "";
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const active = useRef<AbortController>(undefined);
@@ -128,7 +135,7 @@ function Dashboard({
     active.current = controller;
     pending.current = true;
     setBusy(true);
-    setError("");
+    setProblem(undefined);
     try {
       await task(
         sessionSignal ? AbortSignal.any([controller.signal, sessionSignal]) : controller.signal,
@@ -141,26 +148,20 @@ function Dashboard({
         setLogin(true);
         setData(undefined);
       } else if (reason instanceof RequestError && reason.status === 413)
-        setError(
-          t(
-            "More than 5,000 pages. Narrow the filter to export.",
-            "Ponad 5000 stron. Zawęź filtr przed eksportem.",
-          ),
-        );
+        setProblem([
+          "More than 5,000 pages. Narrow the filter to export.",
+          "Ponad 5000 stron. Zawęź filtr przed eksportem.",
+        ]);
       else if (reason instanceof RequestError && reason.status === 429)
-        setError(
-          t(
-            "Too many requests. Try again in a minute.",
-            "Zbyt wiele żądań. Spróbuj ponownie za minutę.",
-          ),
-        );
+        setProblem([
+          "Too many requests. Try again in a minute.",
+          "Zbyt wiele prób. Spróbuj ponownie za minutę.",
+        ]);
       else
-        setError(
-          t(
-            "Could not load the statistics. Try again.",
-            "Nie udało się wczytać statystyk. Spróbuj ponownie.",
-          ),
-        );
+        setProblem([
+          "Could not load the statistics. Try again.",
+          "Nie udało się wczytać statystyk. Spróbuj ponownie.",
+        ]);
     } finally {
       if (active.current === controller) {
         pending.current = false;
@@ -197,9 +198,9 @@ function Dashboard({
     // History changes to local sorting and pagination need no new report.
     await load(readLocation(new URL(window.location.href)), true, signal);
   }
-  const latest = useRef({ run, restore });
+  const latest = useRef({ run, restore, here });
   useEffect(() => {
-    latest.current = { run, restore };
+    latest.current = { run, restore, here };
   });
   useEffect(() => {
     let mounted = true;
@@ -207,7 +208,7 @@ function Dashboard({
       if (mounted) void latest.current.run(latest.current.restore);
     });
     function onPop() {
-      void latest.current.run(latest.current.restore, true);
+      if (latest.current.here()) void latest.current.run(latest.current.restore, true);
     }
     window.addEventListener("popstate", onPop);
     return () => {
@@ -220,7 +221,7 @@ function Dashboard({
   }, []);
 
   const title = t("Analytics", "Statystyki");
-  useWorkspaceTitle(login ? t("Sign in", "Zaloguj się") : data ? title : null, brand);
+  useWorkspaceTitle(login ? t("Sign in", "Zaloguj się") : data || switching ? title : null, brand);
   if (login)
     return (
       <SignIn
@@ -251,7 +252,7 @@ function Dashboard({
         }
       />
     );
-  if (!data)
+  if (!data && (error || !switching))
     return (
       <WorkspaceStatus
         brand={brand}
@@ -263,6 +264,38 @@ function Dashboard({
         onRetry={() => void run(restore)}
       />
     );
+  const sidebar = (
+    <>
+      <WorkspaceBrand brand={brand} />
+      {navigation}
+      <AnalyticsLink current {...(basePath && { basePath })} />
+    </>
+  );
+  const account = (
+    <AccountMenu
+      cmsSession={mode === "cms"}
+      changeInterfaceLanguage={changeInterfaceLanguage}
+      busy={busy}
+      onSignOut={() =>
+        void run(async () => {
+          await signOut(mode);
+          navigate(initial, true);
+          notifySignOut(mode);
+          setData(undefined);
+          setLogin(true);
+        })
+      }
+    />
+  );
+  if (!data || veiled)
+    return (
+      <WorkspaceRoot loading={!data} sidebar={sidebar}>
+        <WorkspacePane ref={pane} tabIndex={-1} aria-busy aria-label={title}>
+          <WorkspaceHeader>{account}</WorkspaceHeader>
+          <WorkspaceSkeleton />
+        </WorkspacePane>
+      </WorkspaceRoot>
+    );
   const change = (next: View) => void run((signal) => load(next, false, signal));
   const previous = data.comparison?.status === "available" ? data.comparison : undefined;
   const inProgress = data.range.to === data.today;
@@ -272,37 +305,14 @@ function Dashboard({
   const budget = formatBytes(data.storage.budgetBytes, lang);
   const allocated = formatBytes(data.storage.allocatedBytes, lang);
   return (
-    <WorkspaceRoot
-      sidebar={
-        <>
-          <WorkspaceBrand brand={brand} />
-          {navigation}
-          <AnalyticsLink current {...(basePath && { basePath })} />
-        </>
-      }
-    >
+    <WorkspaceRoot sidebar={sidebar}>
       <WorkspacePane ref={pane} tabIndex={-1} aria-busy={busy} aria-label={title}>
-        <WorkspaceHeader>
-          <AccountMenu
-            cmsSession={mode === "cms"}
-            changeInterfaceLanguage={changeInterfaceLanguage}
-            busy={busy}
-            onSignOut={() =>
-              void run(async () => {
-                await signOut(mode);
-                navigate(initial, true);
-                notifySignOut(mode);
-                setData(undefined);
-                setLogin(true);
-              })
-            }
-          />
-        </WorkspaceHeader>
+        <WorkspaceHeader>{account}</WorkspaceHeader>
         {error && (
           <WorkspaceError
             message={error}
             dismiss={t("Dismiss", "Zamknij")}
-            onDismiss={() => setError("")}
+            onDismiss={() => setProblem(undefined)}
           />
         )}
         <WorkspaceContent>
@@ -316,28 +326,36 @@ function Dashboard({
                 </Badge>
                 <Badge variant="secondary" className="h-auto min-h-6 gap-1.5">
                   <GlobeIcon data-icon="inline-start" aria-hidden="true" />
-                  {data.timeZone}
+                  {timeZoneName(data.timeZone, lang)}
                 </Badge>
+                {inProgress && (
+                  <Badge variant="secondary" className="h-auto min-h-6 overflow-visible py-0 pr-0">
+                    {t("Today in progress", "Dziś w toku")}
+                    <InfoPopover label={t("About today's numbers", "O dzisiejszych liczbach")}>
+                      <p>
+                        {t(
+                          "Today is not over yet, so its numbers will change.",
+                          "Dzisiejszy dzień jeszcze trwa, więc jego liczby się zmienią.",
+                        )}
+                      </p>
+                      {throughYesterday && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="self-start"
+                          disabled={busy}
+                          onClick={() => {
+                            pane.current?.focus({ preventScroll: true });
+                            change(throughYesterday);
+                          }}
+                        >
+                          {t("Show up to yesterday", "Pokaż do wczoraj")}
+                        </Button>
+                      )}
+                    </InfoPopover>
+                  </Badge>
+                )}
               </div>
-              {inProgress && (
-                <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                  {t("Today is still in progress", "Dzisiejsze dane są częściowe")}
-                  {throughYesterday && (
-                    <Button
-                      variant="link"
-                      size="sm"
-                      className="h-auto px-0 text-xs max-md:min-h-11"
-                      disabled={busy}
-                      onClick={() => {
-                        pane.current?.focus({ preventScroll: true });
-                        change(throughYesterday);
-                      }}
-                    >
-                      {t("End range yesterday", "Pokaż zakres do wczoraj")}
-                    </Button>
-                  )}
-                </div>
-              )}
               {data.range.clamped && (
                 <p className="text-sm text-muted-foreground">
                   {t(
@@ -364,8 +382,8 @@ function Dashboard({
               </AlertTitle>
               <AlertDescription>
                 {t(
-                  "ANALYTICS_ENABLED is false, so new visits are not counted.",
-                  "ANALYTICS_ENABLED ma wartość false, więc nowe wizyty nie są liczone.",
+                  "New visits are not counted. Ask your site developer to turn statistics on again.",
+                  "Nowe wizyty nie są liczone. Aby włączyć statystyki, skontaktuj się z twórcą witryny.",
                 )}
               </AlertDescription>
             </Alert>
@@ -380,13 +398,13 @@ function Dashboard({
               <DatabaseIcon aria-hidden="true" />
               <AlertTitle>
                 {data.storage.state === "full"
-                  ? t("Storage budget reached", "Osiągnięto limit miejsca")
+                  ? t("Storage is full", "Brak miejsca na dane")
                   : t("Storage is almost full", "Kończy się miejsce na dane")}
               </AlertTitle>
               <AlertDescription>
                 {t(
-                  `Statistics use about ${used} of ${budget}. ${data.storage.state === "full" ? "New visits are paused until you prune old history or raise the budget." : "Prune old history or raise the budget before collection pauses."}`,
-                  `Statystyki zajmują około ${used} z ${budget}. ${data.storage.state === "full" ? "Nowe wizyty są wstrzymane, dopóki nie usuniesz starej historii lub nie zwiększysz limitu." : "Usuń starą historię lub zwiększ limit, zanim zbieranie zostanie wstrzymane."}`,
+                  `Statistics use about ${used} of ${budget}. ${data.storage.state === "full" ? "New visits are not being counted. Ask your site developer to free up space." : "Ask your site developer to free up space before counting stops."}`,
+                  `Statystyki zajmują około ${used} z ${budget}. ${data.storage.state === "full" ? "Nowe wizyty nie są liczone. Poproś twórcę witryny o zwolnienie miejsca." : "Poproś twórcę witryny o zwolnienie miejsca, zanim liczenie się zatrzyma."}`,
                 )}
               </AlertDescription>
             </Alert>
@@ -402,8 +420,8 @@ function Dashboard({
           {data.comparison?.status === "insufficient_history" && (
             <p className="text-sm text-muted-foreground">
               {t(
-                "Not enough recorded history to compare with the previous period.",
-                "Za mało danych historycznych do porównania z poprzednim okresem.",
+                "Comparison unavailable. There is not enough earlier data.",
+                "Porównanie niedostępne. Brakuje wcześniejszych danych.",
               )}
             </p>
           )}
@@ -428,7 +446,7 @@ function Dashboard({
             <PathsTable
               pageLabels={pageLabels}
               editPageHref={editPageHref}
-              onExport={() => void run((signal) => downloadReport(view, signal, data))}
+              onExport={() => void run((signal) => downloadReport(view, signal, data, lang))}
               data={data}
               view={view}
               busy={busy}
@@ -449,7 +467,7 @@ function Dashboard({
                 render={
                   <Badge
                     variant="secondary"
-                    className="h-auto min-h-6 max-w-full cursor-pointer gap-1.5 whitespace-normal"
+                    className="h-auto min-h-6 max-w-full cursor-pointer gap-1.5 whitespace-normal pointer-coarse:min-h-11"
                     render={<button type="button" />}
                   />
                 }
@@ -464,8 +482,8 @@ function Dashboard({
                 </PopoverTitle>
                 <PopoverDescription>
                   {t(
-                    "This includes space PostgreSQL can reuse after old statistics are deleted.",
-                    "Ta wartość obejmuje miejsce, które PostgreSQL może ponownie wykorzystać po usunięciu starych statystyk.",
+                    "This includes space the database can reuse once old statistics are deleted.",
+                    "Ta wartość obejmuje miejsce, które baza danych wykorzysta ponownie po usunięciu starych statystyk.",
                   )}
                 </PopoverDescription>
               </PopoverContent>
@@ -481,7 +499,7 @@ function GapAlert({ gaps, period }: { gaps: Report["gaps"]; period: "current" | 
   const t = useCopy();
   const { lang } = useAdminUI();
   const labels = {
-    storage: t("Storage budget reached", "Osiągnięto limit miejsca"),
+    storage: t("Storage is full", "Brak miejsca na dane"),
     unavailable: t("Database unavailable or slow", "Baza danych niedostępna lub zbyt wolna"),
     overloaded: t("Some visits skipped during peak load", "Pominięto część wizyt w szczycie ruchu"),
   };

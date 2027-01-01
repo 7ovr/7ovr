@@ -5,6 +5,16 @@ export const polish = {
     "Wybierz wyróżnione pole, aby je edytować. Aby anulować, naciśnij Escape w podglądzie.",
   "This page is not available in the CMS.": "Ta strona nie jest dostępna w CMS.",
   "Where used": "Gdzie użyto",
+  "The image and its resized copies are removed for good. Fields with unsaved edits that use it will need another image.":
+    "Obraz i jego pomniejszone kopie zostaną trwale usunięte. Pola z niezapisanymi zmianami, które go używają, będą wymagały innego obrazu.",
+  "A draft, live content or Trash still uses this image. Remove it there first.":
+    "Tego obrazu używa szkic, opublikowana treść lub element w Koszu. Najpierw usuń go stamtąd.",
+  "An earlier version in History uses this image, so it has to stay.":
+    "Tego obrazu używa wcześniejsza wersja w Historii, dlatego musi pozostać.",
+  "This image is being used right now. Try again in a moment.":
+    "Ten obraz jest teraz używany. Spróbuj ponownie za chwilę.",
+  "This image is kept in older storage. Ask your site developer to remove it.":
+    "Ten obraz znajduje się w starszym magazynie. Poproś twórcę witryny o jego usunięcie.",
   "No saved uses found.": "Brak zapisanych odwołań.",
   "Showing the first 50 uses.": "Wyświetlono pierwsze 50 użyć.",
   "All images": "Wszystkie obrazy",
@@ -23,13 +33,16 @@ export const polish = {
   "Compare translations": "Porównaj tłumaczenia",
   "Source language": "Język źródłowy",
   "Translation unavailable.": "Tłumaczenie niedostępne.",
-  "Source fields filled: {{filled}} of {{total}}": "Wypełnione pola: {{filled}} z {{total}}",
+  "Filled in this translation: {{filled}} of {{total}}":
+    "Wypełnione w tym tłumaczeniu: {{filled}} z {{total}}",
   "The source differs from when this translation went live.":
     "Treść źródłowa różni się od wersji z chwili publikacji tego tłumaczenia.",
   "Copy to empty fields": "Skopiuj do pustych pól",
   "Copy {{field}}": "Kopiuj: {{field}}",
   "Copy field": "Kopiuj pole",
   "Replace the current value of {{field}}?": "Zastąpić bieżącą wartość pola „{{field}}”?",
+  "The copied text is not saved until you save the draft.":
+    "Skopiowany tekst nie zostanie zapisany, dopóki nie zapiszesz szkicu.",
   "Copied to draft. Review before saving.": "Skopiowano do szkicu. Sprawdź przed zapisaniem.",
   "Find field": "Znajdź pole",
   "No matching fields": "Brak pasujących pól",
@@ -55,9 +68,9 @@ export const polish = {
   "Unpublished shared edits will stay in the draft.":
     "Nieopublikowane zmiany w polach wspólnych pozostaną w szkicu.",
   "Changes since publication": "Zmiany od ostatniej publikacji",
-  "Not currently live": "Obecnie nieopublikowane",
-  "Start the path with / and use valid segments without spaces.":
-    "Zacznij ścieżkę od / i użyj poprawnych segmentów bez spacji.",
+  "Going live now": "Zostaną opublikowane",
+  "Start with / and leave out spaces, ? and #. Example: /my-page":
+    "Zacznij od / i nie używaj spacji ani znaków ? i #. Przykład: /moja-strona",
   "No field changes.": "Brak zmian w polach.",
   "Publish the required shared fields first.": "Najpierw opublikuj wymagane pola wspólne.",
   "These internal links are unavailable in the listed languages.":
@@ -134,15 +147,20 @@ export const polish = {
   "Uploaded images will appear here.": "Tutaj pojawią się przesłane obrazy.",
   "Deleted posts will appear here.": "Tutaj pojawią się usunięte wpisy.",
   "Image {{id}}": "Obraz {{id}}",
-  "Could not load library": "Nie udało się wykonać operacji",
+  "Could not load library": "Nie udało się wczytać biblioteki",
+  "Could not open Trash": "Nie udało się wczytać lub przywrócić z kosza",
   "Select an image to use in this field.": "Wybierz obraz do tego pola.",
   "Restore a post to drafts in every language. Publish it when ready.":
-    "Przywróć wersje robocze wpisu we wszystkich językach. Możesz je później opublikować.",
+    "Przywróć szkice wpisu we wszystkich językach. Możesz je później opublikować.",
   "This moves every translation to Trash and takes the post offline. You can restore its drafts and history.":
-    "Wszystkie tłumaczenia trafią do kosza i znikną z witryny. Możesz przywrócić wersje robocze wraz z historią.",
-  "Post moved to Trash. The site cache could not be refreshed.":
-    "Przeniesiono wpis do kosza. Nie udało się odświeżyć pamięci podręcznej witryny.",
+    "Wszystkie tłumaczenia trafią do kosza i znikną z witryny. Możesz przywrócić szkice wraz z historią.",
   "Insert table": "Wstaw tabelę",
+  Table: "Tabela",
+  "Add row": "Dodaj wiersz",
+  "Remove row": "Usuń wiersz",
+  "Add column": "Dodaj kolumnę",
+  "Remove column": "Usuń kolumnę",
+  "Remove table": "Usuń tabelę",
   Blockquote: "Cytat",
   "Fit to width": "Dopasuj do szerokości",
   "Choose an option": "Wybierz opcję",
@@ -156,11 +174,16 @@ export const polish = {
   Italic: "Kursywa",
   "Bulleted list": "Lista punktowana",
   "Insert link": "Wstaw link",
+  "Remove link": "Usuń link",
   "After publishing, open this page at": "Po publikacji znajdziesz stronę pod adresem",
   "Enter a path to see the public address.": "Wpisz ścieżkę, aby zobaczyć publiczny adres.",
-  "Unpublish {{title}}?": "Wycofać publikację „{{title}}”?",
-  "Translation unpublished. The site cache could not be refreshed.":
-    "Wycofano publikację tłumaczenia. Nie udało się odświeżyć pamięci podręcznej witryny.",
+  "Unpublish “{{title}}”?": "Wycofać publikację „{{title}}”?",
+  "Moved to Trash: {{title}}": "Przeniesiono do kosza: {{title}}",
+  "Search is incomplete": "Wyszukiwanie niepełne",
+  "Searching…": "Szukanie…",
+  "Some values could not be loaded, so matching items may be missing.":
+    "Nie udało się wczytać części wartości, więc wyniki mogą być niepełne.",
+  "Some values could not be loaded.": "Nie udało się wczytać części wartości.",
   "Move up": "Przesuń w górę",
   "Move down": "Przesuń w dół",
   "Check the number of items.": "Sprawdź liczbę elementów.",
@@ -168,45 +191,27 @@ export const polish = {
   Publication: "Publikacja",
   "Unpublished changes": "Nieopublikowane zmiany",
   "{{live}} of {{total}} live": "Opublikowano {{live}} z {{total}}",
-  "Loading the {{language}} draft, fields, and publication details.":
-    "Wczytywanie wersji roboczej ({{language}}), pól i szczegółów publikacji.",
   Languages: "Języki",
   Home: "Strona główna",
-  "Account settings": "Ustawienia konta",
   "Could not load this view": "Nie udało się wczytać widoku",
   "Could not load this draft": "Nie udało się wczytać szkicu",
-  Theme: "Motyw",
-  System: "Systemowy",
-  Light: "Jasny",
-  Dark: "Ciemny",
-  "Retrieving the saved fields and publication details for this document.":
-    "Wczytujemy zapisane pola i szczegóły publikacji dokumentu.",
   "Opening your latest saved draft.": "Otwieramy ostatnio zapisany szkic.",
   "Untitled page": "Strona bez tytułu",
   "Sign in": "Zaloguj się",
-  "Enter the editor password for this site.": "Wpisz hasło redaktora tej witryny.",
-  Password: "Hasło",
-  "Password is required.": "Hasło jest wymagane.",
-  "Sign-in needs your attention": "Nie udało się zalogować",
-  "Loading document": "Wczytywanie dokumentu",
-  "Could not load your workspace": "Nie udało się wczytać panelu",
+  "Loading document": "Wczytywanie treści",
   Retry: "Spróbuj ponownie",
-  "Loading workspace": "Wczytywanie panelu",
   "Preparing your workspace and loading the pages and posts you can edit.":
     "Przygotowujemy panel i wczytujemy strony oraz wpisy dostępne do edycji.",
   Collections: "Kolekcje",
-  "Sign out": "Wyloguj się",
   Breadcrumb: "Ścieżka nawigacji",
-  "Could not complete this action": "Nie udało się wykonać operacji",
   Dismiss: "Zamknij",
-  "Create New": "Utwórz",
-  "Content model": "Model treści",
-  "Search documents": "Szukaj dokumentów",
+  "Search documents": "Szukaj na liście",
   Title: "Tytuł",
   Model: "Model",
-  "No matching documents": "Brak pasujących dokumentów",
+  Type: "Rodzaj",
+  "No matching documents": "Brak wyników",
   "Try a different search term.": "Zmień szukaną frazę.",
-  "Create the first one to start editing.": "Utwórz pierwszy dokument, aby rozpocząć edycję.",
+  "Create the first one to start editing.": "Utwórz pierwszą pozycję, aby rozpocząć edycję.",
   "Clear search": "Wyczyść wyszukiwanie",
   Language: "Język treści",
   Pages: "Strony",
@@ -218,16 +223,27 @@ export const polish = {
   "Post type": "Typ wpisu",
   "No posts yet": "Brak wpisów",
   "Search...": "Szukaj...",
-  Pagination: "Stronicowanie",
-  "Rows per page": "Wierszy na stronę",
   Previous: "Poprzednia",
   Next: "Następna",
-  "Page {{page}} of {{total}}": "Strona {{page}} z {{total}}",
-  Required: "Wymagane",
   "Image unavailable": "Obraz niedostępny",
   "The image could not be loaded.": "Nie udało się wczytać obrazu.",
-  "You can upload `PNG`, `WebP`, or `JPEG` images.":
-    "Możesz przesyłać obrazy w formatach `PNG`, `WebP` i `JPEG`.",
+  "You can upload `PNG`, `WebP`, or `JPEG` images. Photos over 3 MB are made smaller.":
+    "Możesz przesyłać obrazy `PNG`, `WebP` i `JPEG`. Zdjęcia powyżej 3 MB zostaną zmniejszone.",
+  "This number is too low.": "Ta liczba jest za mała.",
+  "Minimum: {{limit}}": "Minimum: {{limit}}",
+  "Enter a number, such as 12.50.": "Wpisz liczbę, na przykład 12,50.",
+  "This address is taken or reserved by the site. Choose a different one.":
+    "Ten adres jest zajęty lub zarezerwowany przez witrynę. Wybierz inny.",
+  "This image is over 3 MB. Save a smaller copy and upload that.":
+    "Obraz ma ponad 3 MB. Zapisz mniejszą kopię i prześlij ją.",
+  "This image is over 16 megapixels. Save a smaller copy and upload that.":
+    "Obraz ma ponad 16 megapikseli. Zapisz mniejszą kopię i prześlij ją.",
+  "This image can’t be opened. It may be damaged. Upload another PNG, WebP, or JPEG image.":
+    "Nie można otworzyć tego obrazu. Plik może być uszkodzony. Prześlij inny obraz PNG, WebP lub JPEG.",
+  "This file can’t be used. Upload a still PNG, WebP, or JPEG image.":
+    "Nie można użyć tego pliku. Prześlij nieruchomy obraz PNG, WebP lub JPEG.",
+  "Image storage is unavailable. Ask your site developer to check it.":
+    "Magazyn obrazów jest niedostępny. Poproś twórcę witryny o sprawdzenie.",
   "Alt text": "Tekst alternatywny",
   "Describe the image": "Opisz obraz",
   "Decorative image": "Obraz dekoracyjny",
@@ -243,8 +259,9 @@ export const polish = {
   "Required to publish.": "Pole wymagane do publikacji.",
   "Add alt text or mark the image as decorative.":
     "Dodaj tekst alternatywny lub oznacz obraz jako dekoracyjny.",
-  "Add a path to publish.": "Podaj ścieżkę do publikacji.",
-  "This model is missing from the site configuration.": "Brak tego modelu w konfiguracji witryny.",
+  "Add a path to publish.": "Aby opublikować, podaj ścieżkę.",
+  "This model is missing from the site configuration.":
+    "Witryna nie obsługuje już tego rodzaju treści. Skontaktuj się z twórcą witryny.",
   "Not started": "Nierozpoczęte",
   Draft: "Szkic",
   "Published + draft": "Opublikowano + szkic",
@@ -265,7 +282,7 @@ export const polish = {
   "Saved version": "Zapisana wersja",
   "All changes saved": "Zapisano wszystkie zmiany",
   "Not saved yet": "Jeszcze nie zapisano",
-  "Document views": "Widoki dokumentu",
+  "Document views": "Widoki treści",
   Content: "Treść",
   Preview: "Podgląd",
   History: "Historia",
@@ -277,14 +294,13 @@ export const polish = {
     "Sprawdź najnowszy szkic i zastosuj swoje zmiany ponownie lub je odrzuć.",
   "Keep my changes": "Zachowaj moje zmiany",
   "Reload draft": "Wczytaj szkic ponownie",
-  "Both editors changed this value.": "Oboje redaktorzy zmienili tę wartość.",
+  "Both editors changed this value.": "Ta wartość została zmieniona w obu wersjach.",
   "Keep mine": "Zachowaj moją wartość",
   "Use latest": "Użyj najnowszej wartości",
   "Publication updated. Site refresh pending.":
     "Zaktualizowano publikację. Witryna czeka na odświeżenie.",
   "The public site may still show its previous version.":
     "Witryna może nadal wyświetlać poprzednią wersję.",
-  "Site refreshed": "Odświeżono witrynę",
   "No translated content fields": "Brak pól do tłumaczenia",
   "Shared fields": "Pola wspólne",
   "All languages": "Wszystkie języki",
@@ -292,7 +308,6 @@ export const polish = {
     "Jedna wartość dla wszystkich języków. Publikacja aktualizuje wszystkie opublikowane tłumaczenia.",
   "Publish shared fields": "Opublikuj wspólne pola",
   "Publication details": "Szczegóły publikacji",
-  Revision: "Rewizja",
   Path: "Ścieżka",
   "Publication history": "Historia publikacji",
   Version: "Wersja",
@@ -305,21 +320,12 @@ export const polish = {
   "Edit post": "Edytuj wpis",
   "Untitled post": "Wpis bez tytułu",
   Delete: "Usuń",
-  "Delete {{title}}?": "Usunąć {{title}}?",
-  "This permanently deletes the page in every language, including drafts, published versions, and redirects.":
-    "Strona zostanie trwale usunięta we wszystkich językach wraz ze szkicami, opublikowanymi wersjami i przekierowaniami.",
-  "Page deleted. The site cache could not be refreshed.":
-    "Strona została usunięta. Nie udało się odświeżyć pamięci podręcznej witryny.",
-  "This permanently deletes the post in every language, including drafts, published versions, and redirects.":
-    "Wpis zostanie trwale usunięty we wszystkich językach wraz ze szkicami, opublikowanymi wersjami i przekierowaniami.",
-  "Post deleted. The site cache could not be refreshed.":
-    "Wpis został usunięty. Nie udało się odświeżyć pamięci podręcznej witryny.",
+  "Delete {{title}}": "Usuń: {{title}}",
+  "Delete “{{title}}”?": "Usunąć „{{title}}”?",
   Apply: "Zastosuj",
   "Set the path for the {{language}} draft.":
     "Ustaw ścieżkę szkicu dla wybranej wersji językowej ({{language}}).",
   "Are you sure you want to publish “{{title}}”?": "Czy na pewno chcesz opublikować „{{title}}”?",
-  "The shared fields will go live across all published translations.":
-    "Pola wspólne zostaną opublikowane we wszystkich dostępnych tłumaczeniach.",
   "The {{language}} draft will go live on your site.":
     "Szkic zostanie opublikowany na stronie w wybranej wersji językowej ({{language}}).",
   "After restore": "Po przywróceniu",
@@ -334,15 +340,11 @@ export const polish = {
   "Each time you publish, the version appears here.": "Tu zobaczysz każdą opublikowaną wersję.",
   "All fields here are shared across languages.":
     "Wszystkie pola są tu wspólne dla wszystkich języków.",
-  "Each publication of this translation appears here.":
-    "Tutaj pojawią się kolejne publikacje tego tłumaczenia.",
   "Shared field sections": "Sekcje pól wspólnych",
   "Content sections": "Sekcje treści",
   "Shared section": "Sekcja wspólna",
   Section: "Sekcja",
-  Desktop: "Komputer",
   Mobile: "Telefon",
-  "Draft preview": "Podgląd szkicu",
   "The preview shows your last saved draft.": "Podgląd pokazuje ostatni zapisany szkic.",
   "Save your changes to see them here.": "Zapisz zmiany, aby zobaczyć je w podglądzie.",
   "Save and refresh": "Zapisz i odśwież",
@@ -355,9 +357,6 @@ export const polish = {
   "Loading preview…": "Wczytywanie podglądu…",
   "Not set": "Nie ustawiono",
   "Save a draft to preview it.": "Zapisz szkic, aby zobaczyć podgląd.",
-  Short: "Krótki tekst",
-  "Good length": "Odpowiednia długość",
-  "May be cut off": "Tekst może zostać skrócony",
   "SEO title length": "Długość tytułu SEO",
   "SEO description length": "Długość opisu SEO",
   "SEO title": "Tytuł SEO",
@@ -366,10 +365,6 @@ export const polish = {
   "SEO description": "Opis SEO",
   "SEO image": "Obraz SEO",
   "SEO Image": "Obraz SEO",
-  "Uses the page title in search results": "W wynikach wyszukiwania pojawi się tytuł strony",
-  "Add a title": "Dodaj tytuł",
-  "Add a description": "Dodaj opis",
-  "Has a URL": "Ustawiono adres URL",
   "Set a URL to publish": "Ustaw adres URL przed publikacją",
   "Search appearance": "Wygląd w wyszukiwarce",
   "Search result preview": "Podgląd wyniku wyszukiwania",
@@ -382,8 +377,7 @@ export const polish = {
   "Using the page title. {{details}}": "Używany jest tytuł strony. {{details}}",
   "Page URL": "Adres strony",
   Checklist: "Lista kontrolna",
-  "Edit URL": "Edytuj adres URL",
-  "SEO checklist": "Lista kontrolna SEO",
+  "Edit URL": "Zmień ścieżkę",
   "Incorrect password.": "Nieprawidłowe hasło.",
   "Sign in to continue.": "Zaloguj się, aby kontynuować.",
   "Run npx cms-credentials and set CMS_ADMIN_PASSWORD_HASH and BETTER_AUTH_SECRET.":
@@ -393,14 +387,13 @@ export const polish = {
   "The CMS is temporarily unavailable. Try again in a moment.":
     "Panel jest chwilowo niedostępny. Spróbuj ponownie za chwilę.",
   "Too many requests. Wait a moment before trying again.":
-    "Zbyt wiele żądań. Spróbuj ponownie za chwilę.",
+    "Zbyt wiele prób. Spróbuj ponownie za chwilę.",
   "You do not have permission to complete this action.":
     "Nie masz uprawnień do wykonania tej operacji.",
   "The CMS is unreachable. Check your connection and try again.":
     "Nie można połączyć się z panelem. Sprawdź połączenie i spróbuj ponownie.",
   "The CMS could not complete this action. Check your input and try again.":
     "Nie udało się wykonać operacji. Sprawdź dane i spróbuj ponownie.",
-  "Publish in {{language}}": "Opublikuj ({{language}})",
   "Published in {{language}}": "Opublikowano ({{language}})",
   "Unpublished in {{language}}": "Wycofano publikację ({{language}})",
   "Unpublish {{language}}": "Wycofaj publikację ({{language}})",
@@ -413,27 +406,39 @@ export const polish = {
   "Page preview is not connected": "Podgląd strony nie jest podłączony",
   "Your saved content is listed below. To see the page itself, ask your site developer to connect the preview.":
     "Poniżej znajdziesz zapisaną treść. Aby zobaczyć wygląd strony, poproś twórcę witryny o podłączenie podglądu.",
-  "The saved {{language}} draft rendered by your site, before it goes live.":
-    "Zapisany szkic ({{language}}) w układzie witryny przed publikacją.",
-  "The saved {{language}} draft combined with the shared fields.":
-    "Zapisany szkic ({{language}}) z polami wspólnymi.",
   "Save the {{language}} draft to see the page as visitors will.":
     "Zapisz szkic ({{language}}), aby zobaczyć stronę oczami odwiedzających.",
   "Search settings for the {{language}} page.":
     "Ustawienia wyszukiwania dla wersji językowej: {{language}}.",
   "Leave blank to use the page title as the SEO title.":
     "Pozostaw puste, aby użyć tytułu strony jako tytułu SEO.",
+  "Summarize the page in up to `{{max}}` characters.":
+    "Opisz stronę w maksymalnie `{{max}}` znakach.",
+  "{{count}} characters / Suggested up to {{max}}":
+    "Liczba znaków: {{count}} / Zalecane: do {{max}}",
   "Summarize the page in `{{min}}–{{max}}` characters.":
     "Opisz stronę w `{{min}}–{{max}}` znakach.",
-  "Interface language": "Język panelu",
   Loading: "Wczytywanie",
   "Needs attention": "Wymaga uwagi",
-  "Select a version to compare with the {{scope}} draft. Restore it to the draft, then publish when ready.":
-    "Wybierz wersję do porównania ze szkicem ({{scope}}). Możesz ją przywrócić do szkicu, a następnie opublikować.",
   "Retry {{scope}} refresh": "Ponów odświeżanie ({{scope}})",
   "Resolve {{scope}} {{field}}": "Rozwiąż konflikt: {{scope}}, {{field}}",
-  "{{subject}} has a good length": "Odpowiednia długość: {{subject}}",
-  "{{subject}} is shorter than suggested": "Tekst krótszy niż zalecany: {{subject}}",
-  "{{subject}} may be cut off": "Tekst może zostać skrócony: {{subject}}",
-  "This URL is already published.": "Ten adres URL jest już opublikowany.",
+  "Another published page already uses this address. Choose a different one.":
+    "Inna opublikowana treść ma już ten adres. Wybierz inny.",
+  "Calculated from {{fields}}.": "Obliczane z pól: {{fields}}.",
+  "Create {{item}}": "Utwórz: {{item}}",
+  "Edit {{item}}": "Edytuj: {{item}}",
+  Order: "Kolejność",
+  "{{item}} is now {{position}} of {{total}}.": "{{item}}: pozycja {{position}} z {{total}}.",
+  "Another editor changed the order. Try again.":
+    "Inny redaktor zmienił kolejność. Spróbuj ponownie.",
+  "Restore an item to drafts in every language. Publish it when ready.":
+    "Przywróć szkice pozycji we wszystkich językach. Możesz je później opublikować.",
+  "Clear search, filters and sorting to reorder.":
+    "Wyczyść wyszukiwanie, filtry i sortowanie, aby zmienić kolejność.",
+  "Nothing here yet": "Jeszcze nic tu nie ma",
+  "Loading deleted items.": "Wczytywanie usuniętych pozycji.",
+  "Deleted items will appear here.": "Tutaj pojawią się usunięte pozycje.",
+  "This moves every translation to Trash and takes the item offline. You can restore its drafts and history.":
+    "Wszystkie tłumaczenia trafią do kosza, a pozycja zniknie z witryny. Szkice i historię można przywrócić.",
+  Item: "Pozycja",
 } as const;

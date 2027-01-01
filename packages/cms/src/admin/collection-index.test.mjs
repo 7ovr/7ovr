@@ -5,6 +5,7 @@ import {
   indexCollections,
   publicationSummary,
   matchesTranslation,
+  readUnsaved,
   recordSavedDraft,
 } from "../../dist/admin/collection-index.js";
 
@@ -19,18 +20,50 @@ test("summarizes started translations and accounts for unpublished shared edits"
   assert.equal(publicationSummary(scopes, ["en", "pl"]).label, "Unpublished changes");
 });
 
+test("an address opens a new post or item only for a configured model", () => {
+  const fields = { title: { type: "text" } };
+  const site = {
+    pages: { home: fields },
+    posts: { article: fields },
+    collections: { products: { fields } },
+  };
+  const read = (query, section) =>
+    readUnsaved(new URL("https://studio.example/admin?" + query), site, section);
+  assert.deepEqual(read("entry=a&create=article", "posts"), {
+    id: "a",
+    kind: "posts",
+    model: "article",
+    scope: null,
+    title: null,
+    path: null,
+    revision: null,
+    liveRevision: null,
+    publicPath: null,
+  });
+  assert.equal(read("entry=a&create=products", "products").kind, "collections");
+  for (const [query, section] of [
+    ["entry=a", "posts"],
+    ["create=article", "posts"],
+    ["entry=a&create=missing", "posts"],
+    ["entry=a&create=home", "pages"],
+    ["entry=a&create=products", "other"],
+    ["entry=a&create=article", null],
+  ])
+    assert.equal(read(query, section), null);
+});
+
 test("groups translations by collection and document and keeps the first available title", () => {
   const shared = { kind: "pages", id: "home", scope: "", title: null };
   const english = { ...shared, scope: "en", title: "Home" };
   const polish = { ...english, scope: "pl", title: "Start" };
   const empty = { kind: "posts", id: "first", scope: null, title: null };
   const collections = indexCollections([shared, english, polish, empty]);
-  assert.equal(collections.pages.size, 1);
-  const home = collections.pages.get("home");
+  assert.equal(collections.get("pages").size, 1);
+  const home = collections.get("pages").get("home");
   assert.equal(home.fallbackTitle, "Home");
   assert.equal(home.scopes.get("pl"), polish);
   assert.equal(home.scopes.get(""), shared);
-  assert.equal(collections.posts.get("first").scopes.size, 0);
+  assert.equal(collections.get("posts").get("first").scopes.size, 0);
 });
 
 test("configured languages stay optional and each translation follows its own publication", () => {
@@ -139,4 +172,20 @@ test("a save across a revision gap reflects a publish or unpublish missed by the
   assert.equal(state(offline[0]), "Draft");
   assert.equal(offline[0].publicPath, null);
   assert.equal(offline[0].liveRevision, null);
+});
+
+test("collection items form one section per collection and take their title from the row label", () => {
+  const gear = { kind: "collections", model: "products", id: "gear", scope: "", title: null };
+  const question = { kind: "collections", model: "faq", id: "q1", scope: null, title: null };
+  const collections = indexCollections([question, gear, { ...gear, scope: "pl", title: "Koło" }]);
+  assert.deepEqual([...collections.keys()], ["pages", "posts", "faq", "products"]);
+  assert.equal(collections.get("products").get("gear").fallbackTitle, "Koło");
+  const saved = recordSavedDraft(
+    [gear],
+    "gear",
+    "en",
+    { revision: 1, path: null, content: { name: "Gear", title: "Ignored" } },
+    "name",
+  );
+  assert.equal(saved.find((row) => row.scope === "en").title, "Gear");
 });

@@ -7,9 +7,10 @@ import {
 } from "@7ovr/core/security";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { RevisionConflict, type openStore } from "@/postgres/index";
-import type { Fields, SiteConfig } from "@/schema";
+import { OrderConflict, RevisionConflict, type openStore } from "@/postgres/index";
+import { collectionRowLabel, type Fields, type SiteConfig } from "@/schema";
 import type { Scope, Snapshot } from "@/postgres/index";
+import { ImageInUse } from "@/editor/media";
 import { EditorAccessError, type EditorOptions } from "@/editor/options";
 
 const scope = z.object({ entryId: z.uuid(), locale: z.string().min(1).nullable() });
@@ -21,17 +22,27 @@ const operation = z.discriminatedUnion("operation", [
     query: z.string().max(255),
     offset: z.int().min(0).max(2147483647),
   }),
+  z.object({ operation: z.literal("deleteImage"), id: z.uuid() }),
   z.object({ operation: z.literal("deletePage"), entryId: z.uuid() }),
   z.object({ operation: z.literal("deletePost"), entryId: z.uuid() }),
   z.object({ operation: z.literal("recoverPost"), entryId: z.uuid() }),
+  z.object({ operation: z.literal("deleteItem"), entryId: z.uuid() }),
+  z.object({ operation: z.literal("recoverItem"), entryId: z.uuid() }),
+  z.object({
+    operation: z.literal("reorder"),
+    collection: z.string().min(1),
+    ids: z.array(z.uuid()).min(1).max(10000),
+    expected: z.array(z.uuid()).max(10000),
+  }),
   z.object({
     operation: z.literal("create"),
-    kind: z.enum(["pages", "posts"]),
+    kind: z.enum(["pages", "posts", "collections"]),
     model: z.string(),
   }),
   z.object({
     operation: z.literal("save"),
     includePublication: z.boolean().optional(),
+    create: z.object({ kind: z.enum(["posts", "collections"]), model: z.string() }).optional(),
     scope,
     revision,
     snapshot: z.object({ path: z.string().nullable(), content: z.record(z.string(), z.unknown()) }),
@@ -52,6 +63,22 @@ const operation = z.discriminatedUnion("operation", [
 function definitions(group: SiteConfig["pages"]) {
   return Object.fromEntries(
     Object.entries(group ?? {}).map(([name, fields]) => [name, fieldDefinitions(fields)]),
+  );
+}
+function collectionDefinitions(collections: SiteConfig["collections"]) {
+  return Object.fromEntries(
+    Object.entries(collections ?? {}).map(([name, definition]) => [
+      name,
+      {
+        label: definition.label && {
+          singular: definition.label.singular,
+          plural: definition.label.plural,
+        },
+        rowLabel: definition.rowLabel,
+        columns: definition.columns,
+        fields: fieldDefinitions(definition.fields),
+      },
+    ]),
   );
 }
 function fieldDefinitions(fields: Fields): Fields {
@@ -80,7 +107,32 @@ function fieldDefinitions(fields: Fields): Fields {
             recommendedLength: field.recommendedLength,
           },
         ];
+      if (type === "number") return [key, { ...common, type, min: field.min }];
       if (type === "select") return [key, { ...common, type, options: field.options }];
+      if (type === "computed")
+        return [
+          key,
+          field.operation === "concat"
+            ? {
+                localized,
+                section,
+                label,
+                help,
+                type,
+                operation: field.operation,
+                operands: field.operands,
+                separator: field.separator,
+              }
+            : {
+                localized,
+                section,
+                label,
+                help,
+                type,
+                operation: field.operation,
+                operands: field.operands,
+              },
+        ];
       if (type === "group" || type === "array") {
         const nested = {
           ...common,
@@ -105,8 +157,8 @@ export async function unpublishPost(
   revision: number,
   refreshToken?: string,
 ) {
-  if ((await store.readPublishedDocument(scope))?.kind !== "posts")
-    throw new EditorAccessError(403);
+  const kind = (await store.readPublishedDocument(scope))?.kind;
+  if (kind !== "posts" && kind !== "collections") throw new EditorAccessError(403);
   return store.unpublish(scope, revision, refreshToken);
 }
 
@@ -118,6 +170,7 @@ export function createAdminHandler(
   onPublished?: EditorOptions["onPublished"],
   draftRecovery = false,
   publicOrigin?: string,
+  removeImage?: (id: string) => Promise<void>,
 ) {
   async function refresh(scope: Scope, token?: string) {
     try {
@@ -150,16 +203,40 @@ export function createAdminHandler(
             .min(0)
             .max(2147483647)
             .parse(query.get("offset") ?? 0);
+          const trashLocale = query.get("locale") ?? config.defaultLocale;
+          const collection = query.get("collection");
           const items =
             view === "images"
               ? await store.listMedia(offset)
-              : await store.listTrashedPosts(query.get("locale") ?? config.defaultLocale, offset);
+              : collection
+                ? await store.listTrashedCollectionItems(collection, trashLocale, offset)
+                : await store.listTrashedPosts(trashLocale, offset);
           return json({ items: items.slice(0, 24), more: items.length > 24 });
         }
         if (view === "usage") return json(await store.mediaUsage(z.uuid().parse(query.get("id"))));
         if (view === "media") {
           const media = await store.readMedia(z.uuid().parse(query.get("id")));
           return media ? json(media) : json({ error: "Image unavailable." }, 404);
+        }
+        if (view === "items") {
+          const name = query.get("collection") ?? "";
+          const definition = Object.hasOwn(config.collections ?? {}, name)
+            ? config.collections![name]!
+            : undefined;
+          if (!definition) return json({ error: "Unknown collection" }, 404);
+          const shown = new Set(definition.columns ?? []);
+          const title = collectionRowLabel(definition);
+          if (title) shown.add(title);
+          const items = await store.listCollectionDrafts(
+            name,
+            query.get("locale") || config.defaultLocale,
+          );
+          return json({
+            items: items.map(({ id, content }) => ({
+              id,
+              values: Object.fromEntries(Object.entries(content).filter(([key]) => shown.has(key))),
+            })),
+          });
         }
         if (view === "entries") {
           const [entries, pendingRefreshes] = await Promise.all([
@@ -177,6 +254,7 @@ export function createAdminHandler(
               prefixDefaultLocale: config.prefixDefaultLocale ?? false,
               pages: definitions(config.pages),
               posts: definitions(config.posts),
+              collections: collectionDefinitions(config.collections),
               hostPages: config.hostPages ?? [],
             },
           });
@@ -208,6 +286,11 @@ export function createAdminHandler(
         const items = await store.listMedia(input.offset, input.query, input.filter);
         return json({ items: items.slice(0, 24), more: items.length > 24 });
       }
+      if (input.operation === "deleteImage") {
+        if (!removeImage) throw new EditorAccessError(403);
+        await removeImage(input.id);
+        return json(null);
+      }
       if (input.operation === "deletePost") {
         const token = onPublished && randomUUID();
         await store.trashPost(input.entryId, token);
@@ -215,12 +298,35 @@ export function createAdminHandler(
           refreshPending: !(await refresh({ entryId: input.entryId, locale: null }, token)),
         });
       }
-      if (input.operation === "recoverPost") {
-        await store.recoverPost(input.entryId);
+      if (input.operation === "deleteItem") {
+        const token = onPublished && randomUUID();
+        await store.trashCollectionItem(input.entryId, token);
+        return json({
+          refreshPending: !(await refresh({ entryId: input.entryId, locale: null }, token)),
+        });
+      }
+      if (input.operation === "reorder") {
+        const token = onPublished && randomUUID();
+        await store.reorderCollection(input.collection, input.ids, {
+          expected: input.expected,
+          ...(token ? { refreshToken: token } : {}),
+        });
+        return json({
+          refreshPending: !(await refresh({ entryId: input.ids[0]!, locale: null }, token)),
+        });
+      }
+      if (input.operation === "recoverPost" || input.operation === "recoverItem") {
+        await (input.operation === "recoverPost"
+          ? store.recoverPost(input.entryId)
+          : store.recoverCollectionItem(input.entryId));
         return json(null);
       }
       if (input.operation === "create")
-        return json(await store.createEntry(input.kind, input.model));
+        return json(
+          input.kind === "collections"
+            ? await store.createCollectionItem(input.model)
+            : await store.createEntry(input.kind, input.model),
+        );
       if (input.operation === "restore")
         return json(
           await store.restoreDraft(input.scope, input.revision, input.publication, {
@@ -232,9 +338,7 @@ export function createAdminHandler(
           input.scope,
           input.revision,
           input.snapshot as Snapshot,
-          {
-            lockPagePath: true,
-          },
+          { lockPagePath: true, create: input.create },
         );
         return json(input.includePublication ? saved : saved.revision);
       }
@@ -265,6 +369,10 @@ export function createAdminHandler(
           { error: "Another editor changed this draft. Reload before saving again." },
           409,
         );
+      if (error instanceof ImageInUse)
+        return json({ error: error.message }, error.busy ? 423 : 409);
+      if (error instanceof OrderConflict)
+        return json({ error: "Another editor changed the order. Try again." }, 409);
       if (error instanceof z.ZodError || error instanceof SyntaxError)
         return json({ error: "Invalid editor request." }, 400);
       if (error instanceof Error && "code" in error && error.code === "23505")

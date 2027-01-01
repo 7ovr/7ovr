@@ -1,14 +1,5 @@
+import { ConfirmDialog } from "@/admin/confirm-dialog";
 import { useAdminLanguage } from "@/admin/i18n";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@7ovr/ui/alert-dialog";
 
 interface DiscardDialogProps {
   open: boolean;
@@ -19,24 +10,16 @@ interface DiscardDialogProps {
 export function DiscardDialog({ open, onKeepEditing, onDiscard }: DiscardDialogProps) {
   const { t } = useAdminLanguage();
   return (
-    <AlertDialog
+    <ConfirmDialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next) onKeepEditing();
-      }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t("Discard unsaved changes?")}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("Your edits have not been saved as a draft. Discarding them cannot be undone.")}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{t("Keep editing")}</AlertDialogCancel>
-          <AlertDialogAction onClick={onDiscard}>{t("Discard changes")}</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      title={t("Discard unsaved changes?")}
+      description={t(
+        "Your edits have not been saved as a draft. Discarding them cannot be undone.",
+      )}
+      cancelLabel={t("Keep editing")}
+      confirmLabel={t("Discard changes")}
+      onCancel={onKeepEditing}
+      onConfirm={onDiscard}
+    />
   );
 }

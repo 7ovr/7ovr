@@ -188,6 +188,16 @@ test(
     assert.equal(csvText.split("\r\n").length, 3);
     assert.match(csvText, /"news";"newsletter";"User@Test.com";"Zgoda na ""list"";\nŁódź"/);
     assert.doesNotMatch(csvText, /Private|"No"|retired|phone/);
+    const polish = { language: "pl", timeZone: "Europe/Warsaw", delimiter: ";" };
+    await pool.query("UPDATE crm_submissions SET created_at = '2026-12-30T23:30:00Z'");
+    const shown = await csv(await download({ ...options, ...polish }));
+    assert.ok(shown.startsWith('"ID zgłoszenia";"Formularz";"Otrzymano";"Status";'));
+    assert.match(shown, /"News: Email";"News: Zgoda na|"News: Email";"News: (Other|No)/);
+    assert.match(shown, /"News";"2026-12-31 00:30:00";"Nieprzeczytane";"User@Test\.com";"Tak"/);
+    assert.ok(shown.includes('"News: retired"') && shown.includes('"Nie"'));
+    const contacts = await csv(await download({ ...options, ...polish, kind: "contacts" }));
+    assert.ok(contacts.startsWith('"Imię i nazwisko";"E-mail"'));
+    assert.equal((await download({ ...options, timeZone: "Mars/Base" })).status, 400);
     const all = await csv(await download(options));
     assert.ok(
       all.includes('"news.retired"') && all.includes('"\'=1+2"') && all.includes('"\'+48 123"'),

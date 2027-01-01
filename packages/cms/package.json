@@ -1,6 +1,6 @@
 {
   "name": "@7ovr/cms",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "description": "A headless CMS for Next.js websites.",
   "license": "MIT",
   "repository": {
@@ -61,8 +61,8 @@
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
-    "@7ovr/core": "0.0.4",
-    "@7ovr/ui": "0.0.4",
+    "@7ovr/core": "0.0.5",
+    "@7ovr/ui": "0.0.5",
     "@tanstack/react-table": "^8.21.3",
     "@vercel/blob": "2.4.0",
     "cn": "^0.5.2",
@@ -71,16 +71,16 @@
     "i18next": "^27.2.10",
     "lucide-react": "^1.83.0",
     "markdown-it": "15.0.3",
-    "prosemirror-commands": "^1.7.2",
-    "prosemirror-history": "^1.5.2",
+    "prosemirror-commands": "^1.7.3",
+    "prosemirror-history": "^1.5.3",
     "prosemirror-inputrules": "^1.7.0",
     "prosemirror-keymap": "^1.2.3",
-    "prosemirror-markdown": "^1.14.0",
-    "prosemirror-model": "1.25.13",
+    "prosemirror-markdown": "^1.14.3",
+    "prosemirror-model": "^1.26.0",
     "prosemirror-schema-list": "^1.6.1",
     "prosemirror-state": "^1.4.4",
-    "prosemirror-transform": "1.12.7",
-    "prosemirror-view": "^1.44.0",
+    "prosemirror-transform": "^1.14.0",
+    "prosemirror-view": "^1.46.0",
     "react-day-picker": "^10.0.2",
     "sharp": "^0.35.5",
     "zod": "^4.6.7"
@@ -121,6 +121,9 @@
     ],
     "cms_library": [
       "001-fingerprints.sql"
+    ],
+    "cms_collections": [
+      "001-items.sql"
     ]
   }
 }

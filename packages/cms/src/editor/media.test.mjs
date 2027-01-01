@@ -7,7 +7,13 @@ import test from "node:test";
 import sharp from "sharp";
 import { connect } from "@7ovr/core/postgres";
 import { migrate, openStore } from "@7ovr/cms/postgres";
-import { cleanMedia, mediaStorage, serveMedia, uploadImage } from "../../dist/editor/media.js";
+import {
+  cleanMedia,
+  deleteImage,
+  mediaStorage,
+  serveMedia,
+  uploadImage,
+} from "../../dist/editor/media.js";
 
 test("local storage persists immutable media across editor instances", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "cms-media-"));
@@ -359,3 +365,98 @@ test(
     );
   },
 );
+
+test(
+  "an editor can delete a fresh unused image but not one that is still referenced",
+  { skip: !database },
+  async (t) => {
+    const { pool, storage, store, add } = await setup(t);
+    const remove = (id) => deleteImage(pool, storage, id);
+    const fresh = await add(0),
+      first = await add(0),
+      second = await add(0);
+    await remove(fresh.toUpperCase());
+    assert.equal(await store.readMedia(fresh), null);
+    for (const width of [undefined, 480, 960])
+      assert.equal((await storage.get(fresh, width)).status, 404);
+    await remove(fresh);
+
+    const entryId = await store.createEntry("posts", "article");
+    const scope = { entryId, locale: "en" };
+    const save = (revision, id) =>
+      store.saveDraft(scope, revision, { path: "/x", content: { cover: { id, alt: "Cover" } } });
+    let revision = await save(0, first);
+    await assert.rejects(remove(first), /A draft, live content or Trash/);
+    revision = await store.publish(scope, revision);
+    revision = await save(revision, second);
+    await assert.rejects(remove(first), /A draft, live content or Trash/);
+    await store.publish(scope, revision);
+    await assert.rejects(remove(first), /An earlier version in History/);
+    await store.trashPost(entryId);
+    await assert.rejects(remove(second), /A draft, live content or Trash/);
+
+    const moved = await add(0);
+    await pool.query(
+      "INSERT INTO cms_media_transfers(id,digest,source_host,source_etag) VALUES ($1,'digest','example.test','etag')",
+      [moved],
+    );
+    await assert.rejects(remove(moved), /older storage/);
+    for (const id of [first, second, moved]) {
+      assert.ok(await store.readMedia(id));
+      assert.equal((await storage.get(id, 960)).status, 200);
+    }
+  },
+);
+
+test(
+  "a delete that fails in storage hides the image and can be repeated",
+  { skip: !database },
+  async (t) => {
+    const { pool, storage, store, add } = await setup(t);
+    const id = await add(0);
+    const failing = {
+      ...storage,
+      async remove() {
+        throw new Error("storage unavailable");
+      },
+    };
+    await assert.rejects(deleteImage(pool, failing, id), /storage unavailable/);
+    assert.equal(await store.readMedia(id), null);
+    await deleteImage(pool, storage, id);
+    assert.equal((await storage.get(id)).status, 404);
+    const { rowCount } = await pool.query("SELECT 1 FROM cms_media WHERE id=$1", [id]);
+    assert.equal(rowCount, 0);
+  },
+);
+
+test("a delete that meets a locked image can be retried", { skip: !database }, async (t) => {
+  const { pool, storage, add } = await setup(t);
+  const id = await add(0);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT id FROM cms_media WHERE id=$1 FOR SHARE", [id]);
+    await assert.rejects(deleteImage(pool, storage, id), { busy: true });
+    await client.query("ROLLBACK");
+  } finally {
+    client.release();
+  }
+  await deleteImage(pool, storage, id);
+});
+
+test("unreadable and oversized images are refused with a reason and never stored", async () => {
+  const pool = { query: () => assert.fail("stored a refused image") };
+  const send = (body) =>
+    uploadImage(
+      pool,
+      { prefix: "cms/private/", put: () => assert.fail("stored a refused image") },
+      new Request("https://example.test/upload", { method: "POST", body }),
+    );
+  const solid = (width, height) =>
+    sharp({ create: { width, height, channels: 3, background: "red" } });
+  await assert.rejects(send("%PDF-1.7"), /^Error: Invalid image file/);
+  const jpeg = await solid(400, 400).jpeg().toBuffer();
+  await assert.rejects(send(jpeg.subarray(0, 700)), /^Error: Invalid image file/);
+  await assert.rejects(send(await solid(5000, 4000).jpeg().toBuffer()), /exceeds 16 megapixels/);
+  await assert.rejects(send(await solid(4, 4).gif().toBuffer()), /Expected a still/);
+});

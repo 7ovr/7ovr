@@ -1,5 +1,5 @@
 import type { ZodType } from "zod";
-import type { SiteConfig } from "@/schema";
+import type { ContentKind, SiteConfig } from "@/schema";
 import type { openStore } from "@/postgres/index";
 
 export type Row = Awaited<ReturnType<ReturnType<typeof openStore>["listEntries"]>>[number];
@@ -10,7 +10,13 @@ export type Catalog = {
   entries: Row[];
   pendingRefreshes: Awaited<ReturnType<ReturnType<typeof openStore>["listPendingRefreshes"]>>;
 };
-export type Kind = "pages" | "posts";
+export type Kind = ContentKind;
+export function sectionOf(row: Pick<Row, "kind" | "model">) {
+  return row.kind === "collections" ? row.model : row.kind;
+}
+export function sectionKind(section: string): Kind {
+  return section === "pages" || section === "posts" ? section : "collections";
+}
 export type PublicationState = "Not started" | "Draft" | "Published" | "Changed";
 export const recoveryKeyTimeout = 8000;
 export const draftReadTimeout = 30000;
@@ -24,6 +30,7 @@ export class RequestError extends Error {
     super(message);
   }
 }
+const failed = "The CMS could not complete this action. Check your input and try again.";
 function requestMessage(status: number, url: string, detail: unknown) {
   if (status === 422 && detail === "Unknown or incomplete image upload")
     return "An image is unavailable. Replace or remove it before saving.";
@@ -35,7 +42,7 @@ function requestMessage(status: number, url: string, detail: unknown) {
   if (status === 401)
     return url === "/api/cms/auth/password" ? "Incorrect password." : "Sign in to continue.";
   if (typeof detail === "string" && detail.trim()) return detail;
-  return "The CMS could not complete this action. Check your input and try again.";
+  return failed;
 }
 
 export async function api<T>(schema: ZodType<T>, url: string, options?: RequestInit): Promise<T> {
@@ -84,9 +91,25 @@ export function label(key: string) {
     .replace(/[-_]/g, " ");
   return words.charAt(0).toUpperCase() + words.slice(1).toLowerCase();
 }
+export function translated(text: string, translations?: Readonly<Record<string, string>>) {
+  return translations && Object.hasOwn(translations, text) ? (translations[text] ?? text) : text;
+}
 export function modelLabel(model: string, translations?: Readonly<Record<string, string>>) {
-  const name = label(model);
-  return translations && Object.hasOwn(translations, name) ? (translations[name] ?? name) : name;
+  return translated(label(model), translations);
+}
+export function collectionLabels(
+  site: SiteConfig,
+  name: string,
+  translations?: Readonly<Record<string, string>>,
+  t: (key: string) => string = (key) => key,
+) {
+  const definition = Object.hasOwn(site.collections ?? {}, name)
+    ? site.collections![name]
+    : undefined;
+  return {
+    plural: translated(definition?.label?.plural ?? label(name), translations),
+    singular: definition?.label ? translated(definition.label.singular, translations) : t("Item"),
+  };
 }
 export function fieldLabel(key: string) {
   return label(key).replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
@@ -114,8 +137,41 @@ export function state(row?: Row): PublicationState {
         ? "Published"
         : "Changed";
 }
+const plainMessages: [RegExp, string][] = [
+  [
+    /^This URL is already published/,
+    "Another published page already uses this address. Choose a different one.",
+  ],
+  [
+    /^(Reserved|Path collides|Public path collision)/,
+    "This address is taken or reserved by the site. Choose a different one.",
+  ],
+  [/^Image exceeds 3 MiB/, "This image is over 3 MB. Save a smaller copy and upload that."],
+  [
+    /^Image exceeds 16 megapixels/,
+    "This image is over 16 megapixels. Save a smaller copy and upload that.",
+  ],
+  [
+    /^Invalid image file$/,
+    "This image can’t be opened. It may be damaged. Upload another PNG, WebP, or JPEG image.",
+  ],
+  [
+    /^(Invalid image file|Expected a still)/,
+    "This file can’t be used. Upload a still PNG, WebP, or JPEG image.",
+  ],
+  [
+    /^Image storage is unavailable/,
+    "Image storage is unavailable. Ask your site developer to check it.",
+  ],
+  [/^Request timed out/, "The CMS is unreachable. Check your connection and try again."],
+  [
+    /^(Missing|Unknown|Invalid|Wrong scope|Choose a translation|Published paths|Expected|Duplicate|Editor request|Shared fields cannot)/,
+    failed,
+  ],
+];
+export function plainMessage(text: string) {
+  return plainMessages.find(([pattern]) => pattern.test(text))?.[1] ?? text;
+}
 export function message(error: unknown) {
-  return error instanceof Error
-    ? error.message
-    : "The CMS couldn’t complete this action. Try again.";
+  return error instanceof Error ? plainMessage(error.message) : failed;
 }

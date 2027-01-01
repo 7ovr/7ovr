@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createAdminHandler } from "../../dist/editor/handler.js";
+import { OrderConflict } from "../../dist/postgres/index.js";
 
 test("the editor catalog includes nested definitions and row options", async () => {
   const project = {
@@ -92,4 +93,105 @@ test("editor JSON has a streaming size limit separate from uploads", async () =>
   assert.match(result.headers.get("cache-control"), /no-store/);
   assert.equal((await send("", large.slice(1))).status, 400);
   assert.deepEqual(await (await send("?operation=upload", "image")).json(), { uploaded: true });
+});
+
+test("collections reach the editor with their schema, list values and item operations", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const fields = {
+    name: { type: "text", localized: true, required: true },
+    setup: { type: "number" },
+    printing: { type: "number" },
+    price: {
+      type: "computed",
+      operation: "sum",
+      operands: ["setup", "printing"],
+      label: "Full price",
+    },
+    caption: { type: "computed", operation: "concat", operands: ["name"], separator: " " },
+    secret: { type: "text" },
+  };
+  const products = {
+    label: { singular: "Product", plural: "Products" },
+    rowLabel: "name",
+    columns: ["price"],
+    fields,
+  };
+  const calls = [];
+  let refreshes = 0;
+  const id = "0b0e6d0e-7d0c-4a0e-9d55-2f1f5a2d8c11";
+  const handler = createAdminHandler(
+    { locales: ["en"], defaultLocale: "en", collections: { products } },
+    {
+      listEntries: async () => [],
+      listPendingRefreshes: async () => [],
+      listCollectionDrafts: async (name, locale) => {
+        calls.push(["drafts", name, locale]);
+        return [{ id, content: { name: "Gear", setup: 8, printing: 38, price: 46, secret: "x" } }];
+      },
+      listTrashedCollectionItems: async (name, locale, offset) => {
+        calls.push(["trash", name, locale, offset]);
+        return [{ id, title: "Gear" }];
+      },
+      createCollectionItem: async (name) => {
+        calls.push(["create", name]);
+        return id;
+      },
+      reorderCollection: async (name, ids, options) => {
+        if (!options.expected.length) throw new OrderConflict();
+        calls.push(["reorder", name, ids, options.expected, typeof options.refreshToken]);
+      },
+      trashCollectionItem: async (entryId, token) => {
+        calls.push(["trash-item", entryId, typeof token]);
+      },
+      recoverCollectionItem: async (entryId) => {
+        calls.push(["recover", entryId]);
+      },
+      completeRefresh: async () => {},
+    },
+    async () => {},
+    async () => {},
+    async () => {
+      refreshes++;
+    },
+  );
+  const url = "https://studio.example/api/cms/edit";
+  const catalog = await (await handler(new Request(url))).json();
+  assert.deepEqual(catalog.site.collections.products, products);
+  const list = await handler(new Request(url + "?view=items&collection=products&locale=en"));
+  assert.deepEqual(await list.json(), { items: [{ id, values: { name: "Gear", price: 46 } }] });
+  assert.equal((await handler(new Request(url + "?view=items&collection=missing"))).status, 404);
+  const trash = await handler(new Request(url + "?view=trash&collection=products&locale=en"));
+  assert.deepEqual(await trash.json(), { items: [{ id, title: "Gear" }], more: false });
+  const send = async (body) => {
+    const response = await handler(
+      new Request(url, { method: "POST", body: JSON.stringify(body) }),
+    );
+    return [response.status, await response.json()];
+  };
+  assert.deepEqual(await send({ operation: "create", kind: "collections", model: "products" }), [
+    200,
+    id,
+  ]);
+  const reorder = { operation: "reorder", collection: "products", ids: [id] };
+  assert.deepEqual(await send({ ...reorder, expected: [id] }), [200, { refreshPending: false }]);
+  assert.deepEqual(await send({ ...reorder, expected: [] }), [
+    409,
+    { error: "Another editor changed the order. Try again." },
+  ]);
+  assert.equal((await send(reorder))[0], 400);
+  assert.deepEqual(await send({ operation: "deleteItem", entryId: id }), [
+    200,
+    { refreshPending: false },
+  ]);
+  assert.deepEqual(await send({ operation: "recoverItem", entryId: id }), [200, null]);
+  assert.equal((await send({ ...reorder, ids: [], expected: [id] }))[0], 400);
+  assert.equal(refreshes, 2);
+  assert.deepEqual(calls, [
+    ["drafts", "products", "en"],
+    ["trash", "products", "en", 0],
+    ["create", "products"],
+    ["reorder", "products", [id], [id], "string"],
+    ["trash-item", id, "string"],
+    ["recover", id],
+  ]);
 });

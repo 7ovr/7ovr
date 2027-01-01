@@ -1,4 +1,5 @@
 ﻿"use client";
+import { SessionMask } from "@7ovr/ui/provider";
 import { useSessionSignal } from "@7ovr/ui/session-boundary";
 import { RecoveryControl } from "@/admin/recovery-control";
 import { recoveryFields } from "@/admin/recovery";
@@ -9,7 +10,7 @@ import { useAdminLanguage } from "@/admin/i18n";
 import { WarningAlert } from "@7ovr/ui/alert";
 import { EmptyState } from "@7ovr/ui/empty-state";
 import { StatePanel } from "@7ovr/ui/state-panel";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   fieldValue,
   changedFields,
@@ -57,7 +58,9 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@7ovr/ui/input-gro
 import { Spinner } from "@7ovr/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@7ovr/ui/tabs";
 import { FieldShell, fieldId } from "@/admin/content-field";
-import { LanguageSelect } from "@/admin/language-select";
+import { ConfirmDialog } from "@/admin/confirm-dialog";
+import { fitImage } from "@/admin/fit-image";
+import { languageLabel, LanguageSelect } from "@/admin/language-select";
 import { PublicationDialog, type PublicationCheck } from "@/admin/publication-dialog";
 import {
   checkedPath,
@@ -80,9 +83,9 @@ import {
   api,
   draftReadTimeout,
   endpoint,
-  label,
   languageName,
   modelLabel,
+  collectionLabels,
   message,
   post,
   RequestError,
@@ -91,9 +94,19 @@ import {
   type Row,
 } from "@/admin/client";
 import { publicUrl, seoFields } from "@/admin/seo";
-import { fieldLabel } from "@/admin/client";
+import { fieldLabel, plainMessage } from "@/admin/client";
+import { fieldIndex } from "@/admin/field-tools";
 import type { Draft, Publication, Snapshot } from "@/postgres/index";
-import type { Fields, SiteConfig } from "@/schema";
+import {
+  collectionRowLabel,
+  computeFields,
+  computedLocalized,
+  kindFields,
+  storedFields,
+  type Fields,
+  type SiteConfig,
+} from "@/schema";
+import { ComputedField } from "@/admin/computed-field";
 
 export type DocumentView = "content" | "seo" | "preview" | "history";
 
@@ -122,6 +135,7 @@ export interface DocumentEditorProps {
   clearError: () => void;
   refresh: () => Promise<unknown>;
   onDraftSaved: (scope: string, draft: SavedDraft) => void;
+  unsaved: boolean;
 }
 
 interface ScopeEditorProps extends DocumentEditorProps {
@@ -162,6 +176,10 @@ function fieldErrorFor(error: unknown): [string, string] | null {
   if (length?.[1]) return [length[1], "Shorten this text before publishing."];
   const url = /^Invalid URL: (.+)$/.exec(error.message);
   if (url?.[1]) return [url[1], "Enter a web address, a site path, or a fragment."];
+  const value = /^Invalid value: (.+)$/.exec(error.message);
+  if (value?.[1]) return [value[1], "Enter a number, such as 12.50."];
+  const number = /^Invalid number: (.+)$/.exec(error.message);
+  if (number?.[1]) return [number[1], "This number is too low."];
   const required = /^Missing required field: (.+)$/.exec(error.message);
   const arrayLength = /^Invalid array length: (.+)$/.exec(error.message);
   if (arrayLength?.[1]) return [arrayLength[1], "Check the number of items."];
@@ -169,10 +187,10 @@ function fieldErrorFor(error: unknown): [string, string] | null {
   const alt = /^Missing image alt text: (.+)$/.exec(error.message);
   if (alt?.[1]) return [alt[1], "Add alt text or mark the image as decorative."];
   if (/^(Expected absolute pathname|Invalid path segment)/.test(error.message))
-    return ["path", "Start the path with / and use valid segments without spaces."];
+    return ["path", "Start with / and leave out spaces, ? and #. Example: /my-page"];
   if (error.message === "Missing publication path") return ["path", "Add a path to publish."];
   if (/URL is already published|Reserved|Path collides|Public path collision/.test(error.message))
-    return ["path", error.message];
+    return ["path", plainMessage(error.message)];
   return null;
 }
 
@@ -227,7 +245,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
     local: null,
     shared: null,
   });
-  const definitions = props.site[props.row.kind]?.[props.row.model];
+  const definitions = kindFields(props.site, props.row.kind, props.row.model);
   const fields = useMemo(
     () =>
       definitions && props.fieldTranslations
@@ -262,13 +280,24 @@ function ScopeEditor(props: ScopeEditorProps) {
   const { t, uiLanguage } = useAdminLanguage();
   const { row, site, fields, locale, view, setView } = props;
   const language = languageName(locale, uiLanguage);
-  const model = modelLabel(row.model, props.fieldTranslations);
+  const item = row.kind === "collections";
+  const model = item
+    ? collectionLabels(site, row.model, props.fieldTranslations, t).singular
+    : modelLabel(row.model, props.fieldTranslations);
+  const titleKey =
+    (item && site.collections?.[row.model] && collectionRowLabel(site.collections[row.model]!)) ||
+    "title";
+  const previewPath = item ? null : props.previewPath;
   const entries = Object.entries(fields);
-  const localizedNames = entries.filter(([, field]) => field.localized).map(([name]) => name);
-  const hostPage = row.kind === "pages" && site.hostPages?.includes(row.model);
-  const seo = seoFields(fields);
+  const localizedNames = entries
+    .filter(([name]) => computedLocalized(fields, name))
+    .map(([name]) => name);
+  const hostPage = item || (row.kind === "pages" && site.hostPages?.includes(row.model));
+  const seo = item ? [] : seoFields(fields);
   const localNames = localizedNames.filter((name) => !seo.some((key) => key === name));
-  const sharedNames = entries.filter(([, field]) => !field.localized).map(([name]) => name);
+  const sharedNames = entries
+    .filter(([name]) => !computedLocalized(fields, name))
+    .map(([name]) => name);
   const hasShared = sharedNames.length > 0;
   const tabOf = (name: string): DocumentView =>
     seo.some((key) => key === name) || (name === "path" && view === "seo") ? "seo" : "content";
@@ -304,9 +333,12 @@ function ScopeEditor(props: ScopeEditorProps) {
   const [pathDialogOpen, setPathDialogOpen] = useState(false);
   const [pendingPath, setPendingPath] = useState("");
   const [publishScope, setPublishScope] = useState<ScopeKey | null>(null);
+  const [unpublishing, setUnpublishing] = useState(false);
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [said, setSaid] = useState<[string, Record<string, string | number>?]>([""]);
+  const notice = said[0] && t(said[0], { language, ...said[1] });
+  const setNotice = (...text: typeof said) => setSaid(text);
   const [conflict, setConflict] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
   const running = useRef(false);
@@ -314,6 +346,7 @@ function ScopeEditor(props: ScopeEditorProps) {
   useEffect(() => {
     if (props.suspended) {
       setPublishScope(null);
+      setUnpublishing(false);
       setPathDialogOpen(false);
       setFocusTarget(null);
     }
@@ -379,7 +412,7 @@ function ScopeEditor(props: ScopeEditorProps) {
   }, [view, saved, historyScope, props.session, tabAttempt]);
 
   useEffect(() => {
-    if (view !== "preview" || props.previewPath) return;
+    if (view !== "preview" || previewPath) return;
     let active = true;
     setTabError("");
     setSnapshot(undefined);
@@ -405,7 +438,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       const input = document.getElementById(id);
       if (!input) return;
       const target = input.hidden
-        ? (document.querySelector<HTMLElement>("#" + CSS.escape(id + "-alt") + ":enabled") ??
+        ? (document.querySelector<HTMLElement>("#" + CSS.escape(id + ":alt") + ":enabled") ??
           input.closest('[data-slot="field"]')?.querySelector("button"))
         : input;
       for (let node = target?.parentElement; node; node = node.parentElement)
@@ -456,11 +489,12 @@ function ScopeEditor(props: ScopeEditorProps) {
             row.model,
             row.id,
             locale,
-            recoveryFields(site[row.kind]?.[row.model] ?? {}),
+            recoveryFields(kindFields(site, row.kind, row.model) ?? {}),
           ])
         : "",
     [props.recoveryEnabled, row.kind, row.model, row.id, locale, site],
   );
+  const masked = useContext(SessionMask);
   const recovery = useDraftRecovery(
     props.recoveryEnabled,
     recoveryScope,
@@ -484,7 +518,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       local.errors.set(
         "path",
         drafts?.local?.path?.trim()
-          ? "Start the path with / and use valid segments without spaces."
+          ? "Start with / and leave out spaces, ? and #. Example: /my-page"
           : "Add a path to publish.",
       );
     }
@@ -522,6 +556,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         if (
           !pathDialogOpen &&
           !publishScope &&
+          !unpublishing &&
           !props.leaving &&
           dirty &&
           !props.busy &&
@@ -539,7 +574,10 @@ function ScopeEditor(props: ScopeEditorProps) {
     const [first = ""] = name.split(".", 1);
     const field = fields[Object.hasOwn(fields, name) ? name : first];
     if (name !== "path" && field && tabOf(name) === "content")
-      props.selectSection(field.localized ? "local" : "shared", field.section ?? "General");
+      props.selectSection(
+        computedLocalized(fields, Object.hasOwn(fields, name) ? name : first) ? "local" : "shared",
+        field.section ?? "General",
+      );
     if (name === "path" && view === "seo" && row.kind === "posts") {
       setPendingPath(drafts?.local?.path ?? "");
       setPathDialogOpen(true);
@@ -587,7 +625,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       const fieldError = fieldErrorFor(error);
       if (fieldError) {
         setErrors((current) => ({ ...current, [fieldError[0]]: fieldError[1] }));
-        setNotice(t("Fix the highlighted fields."));
+        setNotice("Fix the highlighted fields.");
         focusField(fieldError[0]);
       } else if (error instanceof RequestError && error.status === 409) setConflict(true);
       else props.report(error);
@@ -612,6 +650,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         operation: "save",
         includePublication: true,
         scope: scopeFor(key),
+        ...(props.unsaved && { create: { kind: row.kind, model: row.model } }),
         revision: draft.revision,
         snapshot: { content: draft.content, path: key === "local" ? draft.path : null },
       });
@@ -649,7 +688,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       ...found,
     }));
     if (first === undefined) return true;
-    setNotice(t("Fill in the highlighted fields to publish."));
+    setNotice("Fill in the highlighted fields to publish.");
     focusField(invalid.find((name) => tabOf(name) === view) ?? first);
     return false;
   }
@@ -659,7 +698,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     void run("save", async () => {
       await persist(drafts);
       setSaved((value) => value + 1);
-      setNotice(t("Draft saved"));
+      setNotice("Draft saved");
     });
   }
 
@@ -679,7 +718,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         value?.local ? { ...value, local: { ...value.local, revision } } : value,
       );
       setSaved((value) => value + 1);
-      setNotice(t("Published in {{language}}", { language }));
+      setNotice("Published in {{language}}");
       await props.refresh();
     });
   }
@@ -702,8 +741,8 @@ function ScopeEditor(props: ScopeEditorProps) {
       setSaved((value) => value + 1);
       setNotice(
         review.locales.length
-          ? t("Shared fields published to all live translations")
-          : t("Shared fields published"),
+          ? "Shared fields published to all live translations"
+          : "Shared fields published",
       );
       await props.refresh();
     });
@@ -715,13 +754,14 @@ function ScopeEditor(props: ScopeEditorProps) {
     setUploading(name);
     void run("upload", async () => {
       try {
+        const image = await fitImage(file);
         const result = await api(responses.uploaded, endpoint + "?operation=upload", {
           method: "POST",
           headers: { "x-cms-filename": encodeURIComponent(file.name) },
-          body: file,
+          body: image,
         });
         if (result.duplicate)
-          setNotice(t("An identical image exists. This upload is a separate copy."));
+          setNotice("An identical image exists. This upload is a separate copy.");
         setDrafts((current) => {
           const draft = current?.[key];
           if (!current || !draft) return current;
@@ -758,7 +798,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       setRemovals(new Map());
       setDrafts(baseline);
       setErrors({});
-      setNotice(t("Changes discarded"));
+      setNotice("Changes discarded");
     });
   }
 
@@ -806,7 +846,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         setDifferences(overlaps);
         setConflict(false);
         setErrors({});
-        setNotice(keep ? t("Latest draft loaded. Review your edits.") : t("Latest draft loaded."));
+        setNotice(keep ? "Latest draft loaded. Review your edits." : "Latest draft loaded.");
         await props.refresh();
       });
     if (keep) action();
@@ -820,15 +860,7 @@ function ScopeEditor(props: ScopeEditorProps) {
     setDifferences((current) => current.filter((item) => item !== d));
   }
   function unpublish() {
-    if (
-      !drafts?.local ||
-      !window.confirm(
-        t("Unpublish the {{language}} translation? Its draft and history will be kept.", {
-          language,
-        }),
-      )
-    )
-      return;
+    if (!drafts?.local) return;
     void run("unpublish", async () => {
       const result = await post(responses.published, {
         operation: "unpublish",
@@ -839,7 +871,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       setBaseline((current) => ({ ...current, local: { ...current.local!, revision } }));
       setDrafts((current) => current && { ...current, local: { ...current.local!, revision } });
       setSaved((value) => value + 1);
-      setNotice(t("Unpublished in {{language}}", { language }));
+      setNotice("Unpublished in {{language}}");
       await props.refresh();
     });
   }
@@ -856,6 +888,7 @@ function ScopeEditor(props: ScopeEditorProps) {
           });
           const restored = normalized({
             ...item,
+            content: storedFields(fields, item.content),
             path: row.kind === "pages" ? (baseline[historyScope]?.path ?? null) : item.path,
             revision,
           });
@@ -864,7 +897,7 @@ function ScopeEditor(props: ScopeEditorProps) {
           setBaseline((value) => ({ ...value, [historyScope]: restored }));
           setSaved((value) => value + 1);
           setView("content");
-          setNotice(t("Restored version {{revision}} to draft", { revision: item.revision }));
+          setNotice("Restored version {{revision}} to draft", { revision: item.revision });
           await props.refresh();
         }),
     );
@@ -876,10 +909,19 @@ function ScopeEditor(props: ScopeEditorProps) {
     revision: rowFor(locale)?.revision ?? 0,
     path: rowFor(locale)?.path ?? null,
   };
+  const computed = useMemo(
+    () =>
+      computeFields(fields, { ...drafts?.shared?.content, ...drafts?.local?.content }) as Record<
+        string,
+        unknown
+      >,
+    [fields, drafts?.shared?.content, drafts?.local?.content],
+  );
   const title =
     props.pageName ||
-    text(local?.content.title) ||
-    text(drafts?.shared?.content.title) ||
+    text(local?.content[titleKey]) ||
+    text(drafts?.shared?.content[titleKey]) ||
+    text(computed[titleKey]) ||
     rowFor(locale)?.title ||
     t("Untitled {{model}}", { model: model.toLocaleLowerCase(uiLanguage) });
   const prefixed = site.prefixDefaultLocale || locale !== site.defaultLocale;
@@ -901,12 +943,22 @@ function ScopeEditor(props: ScopeEditorProps) {
                 : t("All changes saved")
               : t("Not saved yet"));
   const statusTone =
-    Object.keys(errors).length > 0 ? "bg-destructive" : dirty ? "bg-warning" : "bg-success";
+    Object.keys(errors).length > 0
+      ? "bg-destructive"
+      : dirty || !local?.revision
+        ? "bg-warning"
+        : "bg-success";
   const blocked = loading || recovery.pending || conflict || differences.length > 0;
   const documentActions = [
     ...(dirty ? [{ label: t("Discard changes"), icon: Undo2Icon, run: discard }] : []),
-    ...(row.kind === "posts" && rowFor(locale)?.liveRevision
-      ? [{ label: t("Unpublish {{language}}", { language }), icon: EyeOffIcon, run: unpublish }]
+    ...(row.kind !== "pages" && rowFor(locale)?.liveRevision
+      ? [
+          {
+            label: t("Unpublish {{language}}", { language }),
+            icon: EyeOffIcon,
+            run: () => setUnpublishing(true),
+          },
+        ]
       : []),
   ];
   const editLocked =
@@ -956,13 +1008,13 @@ function ScopeEditor(props: ScopeEditorProps) {
       required
       error={value === (local.path ?? "") ? errors.path : undefined}
       description={
-        checkedPath(value) ? (
+        value === (local.path ?? "") && errors.path ? undefined : checkedPath(value) ? (
           <>
             {t("After publishing, open this page at")}{" "}
-            <InlineCode>{publicUrl(site, locale, checkedPath(value), origin)}</InlineCode>.
+            <InlineCode>{publicUrl(site, locale, checkedPath(value), origin)}</InlineCode>
           </>
         ) : value.trim() ? (
-          t("Start the path with / and use valid segments without spaces.")
+          t("Start with / and leave out spaces, ? and #. Example: /my-page")
         ) : (
           t("Enter a path to see the public address.")
         )
@@ -979,7 +1031,7 @@ function ScopeEditor(props: ScopeEditorProps) {
         </InputGroupAddon>
         <InputGroupInput
           id={fieldId("path")}
-          aria-describedby={fieldId("path") + "-help"}
+          aria-describedby={fieldId("path") + ":help"}
           aria-required
           aria-invalid={errors.path ? true : undefined}
           disabled={editLocked || row.kind === "pages"}
@@ -997,6 +1049,16 @@ function ScopeEditor(props: ScopeEditorProps) {
   const renderField = (scope: ScopeKey, name: string) => {
     const field = fields[name];
     if (!field) return null;
+    if (field.type === "computed")
+      return (
+        <ComputedField
+          key={name}
+          name={name}
+          field={field}
+          fields={fields}
+          value={computed[name]}
+        />
+      );
     return (
       <StructuredField
         removals={removals}
@@ -1017,7 +1079,7 @@ function ScopeEditor(props: ScopeEditorProps) {
   };
   const renderLocalField = (name: string) => renderField("local", name);
   const sharedFields = hasShared && (
-    <Card>
+    <Card className="mx-auto w-full max-w-[38rem] xl:has-[nav]:max-w-[59rem]">
       <CardHeader>
         <CardTitle className="col-span-full flex flex-wrap items-center gap-2 @[28rem]/card-header:col-span-1">
           <h2>{t("Shared fields")}</h2>
@@ -1105,10 +1167,12 @@ function ScopeEditor(props: ScopeEditorProps) {
                   <TabMarker mark={markFor("seo")} />
                 </TabsTrigger>
               )}
-              <TabsTrigger value="preview" className="flex-none px-2 sm:px-3">
-                <EyeIcon aria-hidden="true" />
-                {t("Preview")}
-              </TabsTrigger>
+              {!item && (
+                <TabsTrigger value="preview" className="flex-none px-2 sm:px-3">
+                  <EyeIcon aria-hidden="true" />
+                  {t("Preview")}
+                </TabsTrigger>
+              )}
               <TabsTrigger value="history" className="flex-none px-2 sm:px-3">
                 <HistoryIcon aria-hidden="true" />
                 {t("History")}
@@ -1187,7 +1251,11 @@ function ScopeEditor(props: ScopeEditorProps) {
             key={JSON.stringify([d.scope, d.field])}
             title={t("Resolve {{scope}} {{field}}", {
               scope: d.scope === "shared" ? t("Shared fields") : language,
-              field: d.field ? (fields[d.field]?.label ?? label(d.field)) : t("Path"),
+              field: d.field
+                ? (fieldIndex(fields, { ...local.content, ...drafts?.shared?.content }, t).get(
+                    d.field,
+                  )?.title ?? t(fieldLabel(d.field.split(".")[0]!)))
+                : t("Path"),
             })}
             description={t("Both editors changed this value.")}
           >
@@ -1255,11 +1323,11 @@ function ScopeEditor(props: ScopeEditorProps) {
               </div>
               <dl className="mb-3 divide-y border-b text-sm">
                 <div className="flex items-baseline justify-between gap-3 px-4 py-2 lg:px-3">
-                  <dt className="text-xs text-muted-foreground">{t("Model")}</dt>
+                  <dt className="text-xs text-muted-foreground">{t("Type")}</dt>
                   <dd className="min-w-0 text-right wrap-anywhere">{model}</dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-3 px-4 py-2 lg:px-3">
-                  <dt className="text-xs text-muted-foreground">{t("Revision")}</dt>
+                  <dt className="text-xs text-muted-foreground">{t("Version")}</dt>
                   <dd className="tabular-nums">{local.revision}</dd>
                 </div>
               </dl>
@@ -1302,12 +1370,12 @@ function ScopeEditor(props: ScopeEditorProps) {
                           ),
                         ),
                     );
-                    setNotice(t("Copied to draft. Review before saving."));
+                    setNotice("Copied to draft. Review before saving.");
                   }}
                 />
               )}
               {!loading && readiness.length > 0 && (
-                <section className="mt-4 grid min-w-0 gap-1 border-t px-4 py-3 lg:px-3">
+                <section className="mt-4 grid min-w-0 gap-1 border-t px-4 py-3 lg:px-3 [dl+&]:-mt-3 [dl+&]:border-t-0">
                   <h3 className="mb-1 text-sm font-medium">{t("Before publishing")}</h3>
                   {readiness.map(({ key, name, reason }) => (
                     <Button
@@ -1361,17 +1429,18 @@ function ScopeEditor(props: ScopeEditorProps) {
                 : undefined
             }
             loading={loading}
-            failure={props.previewPath ? null : tabFailure}
+            failure={previewPath ? null : tabFailure}
             language={language}
             publicUrl={
               hostPage ? model : publicUrl(site, locale, checkedPath(baseline.local?.path), origin)
             }
-            source={props.previewPath ? previewSource(props.previewPath, row.id, locale) : null}
+            source={previewPath ? previewSource(previewPath, row.id, locale) : null}
             snapshot={snapshot}
             fields={fields}
             linkTargets={props.linkTargets}
             version={saved}
             hasDraft={Boolean(baseline.local?.revision)}
+            unpublished={localState !== "Published"}
             dirty={localDirty}
             pendingShared={pendingShared}
             busy={props.busy}
@@ -1406,7 +1475,7 @@ function ScopeEditor(props: ScopeEditorProps) {
                         }
                       }}
                     >
-                      {key === "local" ? language : t("Shared fields")}
+                      {key === "local" ? languageLabel(locale, uiLanguage) : t("Shared fields")}
                     </Button>
                   ))}
                 </div>
@@ -1418,7 +1487,7 @@ function ScopeEditor(props: ScopeEditorProps) {
       </div>
       <AlertDialog
         key={recovery.status === "retry" ? "retry" : "restore"}
-        open={props.recoveryEnabled && recovery.pending && !!drafts}
+        open={props.recoveryEnabled && recovery.pending && !!drafts && !masked}
       >
         <AlertDialogContent initialFocus={() => document.getElementById("cms-restore-edits")}>
           <AlertDialogHeader>
@@ -1514,6 +1583,21 @@ function ScopeEditor(props: ScopeEditorProps) {
           }}
         />
       )}
+      <ConfirmDialog
+        open={unpublishing}
+        title={t("Unpublish “{{title}}”?", { title })}
+        description={t(
+          "Unpublish the {{language}} translation? Its draft and history will be kept.",
+          { language },
+        )}
+        confirmLabel={t("Unpublish")}
+        destructive
+        onCancel={() => setUnpublishing(false)}
+        onConfirm={() => {
+          setUnpublishing(false);
+          unpublish();
+        }}
+      />
     </Tabs>
   );
 }

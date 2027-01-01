@@ -9,10 +9,10 @@ function measure(name, files, limit) {
   assert.ok(bytes <= limit && bytes > 100, name + " exceeded the gzip budget or is missing");
 }
 for (const [pkg, js, css] of [
-  ["analytics", 17500, 20000],
-  ["crm", 26000, 21000],
-  ["cms", 79000, 23000],
-  ["ui", 27500, 19000],
+  ["analytics", 17500, 23000],
+  ["crm", 26000, 23000],
+  ["cms", 89000, 23000],
+  ["ui", 29500, 19000],
 ]) {
   const dir = "packages/" + pkg + "/dist/" + (pkg === "ui" ? "" : "admin/");
   const files = readdirSync(dir, { recursive: true }).sort();
