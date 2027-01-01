@@ -303,7 +303,7 @@ function PreferenceSelect({
           <SelectGroup>
             {items.map((item) => (
               <SelectItem key={item.value} value={item.value}>
-                {item.flag && <Flag code={item.flag} />}
+                {item.flag && <Flag code={item.flag} className="self-center" />}
                 {item.label}
               </SelectItem>
             ))}
